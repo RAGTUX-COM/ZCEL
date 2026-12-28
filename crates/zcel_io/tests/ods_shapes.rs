@@ -9,12 +9,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use zcel_core::shape::color::Rgba;
-use zcel_core::shape::geometry::{Geometry, Outline};
+use zcel_core::shape::geometry::{Geometry, Outline, PathFill};
 use zcel_core::shape::line::HeadKind;
-use zcel_core::shape::mark::{Point, flatten};
+use zcel_core::shape::mark::{Point, Segment, flatten};
 use zcel_core::shape::text::{Bullet, TextAlign, TextAnchor, TextWay};
 use zcel_core::shape::{Fill, GradientWay, Object, ObjectKind, Shape};
-use zcel_core::{Anchor, Book, DrawingKind};
+use zcel_core::{Anchor, Book, DrawingKind, Follows, Marker};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -271,7 +271,7 @@ fn excels_own_pictures_are_read() {
     assert_eq!(said, ["linked and kept: gone"], "{}", said.join("\n"));
 }
 
-const SPACES: &str = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
+const SPACES: &str = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:drawooo="http://openoffice.org/2010/draw" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0""#;
 
 /// A book of one sheet with `drawings` in its cell B2, and what was said on
 /// opening it.
@@ -450,7 +450,100 @@ fn shapes_written_as_libreoffice_does_are_read() {
 /// What shapes have here and not in a file Excel reads is named.
 #[test]
 fn what_is_lost_of_shapes_is_said() {
+    const DETAILS: &str = "3-D looks and other details";
+    let styled = |text: &str| {
+        format!(r#"<draw:rect draw:style-name="S" {BOX}><text:p>{text}</text:p></draw:rect>"#)
+    };
+    let geometry = |more: &str| {
+        format!(
+            r#"<draw:custom-shape {BOX}><draw:enhanced-geometry draw:enhanced-path="M 0 0 L 9 9 N" {more}</draw:custom-shape>"#
+        )
+    };
+    let mut silent = Vec::new();
+    for (properties, text) in [
+        (r#"loext:reflection="true""#, ""),
+        (r#"draw:opacity-name="fades""#, ""),
+        (r#"draw:gamma="150%""#, ""),
+        (r#"draw:color-inversion="true""#, ""),
+        (r#"draw:fit-to-size="true""#, ""),
+        ("", r##"fo:background-color="#ffff00""##),
+        ("", r#"style:text-outline="true""#),
+        ("", r#"fo:text-shadow="1pt 1pt""#),
+    ] {
+        let style = format!(
+            r#"<style:style style:name="S" style:family="graphic"><style:graphic-properties {properties}/><style:text-properties {text}/></style:style>"#
+        );
+        let (_, said) = load("", &style, &styled("a"));
+        if !said.contains(DETAILS) {
+            silent.push(format!("{properties}{text} in {said}"));
+        }
+    }
+    for (kind, node) in [
+        (
+            "hatch",
+            r##"<draw:hatch draw:name="f" draw:style="single" draw:color="#ff0000" draw:distance="0.1in" draw:rotation="300"/>"##,
+        ),
+        (
+            "gradient",
+            r##"<draw:gradient draw:name="f" draw:style="ellipsoid" draw:start-color="#ff0000" draw:end-color="#0000ff"/>"##,
+        ),
+        (
+            "gradient",
+            r##"<draw:gradient draw:name="f" draw:style="square" draw:start-color="#ff0000" draw:end-color="#0000ff"/>"##,
+        ),
+    ] {
+        let style = format!(
+            r#"<style:style style:name="S" style:family="graphic"><style:graphic-properties draw:fill="{kind}" draw:fill-{kind}-name="f"/></style:style>"#
+        );
+        let (_, said) = load(node, &style, &styled("a"));
+        if !said.contains("The exact hatching and gradients of some shapes") {
+            silent.push(format!("{node} in {said}"));
+        }
+    }
     for (drawing, what) in [
+        (geometry(r#"draw:extrusion="true"/>"#), DETAILS),
+        (geometry(r#"draw:text-path="true"/>"#), DETAILS),
+        (
+            r#"<draw:rect svg:width="2in" svg:height="1in" draw:transform="skewX(0.5) translate(1in 1in)"/>"#.into(),
+            DETAILS,
+        ),
+        (
+            format!(r#"<draw:rect {BOX} table:table-background="true"/>"#),
+            "That some shapes are behind the cells",
+        ),
+        (
+            format!(r#"<draw:rect {BOX} drawooo:display="printer"/>"#),
+            "Which shapes are only printed",
+        ),
+        (
+            format!(r#"<draw:g><draw:rect {BOX} draw:display="screen"/></draw:g>"#),
+            "Which shapes are only printed",
+        ),
+        (
+            format!(r#"<draw:rect {BOX}><office:event-listeners><script:event-listener/></office:event-listeners></draw:rect>"#),
+            "Macros",
+        ),
+        (
+            r#"<draw:measure svg:x2="1in"><text:p><text:measure text:kind="value">1</text:measure></text:p></draw:measure>"#.into(),
+            "The text of lines",
+        ),
+        (
+            format!(r#"<draw:frame {BOX}><draw:text-box><table:table><table:table-row><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row></table:table></draw:text-box></draw:frame>"#),
+            "Some text of shapes",
+        ),
+        (
+            format!(r#"<draw:frame {BOX}><draw:image xlink:href="gone.png"><text:p>on it</text:p></draw:image></draw:frame>"#),
+            "Some text of shapes",
+        ),
+        (
+            geometry(&format!("><draw:equation draw:name=\"a\"/></draw:enhanced-geometry><draw:enhanced-geometry draw:enhanced-path=\"{}\"/>", ""))
+                .replace("M 0 0 L 9 9 N", &"U 1 1 1 1 0 360 ".repeat(200_000)),
+            "The outlines of some shapes",
+        ),
+        (
+            format!(r#"<draw:polyline {BOX} draw:points="{}"/>"#, "1,1 ".repeat(900_000)),
+            "The outlines of some shapes",
+        ),
         (
             format!(r#"<draw:a xlink:href="http://a.b"><draw:rect {BOX}/></draw:a>"#),
             "Links of shapes",
@@ -472,8 +565,375 @@ fn what_is_lost_of_shapes_is_said() {
         ),
     ] {
         let (_, said) = load("", "", &drawing);
-        assert!(said.contains(what), "{what} in {said}");
+        if !said.contains(what) {
+            silent.push(format!("{what} in {said}"));
+        }
     }
+    assert!(silent.is_empty(), "{}", silent.join("\n"));
+}
+
+/// What LibreOffice says in words of its own, which OpenDocument has not
+/// or not yet.
+#[test]
+fn what_only_libreoffice_says_is_read() {
+    let automatic = [
+        graphic(
+            "glowing",
+            r##"loext:glow-radius="0.1in" loext:glow-color="#00ff00" loext:glow-transparency="40%""##,
+        ),
+        graphic("soft", r#"loext:softedge-radius="0.05in""#),
+        r#"<style:style style:name="P" style:family="paragraph"><style:paragraph-properties style:writing-mode="rl-tb"/><style:text-properties style:text-underline-style="wave" style:text-underline-type="single"/></style:style>"#.to_owned(),
+    ]
+    .concat();
+    let upright = r#"svg:width="2in" svg:height="1in" draw:transform="rotate (-1.5707963267949) translate (2in 0.5in)""#;
+    let to = r#"table:end-cell-address="S.D9" table:end-x="0.1in" table:end-y="0.05in""#;
+    let drawings = [
+        format!(r#"<draw:rect draw:name="sizes" {BOX} {to}/>"#),
+        format!(r#"<draw:rect draw:name="upright" {upright} {to}/>"#),
+        format!(r#"<draw:g draw:name="group" {to}><draw:rect {BOX}/></draw:g>"#),
+        format!(r#"<draw:rect draw:name="unseen" {BOX} drawooo:display="none"/>"#),
+        format!(r#"<draw:rect draw:name="on screen" {BOX} drawooo:display="screen"/>"#),
+        format!(r#"<draw:rect draw:name="told" {BOX}><svg:title>T</svg:title><svg:desc>D</svg:desc></draw:rect>"#),
+        format!(r#"<draw:rect draw:name="decorative" {BOX} loext:decorative="true"/>"#),
+        format!(r#"<draw:rect draw:name="glowing" {BOX} draw:style-name="glowing"/>"#),
+        format!(r#"<draw:rect draw:name="soft" {BOX} draw:style-name="soft"/>"#),
+        format!(r#"<draw:rect draw:name="text" {BOX}><text:p text:style-name="P">a</text:p></draw:rect>"#),
+        format!(r#"<draw:custom-shape draw:name="arc" {BOX}><draw:enhanced-geometry svg:viewBox="0 0 200 100" draw:type="ooxml-non-primitive" draw:enhanced-path="M 0 50 N" drawooo:enhanced-path="H M 0 50 G 100 50 180 90 N"/></draw:custom-shape>"#),
+        format!(r#"<draw:custom-shape draw:name="tilted text" {BOX}><draw:enhanced-geometry draw:type="rectangle" draw:text-rotate-angle="-30"/></draw:custom-shape>"#),
+    ]
+    .concat();
+    let (book, said) = load("", &automatic, &drawings);
+    assert_eq!(said, "");
+    let all: Vec<_> = book.drawings(book.first_sheet()).cloned().collect();
+    let named = |name: &str| all.iter().find(|d| d.name == name).unwrap();
+    let object = |name: &str| named(name).kind.object().unwrap().clone();
+    let source = |name: &str| named(name).source.as_ref().unwrap().0.to_string();
+    let end = |name: &str| match &named(name).anchor {
+        Anchor::TwoCell { to, follows, .. } if *follows == Follows::MoveAndSize => {
+            (to.col, to.row, to.col_off, to.row_off)
+        }
+        other => panic!("{name}: {other:?}"),
+    };
+    assert_eq!(end("sizes"), (3, 8, 91_440, 45_720));
+    assert_eq!(end("group"), (3, 8, 91_440, 45_720));
+    // Its box is an inch wide and two high once it is turned: from an inch
+    // into B and half an inch into row 2, over rows of twenty pixels.
+    assert_eq!(end("upright"), (4, 13, 0, 0));
+    assert!(named("unseen").hidden && !named("on screen").hidden);
+    assert!(!named("on screen").rules.prints && named("sizes").rules.prints);
+    assert_eq!(named("told").description.as_deref(), Some("D"));
+    assert!(source("told").contains(r#"title="T""#));
+    assert!(named("decorative").decorative && !named("told").decorative);
+    let glow = object("glowing").shape().unwrap().effects.glow.clone();
+    let (far, color) = glow.unwrap();
+    let color = color.resolve(&[0; 12], Rgba::BLACK);
+    assert_eq!((far, color.rgb), (91_440., 0xFF00));
+    assert!((color.alpha - 0.6).abs() < 1e-4);
+    assert_eq!(object("soft").shape().unwrap().effects.soft, Some(45_720.));
+    let text = source("text");
+    assert!(
+        text.contains(r#"rtl="1""#) && text.contains(r#"u="wavy""#),
+        "{text}"
+    );
+    let arc = object("arc").shape().unwrap().geometry.outline(200., 100.);
+    assert_eq!(arc.paths[0].fill, PathFill::Darken);
+    let Some(Segment::Cubic(.., last)) = arc.paths[0].segments.last() else {
+        panic!("{arc:?}")
+    };
+    assert!((last.0 - 100.).hypot(last.1) < 0.1, "{last:?}");
+    let turned = object("tilted text").shape().unwrap().text.clone();
+    assert_eq!(turned.unwrap().turned, 30.);
+}
+
+const DRAWN: &str = r#"xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
+
+/// A workbook with these anchors saved as .ods: what the question names,
+/// the book read again and its `content.xml`.
+fn through(anchors: &str) -> (Vec<String>, Book, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("a.xlsx");
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&source).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let relations = |kind: &str, target: &str| {
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{OFFICE}/{kind}" Target="{target}"/></Relationships>"#
+        )
+    };
+    const MAIN: &str = r#"xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
+    const KIND: &str = "application/vnd.openxmlformats-officedocument";
+    for (name, data) in [
+        (
+            "[Content_Types].xml",
+            format!(
+                r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="{KIND}.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="{KIND}.spreadsheetml.worksheet+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="{KIND}.drawing+xml"/></Types>"#
+            ),
+        ),
+        (
+            "_rels/.rels",
+            relations("officeDocument", "xl/workbook.xml"),
+        ),
+        (
+            "xl/workbook.xml",
+            format!(
+                r#"<workbook {MAIN}><sheets><sheet name="It's one" sheetId="1" r:id="rId1"/></sheets></workbook>"#
+            ),
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            relations("worksheet", "worksheets/sheet1.xml"),
+        ),
+        (
+            "xl/worksheets/sheet1.xml",
+            format!(
+                r#"<worksheet {MAIN}><sheetFormatPr defaultRowHeight="15"/><sheetData><row r="2" ht="30" customHeight="1"/><row r="5" hidden="1"/></sheetData><drawing r:id="rId1"/></worksheet>"#
+            ),
+        ),
+        (
+            "xl/worksheets/_rels/sheet1.xml.rels",
+            relations("drawing", "../drawings/drawing1.xml"),
+        ),
+        (
+            "xl/drawings/_rels/drawing1.xml.rels",
+            relations("hyperlink", "http://a.b")
+                .replace("/></Rel", r#" TargetMode="External"/></Rel"#),
+        ),
+        (
+            "xl/drawings/drawing1.xml",
+            format!("<xdr:wsDr {DRAWN}>{anchors}</xdr:wsDr>"),
+        ),
+    ] {
+        out.start_file(name, options).unwrap();
+        out.write_all(data.as_bytes()).unwrap();
+    }
+    out.finish().unwrap();
+    let path = dir.path().join("a.ods");
+    let book = zcel_io::load(&source).unwrap().book;
+    let options = zcel_io::SaveOptions::default();
+    let made = zcel_io::prepare_with(&book, book.first_sheet(), &path, Some(&source), options);
+    let made = made.unwrap();
+    let left_out = made.left_out().iter().map(ToString::to_string).collect();
+    made.write(&path).unwrap();
+    let mut package = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    let mut content = String::new();
+    let mut part = package.by_name("content.xml").unwrap();
+    std::io::Read::read_to_string(&mut part, &mut content).unwrap();
+    (left_out, zcel_io::load(&path).unwrap().book, content)
+}
+
+const FROM: &str = "<xdr:from><xdr:col>1</xdr:col><xdr:colOff>9525</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>19050</xdr:rowOff></xdr:from>";
+const TO: &str = "<xdr:to><xdr:col>3</xdr:col><xdr:colOff>19050</xdr:colOff><xdr:row>8</xdr:row><xdr:rowOff>9525</xdr:rowOff></xdr:to>";
+
+/// A shape named `name`, with more in its `cNvPr`, its `spPr` and after.
+fn sp(name: &str, about: &str, look: &str, rest: &str) -> String {
+    format!(
+        r#"<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="2" name="{name}"{about}</xdr:cNvPr><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr>{look}</xdr:spPr>{rest}</xdr:sp>"#
+    )
+}
+
+const PLAIN: &str = r#"<a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>"#;
+
+/// A shape sizes with its cells, moves with them or does neither, as it
+/// did.
+#[test]
+fn how_drawings_follow_cells_is_kept() {
+    let turned = PLAIN.replace("<a:xfrm>", r#"<a:xfrm rot="5400000">"#);
+    let two = |more: &str, sp: &str| {
+        format!("<xdr:twoCellAnchor{more}>{FROM}{TO}{sp}<xdr:clientData/></xdr:twoCellAnchor>")
+    };
+    let anchors = [
+        two("", &sp("sizes", ">", PLAIN, "")),
+        two("", &sp("turned", ">", &turned, "")),
+        two(r#" editAs="oneCell""#, &sp("moves", ">", PLAIN, "")),
+        two(r#" editAs="absolute""#, &sp("stays", ">", PLAIN, "")),
+        format!(
+            r#"<xdr:absoluteAnchor><xdr:pos x="952500" y="1905000"/><xdr:ext cx="914400" cy="457200"/>{}<xdr:clientData/></xdr:absoluteAnchor>"#,
+            sp("placed", ">", PLAIN, "")
+        ),
+    ]
+    .concat();
+    let (left_out, book, content) = through(&anchors);
+    assert_eq!(left_out, [""; 0]);
+    let to = "'It''s one'.D9".replace('\'', "&apos;");
+    let to = format!(r#"table:end-cell-address="{to}""#);
+    assert!(content.contains(&to), "{content}");
+    let anchor = |name: &str| {
+        let mut all = book.drawings(book.first_sheet());
+        all.find(|d| d.name == name).unwrap().anchor
+    };
+    for name in ["sizes", "turned"] {
+        let Anchor::TwoCell {
+            from, to, follows, ..
+        } = anchor(name)
+        else {
+            panic!("{name}")
+        };
+        assert_eq!(follows, Follows::MoveAndSize);
+        let near = |a: Marker, b: (u32, i64, u32, i64)| {
+            assert_eq!((a.col, a.row), (b.0, b.2), "{name}");
+            assert!(
+                (a.col_off - b.1).abs() < 9525 && (a.row_off - b.3).abs() < 9525,
+                "{name} {a:?}"
+            );
+        };
+        near(from, (1, 9525, 1, 19_050));
+        near(to, (3, 19_050, 8, 9525));
+    }
+    assert!(matches!(anchor("moves"), Anchor::OneCell { .. }));
+    // A column of 64 pixels and a row of 20, and two into the next.
+    let Anchor::Absolute { pos, .. } = anchor("stays") else {
+        panic!()
+    };
+    let off = (pos.0 - 65 * 9525, pos.1 - 22 * 9525);
+    assert!(off.0.abs() < 2 && off.1.abs() < 2, "{pos:?}");
+    let Anchor::Absolute { pos, size } = anchor("placed") else {
+        panic!()
+    };
+    let off = (pos.0 - 952_500, pos.1 - 1_905_000);
+    assert!(off.0.abs() < 2 && off.1.abs() < 2, "{pos:?}");
+    assert_eq!(size, (914_400, 457_200));
+}
+
+/// What is said of a shape is said of a chart too.
+#[test]
+fn a_chart_is_hidden_decorative_and_not_printed_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (source, path) = (fixture("corpus/charts.xlsx"), dir.path().join("a.ods"));
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let sheet = book.first_sheet();
+    let all: Vec<_> = book.drawings(sheet).cloned().collect();
+    let (mut first, mut second) = (all[0].clone(), all[1].clone());
+    (first.hidden, first.decorative, first.description) = (true, true, None);
+    second.rules.prints = false;
+    assert!(book.set_drawing(sheet, first) && book.set_drawing(sheet, second));
+    let options = zcel_io::SaveOptions::default();
+    let made = zcel_io::prepare_with(&book, sheet, &path, Some(&source), options);
+    made.unwrap().write(&path).unwrap();
+    let again = zcel_io::load(&path).unwrap().book;
+    let said: Vec<_> = again
+        .drawings(again.first_sheet())
+        .map(|d| (d.hidden, d.decorative, d.rules.prints))
+        .take(2)
+        .collect();
+    assert_eq!(said, [(true, true, true), (false, false, false)]);
+}
+
+/// What of shapes is not written is named, and what need not be lost is
+/// there again.
+#[test]
+fn what_shapes_leave_behind_is_named() {
+    let one = |open: &str, object: &str, client: &str| {
+        format!(
+            r#"<xdr:oneCellAnchor>{FROM}<xdr:ext cx="914400" cy="457200"/>{open}{object}<xdr:clientData{client}/></xdr:oneCellAnchor>"#
+        )
+    };
+    let text = |body: &str, look: &str, run: &str| {
+        format!(
+            "<xdr:txBody><a:bodyPr>{body}</a:bodyPr><a:lstStyle/><a:p><a:pPr{look}<a:r><a:rPr{run}</a:rPr><a:t>x</a:t></a:r></a:p></xdr:txBody>"
+        )
+    };
+    let words = |body: &str, look: &str, run: &str| sp("s", ">", PLAIN, &text(body, look, run));
+    const LOOKS: &str = "effects, 3-D looks and other details of how shapes look";
+    const LINKS: &str = "links of shapes and pictures";
+    const LOCKS: &str = "what of shapes and pictures is locked";
+    const FREE: &str = r#"<a:custGeom><a:avLst><a:gd name="a" fmla="val 5"/></a:avLst><a:gdLst/><a:ahLst><a:ahXY gdRefX="a" minX="0" maxX="10"><a:pos x="a" y="0"/></a:ahXY></a:ahLst><a:pathLst><a:path w="10" h="10"><a:moveTo><a:pt x="a" y="0"/></a:moveTo><a:lnTo><a:pt x="10" y="10"/></a:lnTo><a:lnTo><a:pt x="0" y="10"/></a:lnTo><a:close/></a:path></a:pathLst></a:custGeom>"#;
+    let pattern = format!(
+        r#"{PLAIN}<a:pattFill prst="pct50"><a:fgClr><a:srgbClr val="FF0000"/></a:fgClr><a:bgClr><a:srgbClr val="FFFFFF"/></a:bgClr></a:pattFill>"#
+    );
+    let mut silent = Vec::new();
+    for (object, client, what) in [
+        (
+            sp("s", ">", &pattern, ""),
+            "",
+            "patterns in shapes, which become pictures",
+        ),
+        (sp("s", ">", PLAIN, ""), r#" fLocksWithSheet="0""#, LOCKS),
+        (
+            sp("s", ">", PLAIN, "").replace("<xdr:sp ", r#"<xdr:sp fLocksText="0" "#),
+            "",
+            LOCKS,
+        ),
+        (
+            sp("s", ">", PLAIN, "").replace(
+                "<xdr:cNvSpPr/>",
+                r#"<xdr:cNvSpPr><a:spLocks noChangeAspect="1"/></xdr:cNvSpPr>"#,
+            ),
+            "",
+            LOCKS,
+        ),
+        (
+            words("", "/>", r#"><a:hlinkClick r:id="rId1"/>"#),
+            "",
+            LINKS,
+        ),
+        (
+            sp("s", r#"><a:hlinkHover r:id="rId1"/>"#, PLAIN, ""),
+            "",
+            LINKS,
+        ),
+        (
+            words(
+                "",
+                "/>",
+                r#"><a:highlight><a:srgbClr val="FFFF00"/></a:highlight>"#,
+            ),
+            "",
+            LOOKS,
+        ),
+        (words("", "/>", r#" strike="dblStrike">"#), "", LOOKS),
+        (words("", "/>", r#" cap="small">"#), "", LOOKS),
+        (words("", "/>", r#" u="wavy">"#), "", LOOKS),
+        (words("", r#" algn="dist"/>"#, ">"), "", LOOKS),
+        (words("", r#" rtl="1"/>"#, ">"), "", LOOKS),
+        (
+            words(r#"<a:normAutofit fontScale="70000"/>"#, "/>", ">"),
+            "",
+            LOOKS,
+        ),
+        (
+            sp("s", ">", FREE, ""),
+            "",
+            "the handles that change the form of freeforms",
+        ),
+        (
+            sp("s", r#" hidden="1">"#, PLAIN, ""),
+            r#" fPrintsWithSheet="0""#,
+            "that some hidden shapes are not printed when shown",
+        ),
+    ] {
+        let (left_out, ..) = through(&one("", &object, client));
+        if left_out != [what] {
+            silent.push(format!("{what} in {left_out:?}"));
+        }
+    }
+    assert!(silent.is_empty(), "{}", silent.join("\n"));
+    let shaded = r#"<a:custGeom><a:avLst/><a:gdLst/><a:pathLst><a:path w="10" h="10" fill="darken"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="10" y="10"/></a:lnTo><a:lnTo><a:pt x="0" y="10"/></a:lnTo><a:close/></a:path></a:pathLst></a:custGeom>"#;
+    let shaded = PLAIN.replace(r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>"#, shaded);
+    let mark = r#"><a:extLst><a:ext uri="{C183D7F6-B498-43B3-948B-1728B52AA6E4}"><adec:decorative xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative" val="1"/></a:ext></a:extLst>"#;
+    let anchors = [
+        one(
+            "",
+            &sp("on screen", ">", PLAIN, ""),
+            r#" fPrintsWithSheet="0""#,
+        ),
+        one("", &sp("decorative", mark, PLAIN, ""), ""),
+        one("", &sp("told", r#" descr="D" title="T">"#, PLAIN, ""), ""),
+        one("", &sp("shaded", ">", &shaded, ""), ""),
+    ]
+    .concat();
+    let (left_out, book, _) = through(&anchors);
+    assert_eq!(left_out, [""; 0]);
+    let all: Vec<_> = book.drawings(book.first_sheet()).collect();
+    assert_eq!(all.len(), 4);
+    assert!(!all[0].rules.prints && all[1].rules.prints);
+    assert!(all[1].decorative && !all[2].decorative);
+    assert_eq!(all[2].description.as_deref(), Some("D"));
+    let source = &all[2].source.as_ref().unwrap().0;
+    assert!(source.contains(r#"title="T""#), "{source}");
+    let shade = shape(all[3].kind.object().unwrap())
+        .geometry
+        .outline(1., 1.);
+    assert_eq!(shade.paths[0].fill, PathFill::Darken);
 }
 
 /// Files that ask for more than there is: groups in groups, a style of

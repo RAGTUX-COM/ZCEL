@@ -8699,6 +8699,17 @@ under "Not planned" with its reason.
   LibreOffice itself was not at hand to open zcel's files. Left: shapes
   that LibreOffice has and Excel does not are freeforms; the text on a
   line.
+  A second reading, 2026-12-27, held the reader to LibreOffice's published
+  source, since the program was not at hand. Fixed: what LibreOffice says in
+  words of its own (whole paths with arcs, paths shaded lighter or darker,
+  boxes for parts of a path, hidden shapes) was passed over, as were the
+  cells a drawing sizes with; ellipses that end at an angle ended a little
+  off. The writer gives end cells, puts what does not move with the cells
+  into `table:shapes`, and names what it leaves out. Excel does not read end
+  cells; it does read `table:shapes`. Its reading of a path stops the
+  sheet's drawings at a command it does not know, so zcel keeps shades and
+  arcs out of `draw:enhanced-path`. Excel leaves out a pie without a second
+  axis, which every pie of zcel's was.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.

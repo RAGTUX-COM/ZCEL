@@ -9,24 +9,25 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
 
-use zcel_core::shape::geometry::{Geometry, preset_adjusts};
+use zcel_core::shape::geometry::{Geometry, PathFill, preset_adjusts};
 use zcel_core::shape::line::preset_dash;
 use zcel_core::shape::mark::{Affine, Point, Segment};
 
 use super::super::model::{attr, text_value};
 use super::super::source::Lost;
 use super::super::xml::{Child, Node};
-use super::drawings::{Content, Crop, Frame, Hole};
+use super::drawings::{Content, Crop, End, Frame, Hole};
 use super::looks::{Looks, inches, rgb};
-use super::outline::{self, Outline, Part, numbers, svg, view_box};
+use super::outline::{self, MAX_PATH, MAX_SEGMENTS, Outline, Part, numbers, svg, view_box};
+use super::rules;
 use crate::package::escape;
 
 /// The most XML written for the drawings of all sheets: a style stands in
 /// a file once for any number of shapes.
 const MAX_SHAPES: usize = 128 << 20;
 
-/// Groups inside one another past this many are taken apart: a package
-/// with them nested deeper than its limit would not be read.
+/// Groups inside one another past this many are left out: a package with
+/// them nested deeper than its limit would not be read.
 const MAX_GROUPS: usize = 40;
 
 /// The longest text of a shape.
@@ -34,6 +35,14 @@ const MAX_TEXT: usize = 32_767;
 
 /// Spans inside one another whose styles count.
 const MAX_STYLES: usize = 16;
+
+/// What is left out of shapes, in the words of the message.
+const DETAILS: &str = "3-D looks and other details of shapes";
+const FILLS: &str = "the exact hatching and gradients of some shapes";
+const LINKS: &str = "links of shapes and pictures";
+const OUTLINES: &str = "the outlines of some shapes";
+const TEXTS: &str = "some text of shapes and pictures";
+const PRINTED: &str = "which shapes are only printed or only shown";
 
 /// EMU to the inch.
 const INCH: f64 = 914_400.;
@@ -78,14 +87,18 @@ impl Spot {
         self
     }
 
-    /// The box its anchor has, which is around it turned to the nearest
-    /// quarter: left, top, width and height.
-    pub(super) fn anchor(&self) -> [f64; 4] {
+    fn is_sideways(&self) -> bool {
         let place = zcel_core::shape::Place {
             turn: self.turn,
             ..Default::default()
         };
-        let (w, h) = if place.is_sideways() {
+        place.is_sideways()
+    }
+
+    /// The box its anchor has, which is around it turned to the nearest
+    /// quarter: left, top, width and height.
+    pub(super) fn anchor(&self) -> [f64; 4] {
+        let (w, h) = if self.is_sideways() {
             (self.h, self.w)
         } else {
             (self.w, self.h)
@@ -163,6 +176,12 @@ const SAID: &[&str] = &[
     "draw:shadow-color",
     "draw:shadow-opacity",
     "loext:shadow-blur",
+    "loext:glow-radius",
+    "loext:glow-color",
+    "loext:glow-transparency",
+    "loext:softedge-radius",
+    "loext:decorative",
+    "draw:decorative",
     "fo:padding",
     "fo:padding-left",
     "fo:padding-top",
@@ -197,6 +216,7 @@ const SAID: &[&str] = &[
     "fo:font-style",
     "style:text-underline-style",
     "style:text-underline-type",
+    "style:text-underline-width",
     "style:text-line-through-style",
     "style:text-line-through-type",
     "style:text-position",
@@ -206,6 +226,42 @@ const SAID: &[&str] = &[
     "style:use-window-font-color",
     "fo:min-height",
     "fo:min-width",
+    "loext:reflection",
+    "draw:opacity-name",
+    "draw:gamma",
+    "draw:red",
+    "draw:green",
+    "draw:blue",
+    "draw:color-inversion",
+    "style:columns",
+    "fo:background-color",
+    "style:text-outline",
+    "fo:text-shadow",
+    "style:font-relief",
+    "style:text-emphasize",
+    "style:text-scale",
+    "loext:glow-text-radius",
+];
+
+/// Those of `SAID` that zcel has no form for, and what they say when they
+/// ask for nothing.
+const UNSHOWN: &[(&str, &[&str])] = &[
+    ("loext:reflection", &["false"]),
+    ("draw:opacity-name", &[""]),
+    ("draw:gamma", &["100%", "1"]),
+    ("draw:red", &["0%"]),
+    ("draw:green", &["0%"]),
+    ("draw:blue", &["0%"]),
+    ("draw:color-inversion", &["false"]),
+    ("draw:fit-to-size", &["false", "shrink-to-fit"]),
+    ("style:columns", &["0", "1"]),
+    ("fo:background-color", &["transparent"]),
+    ("style:text-outline", &["false"]),
+    ("fo:text-shadow", &["none"]),
+    ("style:font-relief", &["none"]),
+    ("style:text-emphasize", &["none"]),
+    ("style:text-scale", &["100%"]),
+    ("loext:glow-text-radius", &["0in", "0cm"]),
 ];
 
 /// The longest value kept: a name of a style or a file, at most.
@@ -235,6 +291,14 @@ impl Said {
         self.get(name).and_then(share)
     }
 
+    /// Whether it asks for something that has no form here.
+    fn is_more_than_shown(&self) -> bool {
+        let asks = |(name, nothing): &(&str, &[&str])| {
+            self.get(name).is_some_and(|v| !nothing.contains(&v))
+        };
+        UNSHOWN.iter().any(asks)
+    }
+
     fn set(&mut self, at: u8, value: Rc<str>) {
         match self.values.iter_mut().find(|(n, _)| *n == at) {
             Some((_, old)) => *old = value,
@@ -259,6 +323,12 @@ impl Said {
                 self.set(at as u8, value.as_str().into());
             }
         }
+        let columns = node.child("style:columns");
+        if let Some(count) = columns.and_then(|c| c.get("fo:column-count"))
+            && let Some(at) = SAID.iter().position(|n| *n == "style:columns")
+        {
+            self.set(at as u8, count.into());
+        }
     }
 }
 
@@ -276,7 +346,7 @@ struct Look {
     fill: Fill,
     line: String,
     effects: String,
-    /// `<a:bodyPr>`, whole.
+    /// `<a:bodyPr>`, whole but for how far the text is turned.
     body: String,
 }
 
@@ -369,9 +439,14 @@ impl Form {
         );
         for part in &outline.parts {
             let _ = write!(xml, r#"<a:path w="{}" h="{}""#, n(w), n(h));
-            if !part.filled {
-                xml += r#" fill="none""#;
-            }
+            xml += match part.fill {
+                PathFill::None => r#" fill="none""#,
+                PathFill::Norm => "",
+                PathFill::Lighten => r#" fill="lighten""#,
+                PathFill::LightenLess => r#" fill="lightenLess""#,
+                PathFill::Darken => r#" fill="darken""#,
+                PathFill::DarkenLess => r#" fill="darkenLess""#,
+            };
             if !part.stroked {
                 xml += r#" stroke="0""#;
             }
@@ -415,9 +490,10 @@ fn is_rect(outline: &Outline, w: f64, h: f64) -> bool {
     let near = |a: Point, b: Point| (a.0 - b.0).abs() < 2. && (a.1 - b.1).abs() < 2.;
     let [
         Part {
-            filled: true,
+            fill: PathFill::Norm,
             stroked: true,
             segments,
+            ..
         },
     ] = &outline.parts[..]
     else {
@@ -486,7 +562,7 @@ impl<'a> Reader<'a> {
     pub(super) fn read(mut self, node: &Node) -> Vec<Frame> {
         // A link around drawings, which no drawing has here.
         if node.is("draw:a") {
-            self.lost.add("links of shapes and pictures");
+            self.lost.add(LINKS);
             let mut out = Vec::new();
             for node in node.nodes() {
                 let (shapes, lost, ids) = (&mut *self.shapes, &mut *self.lost, &mut *self.ids);
@@ -495,15 +571,34 @@ impl<'a> Reader<'a> {
             return out;
         }
         if let Some(made) = self.object(node, 0) {
-            let frame = Frame {
-                cell: self.cell,
-                rect: made.spot.anchor(),
-                order: node.get("draw:z-index").and_then(|z| z.parse().ok()),
-                content: Content::Object(made.xml, std::mem::take(&mut self.holes)),
-            };
+            let content = Content::Object(made.xml, std::mem::take(&mut self.holes));
+            let frame = self.frame(node, &made.spot, content);
             self.frames.insert(0, frame);
         }
         self.frames
+    }
+
+    fn frame(&self, node: &Node, spot: &Spot, content: Content) -> Frame {
+        let cells = node.get("table:end-cell-address");
+        let cells = cells.filter(|a| a.len() <= MAX_VALUE);
+        let end = cells.and_then(rules::cells).map(|[_, row, _, col]| {
+            // The end is that of the shape before it is turned, which only
+            // on its side has another box, and that of all a group shows,
+            // where here its members count as they are before they turn.
+            if spot.is_sideways() || (node.is("draw:g") && has_turned(node)) {
+                return End::Box;
+            }
+            let far = |name: &str| node.get(name).and_then(inches).unwrap_or(0.);
+            End::Cell(row, col, [far("table:end-x"), far("table:end-y")])
+        });
+        Frame {
+            cell: self.cell,
+            rect: spot.anchor(),
+            order: node.get("draw:z-index").and_then(|z| z.parse().ok()),
+            end,
+            prints: display(node) != Some("screen"),
+            content,
+        }
     }
 
     fn object(&mut self, node: &Node, depth: usize) -> Option<Made> {
@@ -558,7 +653,24 @@ impl<'a> Reader<'a> {
         {
             self.ids.known.entry(name.to_owned()).or_insert((id, sites));
         }
-        about(node, id)
+        if display(node) == Some("printer") {
+            self.lost.add(PRINTED);
+        }
+        if node.get("table:table-background") == Some("true") {
+            self.lost.add("that some shapes are behind the cells");
+        }
+        let events = node.child("office:event-listeners");
+        if events.is_some_and(|e| e.nodes().next().is_some()) {
+            self.lost.add("macros");
+        }
+        if node.child("draw:image-map").is_some() {
+            self.lost.add(LINKS);
+        }
+        let said = self.said(node);
+        let decorative = ["loext:decorative", "draw:decorative"]
+            .iter()
+            .any(|n| node.get(n).or_else(|| said.get(n)) == Some("true"));
+        about(node, id, decorative)
     }
 
     fn group(&mut self, node: &Node, depth: usize) -> Option<Made> {
@@ -570,6 +682,10 @@ impl<'a> Reader<'a> {
         let mut inside = String::new();
         let mut around: Option<[f64; 4]> = None;
         for member in node.nodes() {
+            // Printed or not is said of all of it.
+            if display(member) == Some("screen") {
+                self.lost.add(PRINTED);
+            }
             let Some(made) = self.object(member, depth + 1) else {
                 continue;
             };
@@ -600,7 +716,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The place of an object with a box.
-    fn spot(&self, node: &Node, said: &Said) -> Spot {
+    fn spot(&mut self, node: &Node, said: &Said) -> Spot {
         let get = |name: &str| node.get(name).and_then(inches);
         let round = |small: &str| get(small).or_else(|| get("svg:r")).map(|r| r * 2.);
         let text = node.child("draw:text-box");
@@ -622,7 +738,13 @@ impl<'a> Reader<'a> {
             height,
         ]);
         match node.get("draw:transform") {
-            Some(map) => level.moved(&transform(map)),
+            Some(map) => {
+                let map = transform(map);
+                if map.slants {
+                    self.lost.add(DETAILS);
+                }
+                level.moved(&map.step)
+            }
             None => level,
         }
     }
@@ -656,6 +778,17 @@ impl<'a> Reader<'a> {
             None => said,
         };
         let words = self.text(text, &base);
+        // How far the text is turned in the shape, against the clock.
+        let turned = node
+            .child("draw:enhanced-geometry")
+            .and_then(|g| g.get("draw:text-rotate-angle"))
+            .and_then(|a| a.parse::<f64>().ok())
+            .map(|a| (-a).rem_euclid(360.) * 60_000.)
+            .filter(|a| a.is_finite() && *a != 0.);
+        let turned = turned.map_or(String::new(), |a| attr("rot", a.round() as i64));
+        let body = look
+            .body
+            .replacen("<a:bodyPr", &format!("<a:bodyPr{turned}"), 1);
         let kind = if is_box { r#" txBox="1""# } else { "" };
         Some(Made {
             xml: format!(
@@ -664,7 +797,7 @@ impl<'a> Reader<'a> {
                 form.xml,
                 look.line,
                 look.effects,
-                look.body
+                body
             ),
             spot,
         })
@@ -672,14 +805,24 @@ impl<'a> Reader<'a> {
 
     /// The outline of a shape `w` by `h` EMU.
     fn form(&mut self, node: &Node, spot: &mut Spot, (w, h): (f64, f64)) -> Form {
-        let list = |segments: Vec<Segment>, filled: bool| {
-            let part = Part {
-                filled,
-                stroked: true,
-                segments,
+        let mut long = ["draw:points", "svg:d"]
+            .iter()
+            .any(|n| node.get(n).is_some_and(|t| t.len() > MAX_PATH));
+        let points = node.get("draw:points").filter(|_| !long);
+        let mut list = |segments: Vec<Segment>, filled: bool| {
+            long |= segments.len() > MAX_SEGMENTS
+                || (segments.is_empty()
+                    && node.get("svg:d").is_some_and(|d| d.len() >= outline::LONG));
+            if long {
+                return Form::preset("rect", &[]);
+            }
+            let fill = if filled {
+                PathFill::Norm
+            } else {
+                PathFill::None
             };
             let outline = Outline {
-                parts: vec![part],
+                parts: vec![Part::of(fill, segments)],
                 text: [0., 0., w, h],
                 sites: sides(w, h),
             };
@@ -692,7 +835,7 @@ impl<'a> Reader<'a> {
                 .then(Affine::scale(w / own_w.max(1e-9), h / own_h.max(1e-9)))
                 .path(segments)
         };
-        match node.tag.name.as_str() {
+        let form = match node.tag.name.as_str() {
             "draw:custom-shape" => {
                 let Some(geometry) = node.child("draw:enhanced-geometry") else {
                     return Form::preset("rect", &[]);
@@ -723,7 +866,7 @@ impl<'a> Reader<'a> {
             }
             "draw:polygon" | "draw:polyline" => {
                 let closed = node.is("draw:polygon");
-                let list_of = numbers(node.get("draw:points").unwrap_or_default());
+                let list_of = numbers(points.unwrap_or_default());
                 let mut segments: Vec<Segment> = list_of
                     .as_chunks::<2>()
                     .0
@@ -799,11 +942,19 @@ impl<'a> Reader<'a> {
                     None => Form::preset("rect", &[]),
                 }
             }
+        };
+        if long {
+            self.lost.add(OUTLINES);
         }
+        form
     }
 
     fn enhanced(&mut self, geometry: &Node, w: f64, h: f64) -> Form {
         let kind = geometry.get("draw:type").unwrap_or_default();
+        let is = |name: &str| geometry.get(name) == Some("true");
+        if is("draw:extrusion") || is("draw:text-path") {
+            self.lost.add(DETAILS);
+        }
         let values = || numbers(geometry.get("draw:modifiers").unwrap_or_default());
         if let Some(name) = kind.strip_prefix("ooxml-")
             && let Some(usual) = preset_adjusts(name)
@@ -826,6 +977,10 @@ impl<'a> Reader<'a> {
             }
             return Form::custom(&outline, w, h);
         }
+        let path = geometry.get("draw:enhanced-path").unwrap_or_default();
+        if path.len() >= outline::LONG && w > 0. && h > 0. {
+            self.lost.add(OUTLINES);
+        }
         // Without a path it is known by its name.
         let first = values().first().copied();
         let adjusted = |name: &str, form: &str, usual: f64| {
@@ -841,7 +996,7 @@ impl<'a> Reader<'a> {
             "rectangle" => Form::preset("rect", &[]),
             _ => {
                 if geometry.get("draw:enhanced-path").is_none() {
-                    self.lost.add("the outlines of some shapes");
+                    self.lost.add(OUTLINES);
                 }
                 Form::preset("rect", &[])
             }
@@ -857,7 +1012,7 @@ impl<'a> Reader<'a> {
         );
         match node.get("draw:transform") {
             Some(map) => {
-                let map = transform(map);
+                let map = transform(map).step;
                 (map.apply(ends.0), map.apply(ends.1))
             }
             None => ends,
@@ -886,8 +1041,8 @@ impl<'a> Reader<'a> {
     /// Lines have no text here.
     fn words_lost(&mut self, node: &Node) {
         let mut texts = node.all("text:p").map(Node::text);
-        // What a measure says of its length is no text of its own.
-        if !node.is("draw:measure") && texts.any(|t| !t.trim().is_empty()) {
+        // A measure without any shows how long it is.
+        if node.is("draw:measure") || texts.any(|t| !t.trim().is_empty()) {
             self.lost.add("the text of lines");
         }
     }
@@ -949,16 +1104,12 @@ impl<'a> Reader<'a> {
                 self.lost.add("that some charts are in groups");
             }
             let about = self.about(node, 4);
-            self.frames.push(Frame {
-                cell: self.cell,
-                rect: spot.anchor(),
-                order: node.get("draw:z-index").and_then(|z| z.parse().ok()),
-                content: Content::Chart {
-                    href: chart,
-                    id: self.ids.last,
-                    about,
-                },
-            });
+            let content = Content::Chart {
+                href: chart,
+                id: self.ids.last,
+                about,
+            };
+            self.frames.push(self.frame(node, &spot, content));
             return None;
         }
         for way in said
@@ -971,6 +1122,10 @@ impl<'a> Reader<'a> {
                 "vertical" => spot.flip_v = !spot.flip_v,
                 _ => {}
             }
+        }
+        let mut texts = node.all("draw:image").flat_map(|i| i.all("text:p"));
+        if texts.any(|t| !t.text().trim().is_empty()) {
+            self.lost.add(TEXTS);
         }
         let about = self.about(node, 4);
         let id = self.ids.last;
@@ -1046,6 +1201,12 @@ impl<'a> Reader<'a> {
     }
 
     fn look(&mut self, said: &Rc<Said>, is_frame: bool) -> Rc<Look> {
+        if fills_nearly(said, self.looks) {
+            self.lost.add(FILLS);
+        }
+        if said.is_more_than_shown() {
+            self.lost.add(DETAILS);
+        }
         if let Some(look) = self.shapes.looks.get(&(said.number, is_frame)) {
             return look.clone();
         }
@@ -1095,7 +1256,12 @@ impl<'a> Reader<'a> {
                 // A header of a list has no bullet.
                 "text:list-header" => self.blocks(child, shape, None, out),
                 "draw:text-box" => self.blocks(child, shape, list, out),
-                _ => {}
+                "svg:title" | "svg:desc" => {}
+                _ => {
+                    if !child.text().trim().is_empty() {
+                        self.lost.add(TEXTS);
+                    }
+                }
             }
         }
     }
@@ -1124,7 +1290,7 @@ impl<'a> Reader<'a> {
         let before = out.out.len();
         self.inline(node, &said, 0, &mut line, out);
         if line.links {
-            self.lost.add("links of shapes and pictures");
+            self.lost.add(LINKS);
         }
         if out.out.len() == before {
             out.out += &self.shapes.run(&said, self.looks, "a:endParaRPr");
@@ -1180,7 +1346,7 @@ impl<'a> Reader<'a> {
                     self.inline(node, &said, depth + 1, line, out);
                 }
                 "text:ruby-text" | "office:annotation" | "text:note" => {}
-                name if name.starts_with("draw:") => {}
+                name if name.starts_with("draw:") => self.lost.add("some shapes"),
                 name => {
                     line.links |= name == "text:a";
                     self.inline(node, said, depth, line, out);
@@ -1195,6 +1361,9 @@ impl<'a> Reader<'a> {
         let text: String = text.chars().filter(shown).take(out.left).collect();
         if text.is_empty() {
             return;
+        }
+        if said.is_more_than_shown() {
+            self.lost.add(DETAILS);
         }
         out.left -= text.chars().count();
         // Spaces that are spelled out are no runs of their own.
@@ -1345,17 +1514,38 @@ fn forget<K, V>(known: &mut HashMap<K, V>) {
     }
 }
 
+/// Whether a group has members that are turned.
+fn has_turned(group: &Node) -> bool {
+    let turned = |n: &Node| n.get("draw:transform").is_some() || has_turned(n);
+    group.nodes().any(turned)
+}
+
+/// Where a drawing shows: LibreOffice says it in a word of its own.
+fn display(node: &Node) -> Option<&str> {
+    let own = node.get("drawooo:display");
+    own.or_else(|| node.get("draw:display"))
+}
+
 /// The `cNvPr` of the object `node` is.
-fn about(node: &Node, id: usize) -> String {
+fn about(node: &Node, id: usize, decorative: bool) -> String {
     let name = node.get("draw:name").filter(|n| !n.is_empty());
     let name = name.map_or_else(|| format!("Object {id}"), str::to_owned);
     let mut out = format!(r#"<xdr:cNvPr id="{id}" name="{}""#, text_value(&name));
     let text = |name: &str| node.child(name).map(Node::text).filter(|t| !t.is_empty());
-    if let Some(words) = text("svg:title").or_else(|| text("svg:desc")) {
-        let _ = write!(out, r#" descr="{}""#, text_value(&words));
+    let (title, words) = (text("svg:title"), text("svg:desc"));
+    // zcel tells a title only where there is no more.
+    if let Some(words) = words.as_ref().or(title.as_ref()) {
+        let _ = write!(out, r#" descr="{}""#, text_value(words));
     }
-    if matches!(node.get("draw:display"), Some("none" | "printer")) {
+    if matches!(display(node), Some("none" | "printer")) {
         out += r#" hidden="1""#;
+    }
+    if let Some(title) = title {
+        let _ = write!(out, r#" title="{}""#, text_value(&title));
+    }
+    if decorative {
+        return out
+            + r#"><a:extLst><a:ext uri="{C183D7F6-B498-43B3-948B-1728B52AA6E4}"><adec:decorative xmlns:adec="http://schemas.microsoft.com/office/drawing/2017/decorative" val="1"/></a:ext></a:extLst></xdr:cNvPr>"#;
     }
     out + "/>"
 }
@@ -1462,10 +1652,18 @@ fn routed(route: &[Segment], curved: bool, from: Point, to: Point) -> (Form, Spo
     (Form::preset(&name(bends), &adjusts), spot)
 }
 
+/// What a `draw:transform` does.
+struct Transform {
+    step: Affine,
+    /// It slants too, which nothing here can.
+    slants: bool,
+}
+
 /// A `draw:transform`: its steps are made in order, and turn against the
 /// clock. Lengths are in inches.
-fn transform(text: &str) -> Affine {
+fn transform(text: &str) -> Transform {
     let mut out = Affine::IDENTITY;
+    let mut slants = false;
     let mut rest = text;
     while let Some((name, after)) = rest.split_once('(') {
         let Some((inside, next)) = after.split_once(')') else {
@@ -1490,12 +1688,19 @@ fn transform(text: &str) -> Affine {
                 [a, b, c, d, e, f] => Affine { a, b, c, d, e, f },
                 _ => continue,
             },
-            // Slants, which Excel passes over as well.
+            // Excel passes over these as well.
+            "skewX" | "skewY" => {
+                slants |= at(0).is_some_and(|angle| angle.abs() > 1e-6);
+                continue;
+            }
             _ => continue,
         };
         out = out.then(step);
     }
-    out
+    // Its axes are square to each other unless it does.
+    let (across, down) = (out.a.hypot(out.b), out.c.hypot(out.d));
+    slants |= (out.a * out.c + out.b * out.d).abs() > 1e-6 * across * down;
+    Transform { step: out, slants }
 }
 
 /// `rect(top, right, bottom, left)`: what is cut off at the left, top,
@@ -1520,6 +1725,20 @@ fn color_of(color: [u8; 3], alpha: f64) -> String {
         r#"<a:srgbClr val="{r:02X}{g:02X}{b:02X}"><a:alpha val="{}"/></a:srgbClr>"#,
         thousandths(alpha.max(0.))
     )
+}
+
+/// Whether a fill is only near to what the style says: the lines of a
+/// hatch have the pattern nearest to them, and an oval or a square of
+/// colours is a circle or a rectangle.
+fn fills_nearly(said: &Said, looks: &Looks) -> bool {
+    let named = |kind: &str, name: &str| looks.drawn(kind, said.get(name)?);
+    match said.get("draw:fill") {
+        Some("hatch") => named("draw:hatch", "draw:fill-hatch-name").is_some(),
+        Some("gradient") => named("draw:gradient", "draw:fill-gradient-name")
+            .and_then(|node| node.get("draw:style"))
+            .is_some_and(|style| matches!(style, "ellipsoid" | "square")),
+        _ => false,
+    }
 }
 
 /// What a shape is filled with. One whose style says nothing is blue, as
@@ -1855,9 +2074,30 @@ fn dashes(node: &Node, width: f64) -> String {
 }
 
 fn effects_of(said: &Said) -> String {
-    if said.get("draw:shadow") != Some("visible") {
-        return String::new();
+    let mut out = String::new();
+    if let Some(far) = said.length("loext:glow-radius").filter(|r| *r > 0.) {
+        let color = said.get("loext:glow-color").and_then(rgb);
+        let through = said.share("loext:glow-transparency").unwrap_or(0.);
+        let _ = write!(
+            out,
+            r#"<a:glow rad="{}">{}</a:glow>"#,
+            emu(far),
+            color_of(color.unwrap_or_default(), 1. - through)
+        );
     }
+    if said.get("draw:shadow") == Some("visible") {
+        out += &shadow_of(said);
+    }
+    if let Some(far) = said.length("loext:softedge-radius").filter(|r| *r > 0.) {
+        let _ = write!(out, r#"<a:softEdge rad="{}"/>"#, emu(far));
+    }
+    if out.is_empty() {
+        return out;
+    }
+    format!("<a:effectLst>{out}</a:effectLst>")
+}
+
+fn shadow_of(said: &Said) -> String {
     let length = |name: &str| said.length(name).unwrap_or(0.);
     let (x, y) = (
         length("draw:shadow-offset-x"),
@@ -1865,7 +2105,7 @@ fn effects_of(said: &Said) -> String {
     );
     let color = said.get("draw:shadow-color").and_then(rgb);
     format!(
-        r#"<a:effectLst><a:outerShdw blurRad="{}" dist="{}" dir="{}" algn="ctr" rotWithShape="0">{}</a:outerShdw></a:effectLst>"#,
+        r#"<a:outerShdw blurRad="{}" dist="{}" dir="{}" algn="ctr" rotWithShape="0">{}</a:outerShdw>"#,
         emu(length("loext:shadow-blur").max(0.)),
         emu(x.hypot(y)),
         (y.atan2(x).to_degrees().rem_euclid(360.) * 60_000.).round() as i64 % 21_600_000,
@@ -1947,6 +2187,9 @@ fn paragraph_of(said: &Said, level: Option<&Node>) -> String {
             _ => "l",
         };
         out += &attr("algn", align);
+    }
+    if matches!(said.get("style:writing-mode"), Some("rl-tb" | "rl")) {
+        out += r#" rtl="1""#;
     }
     // The most and least a paragraph can have.
     let within = |length: f64, least: i64| emu(length).clamp(least, 51_206_400);
@@ -2061,8 +2304,32 @@ fn run_of(said: &Said, looks: &Looks) -> String {
     match line {
         (None, None) => {}
         (Some("none"), _) | (None, Some("none")) => out += r#" u="none""#,
-        (_, Some("double")) => out += r#" u="dbl""#,
-        _ => out += r#" u="sng""#,
+        (style, kind) => {
+            let double = kind == Some("double");
+            let thick = matches!(
+                said.get("style:text-underline-width"),
+                Some("bold" | "thick")
+            );
+            let own = match style.unwrap_or("solid") {
+                "wave" if double => "wavyDbl",
+                "wave" if thick => "wavyHeavy",
+                "wave" => "wavy",
+                _ if double => "dbl",
+                "dotted" if thick => "dottedHeavy",
+                "dotted" => "dotted",
+                "dash" if thick => "dashHeavy",
+                "dash" => "dash",
+                "long-dash" if thick => "dashLongHeavy",
+                "long-dash" => "dashLong",
+                "dot-dash" if thick => "dotDashHeavy",
+                "dot-dash" => "dotDash",
+                "dot-dot-dash" if thick => "dotDotDashHeavy",
+                "dot-dot-dash" => "dotDotDash",
+                _ if thick => "heavy",
+                _ => "sng",
+            };
+            out += &attr("u", own);
+        }
     }
     let through = (
         said.get("style:text-line-through-style"),
@@ -2126,7 +2393,7 @@ mod tests {
             "rotate (-0.523598775598299) translate (1in 2in)",
             "translate(0in 0in) rotate(-0.523598775598299) translate(1in 2in)",
         ] {
-            let spot = Spot::level([0., 0., 2., 1.]).moved(&transform(text));
+            let spot = Spot::level([0., 0., 2., 1.]).moved(&transform(text).step);
             assert!((spot.turn - 30.).abs() < 1e-9, "{text}");
             assert!((spot.w - 2.).abs() < 1e-9 && (spot.h - 1.).abs() < 1e-9);
             // Its corner is what is at an inch and two.
@@ -2134,12 +2401,14 @@ mod tests {
             assert!((spot.x + half.0 - 1.).abs() < 1e-9);
             assert!((spot.y + half.1 - 2.).abs() < 1e-9);
         }
-        let mirrored = Spot::level([0., 0., 2., 1.]).moved(&transform("scale(-1 1)"));
+        let mirrored = Spot::level([0., 0., 2., 1.]).moved(&transform("scale(-1 1)").step);
         assert_eq!(
             (mirrored.turn, mirrored.flip_h, mirrored.flip_v),
             (180., false, true)
         );
-        assert_eq!(transform("skewX(1) nothing"), Affine::IDENTITY);
+        let slanted = transform("skewX(1) nothing");
+        assert!(slanted.slants && slanted.step == Affine::IDENTITY);
+        assert!(transform("matrix(1 0 1 1 0in 0in)").slants);
     }
 
     #[test]

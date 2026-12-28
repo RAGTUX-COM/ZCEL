@@ -9,7 +9,7 @@ use super::super::super::model::attr;
 use super::super::super::source::{is_set, links, part};
 use super::super::super::xml::{Item, Node, Pull};
 use super::super::drawings::picture_type;
-use super::rules::{local, part as child};
+use super::rules::{address, local, part as child};
 use super::shapes::{self, Around};
 use super::{Sheet, Writer, chart, inches, xml_text};
 
@@ -97,12 +97,69 @@ fn bits(color: Rgba) -> u32 {
     color.rgb << 8 | (color.alpha * 255.).round() as u32
 }
 
-/// How wide columns and how high rows are, in inches.
+/// The drawings of a sheet as they are written.
+#[derive(Default)]
+pub(super) struct Drawn {
+    /// By the cells they are in.
+    pub in_cells: Vec<((u32, u32), String)>,
+    /// Those that stay where they are whatever the cells do.
+    pub on_sheet: String,
+}
+
+/// Where columns or rows start, in inches.
+struct Edges {
+    /// The first of each run of one size, where it starts and that size.
+    runs: Vec<(u32, f64, f64)>,
+}
+
+impl Edges {
+    /// `known` has the first and last of each run and its size, in their
+    /// order; what is in none has the size `usual`.
+    fn new(known: impl Iterator<Item = (u32, u32, f64)>, usual: f64) -> Self {
+        let mut runs = vec![(0, 0., usual)];
+        let (mut next, mut start) = (0, 0.);
+        for (first, last, size) in known {
+            if first < next || last < first {
+                continue;
+            }
+            if first == next {
+                runs.pop();
+            }
+            start += f64::from(first - next) * usual;
+            runs.push((first, start, size));
+            next = last + 1;
+            start += f64::from(next - first) * size;
+            runs.push((next, start, usual));
+        }
+        Self { runs }
+    }
+
+    fn start(&self, at: u32) -> f64 {
+        let run = self.runs.partition_point(|(first, ..)| *first <= at);
+        let (first, start, size) = self.runs[run.saturating_sub(1)];
+        start + f64::from(at - first) * size
+    }
+
+    /// Which one is at `place`, and how far into it that is.
+    fn find(&self, place: f64, count: u32) -> (u32, f64) {
+        let run = self.runs.partition_point(|(_, start, _)| *start <= place);
+        let (first, start, size) = self.runs[run.saturating_sub(1)];
+        let past = if size > 0. {
+            (place - start) / size
+        } else {
+            0.
+        };
+        // What is not a whole one only by how numbers are kept is one.
+        let at = first + (past + 1e-9).floor().clamp(0., f64::from(count)) as u32;
+        let at = at.min(count - 1);
+        (at, (place - self.start(at)).max(0.))
+    }
+}
+
+/// How wide columns and how high rows are.
 struct Sizes {
-    columns: BTreeMap<u32, (u32, f64)>,
-    rows: HashMap<u32, f64>,
-    width: f64,
-    height: f64,
+    columns: Edges,
+    rows: Edges,
 }
 
 impl Sizes {
@@ -135,7 +192,7 @@ impl Sizes {
                 columns.insert(first, (last, width));
             }
         }
-        let mut rows = HashMap::new();
+        let mut rows = BTreeMap::new();
         writer.archive.stream(&sheet.part, |r| {
             let mut pull = Pull::new(r);
             loop {
@@ -158,29 +215,33 @@ impl Sizes {
                 }
             }
         });
+        let columns = columns
+            .into_iter()
+            .map(|(at, (last, size))| (at, last, size));
+        let rows = rows.into_iter().map(|(at, size)| (at, at, size));
+        let width = number(&format, "defaultColWidth").map_or(64. / 96., wide);
+        let height = number(&format, "defaultRowHeight").unwrap_or(15.) / 72.;
         Self {
-            columns,
-            rows,
-            width: number(&format, "defaultColWidth").map_or(64. / 96., wide),
-            height: number(&format, "defaultRowHeight").unwrap_or(15.) / 72.,
+            columns: Edges::new(columns, width),
+            rows: Edges::new(rows, height),
         }
     }
 
-    fn column(&self, at: u32) -> f64 {
-        self.columns
-            .range(..=at)
-            .next_back()
-            .filter(|(_, (last, _))| *last >= at)
-            .map_or(self.width, |(_, (_, width))| *width)
-    }
-
-    fn row(&self, at: u32) -> f64 {
-        self.rows.get(&at).copied().unwrap_or(self.height)
+    /// Where a corner is on the sheet.
+    fn place(&self, (row, col, x, y): Corner) -> [f64; 2] {
+        [self.columns.start(col) + x, self.rows.start(row) + y]
     }
 }
 
+/// The row and column something is in, and how far into them.
+type Corner = (u32, u32, f64, f64);
+
+/// How many a sheet has.
+const ROWS: u32 = zcel_core::MAX_ROWS;
+const COLS: u32 = zcel_core::MAX_COLS;
+
 /// A corner: the row and column it is in and how far into them.
-fn corner(node: &Node) -> Option<(u32, u32, f64, f64)> {
+fn corner(node: &Node) -> Option<Corner> {
     let number = |name: &str| child(node, name)?.text().trim().parse::<f64>().ok();
     Some((
         number("row")? as u32,
@@ -190,10 +251,43 @@ fn corner(node: &Node) -> Option<(u32, u32, f64, f64)> {
     ))
 }
 
+impl Drawn {
+    fn put(&mut self, cell: Option<Corner>, drawing: String) {
+        match cell {
+            Some((row, col, ..)) => self.in_cells.push(((row, col), drawing)),
+            None => self.on_sheet += &drawing,
+        }
+    }
+}
+
+/// The attributes of something that sizes with the cells up to `last`.
+/// Excel does not read them.
+fn ends(sheet: &str, last: Option<Corner>) -> String {
+    let Some((row, col, x, y)) = last else {
+        return String::new();
+    };
+    attr(
+        "table:end-cell-address",
+        address(sheet, [row, row, col, col]),
+    ) + &attr("table:end-x", inches(x))
+        + &attr("table:end-y", inches(y))
+}
+
+/// The attribute of a drawing that is not printed, unless it is not shown
+/// either.
+fn shown(only: bool, drawing: &str) -> &'static str {
+    let start = drawing.split('>').next().unwrap_or_default();
+    if only && !start.contains(" draw:display=") {
+        r#" draw:display="screen""#
+    } else {
+        ""
+    }
+}
+
 impl Writer<'_> {
-    /// The drawings of a sheet, by their cells.
-    pub(super) fn drawings(&mut self, sheet: &Sheet) -> Vec<((u32, u32), String)> {
-        let mut out = Vec::new();
+    /// The drawings of a sheet.
+    pub(super) fn drawings(&mut self, sheet: &Sheet) -> Drawn {
+        let mut out = Drawn::default();
         let Some(link) = sheet
             .root
             .child("drawing")
@@ -221,59 +315,89 @@ impl Writer<'_> {
                 let text = node.and_then(|n| n.get(name));
                 text.and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.) / 914_400.
             };
-            let from = match child(anchor, "from").and_then(corner) {
-                Some(from) => from,
-                None => {
-                    // Placed on the sheet: the cell that place is in.
-                    let place = child(anchor, "pos");
-                    let (mut x, mut y) = (length(place, "x"), length(place, "y"));
-                    let (mut row, mut col) = (0, 0);
-                    while col < 16_383 && x >= sizes.column(col) {
-                        x -= sizes.column(col);
-                        col += 1;
-                    }
-                    while row < 1_048_575 && y >= sizes.row(row) {
-                        y -= sizes.row(row);
-                        row += 1;
-                    }
-                    (row, col, x, y)
-                }
-            };
-            let (row, col, x, y) = from;
-            if row >= 1_048_576 || col >= 16_384 {
+            let from = child(anchor, "from").and_then(corner);
+            if from.is_some_and(|(row, col, ..)| row >= ROWS || col >= COLS) {
                 continue;
             }
-            let (width, height) = match child(anchor, "to").and_then(corner) {
-                Some((last_row, last_col, right, bottom)) => {
-                    let across: f64 = (col..last_col.min(16_384)).map(|c| sizes.column(c)).sum();
-                    let down: f64 = (row..last_row.min(1_048_576)).map(|r| sizes.row(r)).sum();
-                    ((across + right - x).max(0.), (down + bottom - y).max(0.))
+            let start = from.map_or_else(
+                || {
+                    let place = child(anchor, "pos");
+                    [length(place, "x"), length(place, "y")]
+                },
+                |from| sizes.place(from),
+            );
+            let last = child(anchor, "to").and_then(corner);
+            let last = last.map(|(row, col, x, y)| (row.min(ROWS - 1), col.min(COLS - 1), x, y));
+            let (width, height) = match last {
+                Some(last) => {
+                    let end = sizes.place(last);
+                    ((end[0] - start[0]).max(0.), (end[1] - start[1]).max(0.))
                 }
                 None => {
                     let ext = child(anchor, "ext");
                     (length(ext, "cx"), length(ext, "cy"))
                 }
             };
+            // One that does not move with the cells is in none.
+            let cell = from.filter(|_| anchor.get("editAs") != Some("absolute"));
+            let [x, y] = cell.map_or(start, |(_, _, x, y)| [x, y]);
+            let sizing = matches!(anchor.get("editAs"), None | Some("twoCell"));
+            let last = last.filter(|_| sizing && cell.is_some());
+            let client = child(anchor, "clientData");
+            let says = |name: &str| client.is_none_or(|c| is_set(c, name, true));
+            if !says("fLocksWithSheet") {
+                self.lost.add(shapes::LOCKS);
+            }
             let object = shapes::chosen(object).unwrap_or(object);
+            let hidden = shapes::about(object).is_some_and(|a| is_set(a, "hidden", false));
+            if hidden && !says("fPrintsWithSheet") {
+                self.lost
+                    .add("that some hidden shapes are not printed when shown");
+            }
             if matches!(local(object), "sp" | "cxnSp" | "pic" | "grpSp") {
                 let shape = self.shape(object, [x, y, width, height], &around);
-                out.extend(shape.map(|shape| ((row, col), shape)));
+                let Some((mut shape, sideways)) = shape else {
+                    continue;
+                };
+                // The end is that of the shape before it is turned.
+                let last = last.filter(|_| !sideways).or_else(|| {
+                    last?;
+                    let middle = [start[0] + width / 2., start[1] + height / 2.];
+                    let end = [middle[0] + height / 2., middle[1] + width / 2.];
+                    let (col, x) = sizes.columns.find(end[0].max(0.), COLS);
+                    let (row, y) = sizes.rows.find(end[1].max(0.), ROWS);
+                    Some((row, col, x, y))
+                });
+                let more = ends(&sheet.name, last) + shown(!says("fPrintsWithSheet"), &shape);
+                if let Some(at) = shape.find(' ') {
+                    shape.insert_str(at, &more);
+                }
+                out.put(cell, shape);
                 continue;
             }
             let Some(inside) = self.object(object, &targets, (width, height)) else {
                 continue;
             };
-            let about = shapes::about(object);
-            let about = |name: &str| about.and_then(|a| a.get(name)).unwrap_or_default();
+            let node = shapes::about(object);
+            let decorative = node.map_or("", shapes::decorative);
+            let about = |name: &str| node.and_then(|a| a.get(name)).unwrap_or_default();
             let style = self.styles.other(
                 "gr",
                 "graphic",
                 "",
-                r#"<style:graphic-properties draw:stroke="none" draw:fill="none"/>"#,
+                &format!(
+                    r#"<style:graphic-properties draw:stroke="none" draw:fill="none"{decorative}/>"#
+                ),
             );
             self.shown += 1;
+            let hidden = if hidden {
+                r#" draw:display="none""#
+            } else {
+                ""
+            };
             let frame = format!(
-                "<draw:frame{}{}{}{}{}{}{}{}>{inside}<svg:title>{}</svg:title><svg:desc>{}</svg:desc></draw:frame>",
+                "<draw:frame{}{hidden}{}{}{}{}{}{}{}{}>{inside}<svg:title>{}</svg:title><svg:desc>{}</svg:desc></draw:frame>",
+                ends(&sheet.name, last),
                 attr("draw:z-index", self.shown),
                 attr("draw:id", around.id(about("id"))),
                 attr("draw:style-name", style),
@@ -285,7 +409,8 @@ impl Writer<'_> {
                 xml_text(about("title")),
                 xml_text(about("descr")),
             );
-            out.push(((row, col), frame));
+            let more = shown(!says("fPrintsWithSheet"), &frame);
+            out.put(cell, frame.replacen(' ', &format!("{more} "), 1));
         }
         out
     }

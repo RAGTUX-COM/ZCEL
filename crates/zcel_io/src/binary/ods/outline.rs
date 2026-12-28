@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use zcel_core::shape::geometry::PathFill;
 use zcel_core::shape::mark::{Affine, Point, Segment};
 
 use super::super::xml::Node;
@@ -14,20 +15,38 @@ use super::super::xml::Node;
 /// before it goes no deeper: that one is worked out already.
 const MAX_DEPTH: usize = 150;
 
+/// The longest path that is read, in bytes and in what it draws: a few
+/// bytes can ask for four curves.
+pub(super) const MAX_PATH: usize = 4 << 20;
+pub(super) const MAX_SEGMENTS: usize = 400_000;
+
+/// A path of this many bytes that draws nothing is one that was too long.
+pub(super) const LONG: usize = MAX_SEGMENTS;
+
+/// The most points that lines can be joined at.
+const MAX_SITES: usize = 1000;
+
 /// A part of an outline.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Part {
-    pub filled: bool,
+    pub fill: PathFill,
     pub stroked: bool,
     pub segments: Vec<Segment>,
+    /// Which of the paths it is, those that draw nothing counted too.
+    place: usize,
 }
 
 impl Part {
     fn new() -> Self {
+        Self::of(PathFill::Norm, Vec::new())
+    }
+
+    pub(super) fn of(fill: PathFill, segments: Vec<Segment>) -> Self {
         Self {
-            filled: true,
+            fill,
             stroked: true,
-            segments: Vec::new(),
+            segments,
+            place: 0,
         }
     }
 }
@@ -262,9 +281,23 @@ fn name_len(text: &str) -> usize {
 /// The outline an enhanced geometry gives a shape `w` by `h`; `None`
 /// without a path.
 pub(super) fn enhanced(node: &Node, w: f64, h: f64) -> Option<Outline> {
-    let path = node.get("draw:enhanced-path")?;
-    let [left, top, own_w, own_h] =
-        view_box(node.get("svg:viewBox")).unwrap_or([0., 0., 21_600., 21_600.]);
+    // LibreOffice writes a path twice when it has commands OpenDocument
+    // has not: without them, and whole.
+    let path = node
+        .get("drawooo:enhanced-path")
+        .or_else(|| node.get("draw:enhanced-path"))
+        .filter(|p| p.len() <= MAX_PATH)?;
+    let kind = node.get("draw:type").unwrap_or_default();
+    let view = node.get("svg:viewBox");
+    let [left, top, own_w, own_h] = view_box(view).unwrap_or_else(|| {
+        // An empty box is one of hundredths of a millimetre.
+        let empty = view.is_some_and(|v| numbers(v) == [0.; 4]) && kind.starts_with("ooxml-");
+        if empty && w > 0. && h > 0. {
+            [0., 0., w / 360., h / 360.]
+        } else {
+            [0., 0., 21_600., 21_600.]
+        }
+    });
     // A geometry with a point it is stretched at has more room the way the
     // shape is longer than its box, instead of being pulled wide.
     let stretch = |name: &str| node.get(name).and_then(|n| n.parse::<f64>().ok());
@@ -291,8 +324,8 @@ pub(super) fn enhanced(node: &Node, w: f64, h: f64) -> Option<Outline> {
             ("top", top),
             ("right", left + room_w),
             ("bottom", top + room_h),
-            ("width", room_w),
-            ("height", room_h),
+            ("width", own_w),
+            ("height", own_h),
             ("xstretch", at_x.unwrap_or(0.)),
             ("ystretch", at_y.unwrap_or(0.)),
             ("pi", std::f64::consts::PI),
@@ -312,21 +345,29 @@ pub(super) fn enhanced(node: &Node, w: f64, h: f64) -> Option<Outline> {
         }
     }
 
-    let mut reader = Steps {
-        words: words(path, &mut values),
-        parts: Vec::new(),
-        part: Part::new(),
-        now: (0., 0.),
-        start: (0., 0.),
-    };
+    let mut reader = Steps::new(words(path, &mut values));
+    if kind.starts_with("mso") {
+        reader.swings = Some(if kind == "mso-spt143" { 1. } else { 65_536. });
+    }
     reader.read((own_w, room_w), (own_h, room_h));
+    if reader.count > MAX_SEGMENTS {
+        return None;
+    }
     let to_shape = Affine::translate(-left, -top).then(Affine::scale(w / room_w, h / room_h));
+    // Each path can have a box of its own.
+    let boxes = numbers(node.get("drawooo:sub-view-size").unwrap_or_default());
+    let to_shape = |place: usize| match boxes.as_chunks::<2>().0.get(place) {
+        Some([own_w, own_h]) if *own_w > 0. && *own_h > 0. => Affine::scale(w / own_w, h / own_h),
+        _ => to_shape,
+    };
     let mut parts = reader.parts;
     for part in &mut parts {
-        part.segments = to_shape.path(&part.segments);
+        part.segments = to_shape(part.place).path(&part.segments);
     }
+    let to_shape = to_shape(0);
     let points = |text: Option<&str>, values: &mut Values<'_>| -> Vec<Point> {
-        let list = plain_numbers(&words(text.unwrap_or_default(), values));
+        let text = text.filter(|t| t.len() <= MAX_PATH).unwrap_or_default();
+        let list = plain_numbers(&words(text, values));
         let mut out = Vec::with_capacity(list.len() / 2);
         for pair in list.as_chunks::<2>().0 {
             let edge = |v: f64, own: f64, room: f64| if v == own { room } else { v };
@@ -338,7 +379,8 @@ pub(super) fn enhanced(node: &Node, w: f64, h: f64) -> Option<Outline> {
         [from, to, ..] if to.0 > from.0 && to.1 > from.1 => [from.0, from.1, to.0, to.1],
         _ => [0., 0., w, h],
     };
-    let sites = points(node.get("draw:glue-points"), &mut values);
+    let mut sites = points(node.get("draw:glue-points"), &mut values);
+    sites.truncate(MAX_SITES);
     Some(Outline { parts, text, sites })
 }
 
@@ -399,23 +441,53 @@ struct Steps {
     part: Part,
     now: Point,
     start: Point,
+    /// How many segments were made.
+    count: usize,
+    /// For shapes of `.xls` files: how much a degree is. Their arcs say
+    /// how far they go against the clock, not where to.
+    swings: Option<f64>,
 }
 
 impl Steps {
+    fn new(words: Vec<Word>) -> Self {
+        Self {
+            words,
+            parts: Vec::new(),
+            part: Part::new(),
+            now: (0., 0.),
+            start: (0., 0.),
+            count: 0,
+            swings: None,
+        }
+    }
+
     fn finish_part(&mut self) {
-        let part = std::mem::replace(&mut self.part, Part::new());
+        let place = self.part.place + 1;
+        let next = Part {
+            place,
+            ..Part::new()
+        };
+        let part = std::mem::replace(&mut self.part, next);
         if !part.segments.is_empty() {
             self.parts.push(part);
         }
     }
 
+    /// What there is to draw, or no more once it is too much.
+    fn push(&mut self, segment: Segment) {
+        self.count += 1;
+        if self.count <= MAX_SEGMENTS {
+            self.part.segments.push(segment);
+        }
+    }
+
     fn line(&mut self, to: Point, only_move: bool) {
-        self.part.segments.push(if only_move {
+        if only_move {
             self.start = to;
-            Segment::Move(to)
+            self.push(Segment::Move(to));
         } else {
-            Segment::Line(to)
-        });
+            self.push(Segment::Line(to));
+        }
         self.now = to;
     }
 
@@ -431,7 +503,7 @@ impl Steps {
             let (a, b) = (from + step * i as f64, from + step * (i + 1) as f64);
             let at = |t: f64| (center.0 + rx * t.cos(), center.1 + ry * t.sin());
             let (p, q) = (at(a), at(b));
-            self.part.segments.push(Segment::Cubic(
+            self.push(Segment::Cubic(
                 (p.0 - k * rx * a.sin(), p.1 + k * ry * a.cos()),
                 (q.0 + k * rx * b.sin(), q.1 - k * ry * b.cos()),
                 q,
@@ -458,7 +530,7 @@ impl Steps {
                 'C' | 'T' | 'U' => 6,
                 'A' | 'B' | 'W' | 'V' => 8,
                 'Z' => {
-                    self.part.segments.push(Segment::Close);
+                    self.push(Segment::Close);
                     self.now = self.start;
                     continue;
                 }
@@ -466,8 +538,14 @@ impl Steps {
                     self.finish_part();
                     continue;
                 }
-                'F' => {
-                    self.part.filled = false;
+                'F' | 'H' | 'I' | 'J' | 'K' => {
+                    self.part.fill = match step {
+                        'F' => PathFill::None,
+                        'H' => PathFill::Darken,
+                        'I' => PathFill::DarkenLess,
+                        'J' => PathFill::Lighten,
+                        _ => PathFill::LightenLess,
+                    };
                     continue;
                 }
                 'S' => {
@@ -504,7 +582,7 @@ impl Steps {
                     'M' => self.line(p(0), true),
                     'L' => self.line(p(0), false),
                     'C' => {
-                        self.part.segments.push(Segment::Cubic(p(0), p(2), p(4)));
+                        self.push(Segment::Cubic(p(0), p(2), p(4)));
                         self.now = p(4);
                     }
                     'Q' => {
@@ -512,20 +590,25 @@ impl Steps {
                             (a.0 + (c.0 - a.0) * 2. / 3., a.1 + (c.1 - a.1) * 2. / 3.)
                         };
                         let (c, to) = (p(0), p(2));
-                        self.part.segments.push(Segment::Cubic(
-                            toward(self.now, c),
-                            toward(to, c),
-                            to,
-                        ));
+                        self.push(Segment::Cubic(toward(self.now, c), toward(to, c), to));
                         self.now = to;
                     }
                     'T' | 'U' => {
                         let (center, radii) = (p(0), p(2));
-                        let (from, mut to) = (n[4].to_radians(), n[5].to_radians());
-                        if to < from {
-                            to += ((from - to) / TAU).ceil() * TAU;
-                        }
-                        let to = to.min(from + TAU);
+                        let (from, to) = match self.swings {
+                            Some(degree) => {
+                                let swing = (n[5] / degree).clamp(-360., 360.);
+                                let from = -n[4] / degree;
+                                (from.to_radians(), (from - swing).to_radians())
+                            }
+                            None => {
+                                let from = leg(radii, n[4]);
+                                let turns = (n[5] - n[4]) / 360.;
+                                let whole = turns != 0. && (turns - turns.round()).abs() < 1e-9;
+                                let on = (leg(radii, n[5]) - from).rem_euclid(TAU);
+                                (from, from + if whole { TAU } else { on })
+                            }
+                        };
                         let start = (
                             center.0 + radii.0 * from.cos(),
                             center.1 + radii.1 * from.sin(),
@@ -569,7 +652,7 @@ impl Steps {
                         } else {
                             ((self.now.0, self.now.1 + dy * k), (to.0 - dx * k, to.1))
                         };
-                        self.part.segments.push(Segment::Cubic(a, b, to));
+                        self.push(Segment::Cubic(a, b, to));
                         self.now = to;
                     }
                     _ => {
@@ -604,16 +687,64 @@ impl Steps {
     }
 }
 
-/// The path of an `svg:d`. Its arcs, which no program writes here, are
-/// lines.
+/// The parameter of the point where the leg of an angle in degrees meets
+/// an ellipse.
+fn leg((rx, ry): Point, angle: f64) -> f64 {
+    let (sin, cos) = angle.rem_euclid(360.).to_radians().sin_cos();
+    (rx * sin).atan2(ry * cos)
+}
+
+/// The curves of an arc of SVG: its radii, how they are turned, whether it
+/// is the long way round and whether that is clockwise.
+fn svg_arc(from: Point, n: &[f64; 7], to: Point) -> Vec<Segment> {
+    let (rx, ry) = (n[0].abs(), n[1].abs());
+    if rx == 0. || ry == 0. || from == to {
+        return vec![Segment::Line(to)];
+    }
+    // In a plane where the ellipse is a circle of one about its middle.
+    let to_plane = Affine::rotate(-n[2]).then(Affine::scale(1. / rx, 1. / ry));
+    let (a, b) = (to_plane.apply(from), to_plane.apply(to));
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let half = dx.hypot(dy) / 2.;
+    // One too small to reach is as large as it must be.
+    let radius = half.max(1.);
+    let off = (radius * radius - half * half).max(0.).sqrt() / (2. * half);
+    let off = if (n[3] != 0.) == (n[4] != 0.) {
+        off
+    } else {
+        -off
+    };
+    let center = ((a.0 + b.0) / 2. + dy * off, (a.1 + b.1) / 2. - dx * off);
+    let angle = |p: Point| (p.1 - center.1).atan2(p.0 - center.0);
+    let (start, mut end) = (angle(a), angle(b));
+    let whole = std::f64::consts::TAU;
+    if n[4] != 0. && end < start {
+        end += whole;
+    } else if n[4] == 0. && end > start {
+        end -= whole;
+    }
+    let mut steps = Steps::new(Vec::new());
+    steps.arc(center, (radius, radius), start, end);
+    Affine::scale(rx, ry)
+        .then(Affine::rotate(n[2]))
+        .path(&steps.part.segments)
+}
+
+/// The path of an `svg:d`; nothing for one that is too long.
 pub(super) fn svg(text: &str) -> Vec<Segment> {
     let mut out = Vec::new();
+    if text.len() > MAX_PATH {
+        return out;
+    }
     let mut rest = text;
     let mut step = 'M';
     let (mut now, mut start): (Point, Point) = ((0., 0.), (0., 0.));
     // The last point a curve was pulled to, and how many it had.
     let mut pulled: Option<(Point, u8)> = None;
     loop {
+        if out.len() > MAX_SEGMENTS {
+            return Vec::new();
+        }
         rest = rest.trim_start_matches([' ', ',', '\t', '\n', '\r']);
         let Some(c) = rest.chars().next() else {
             return out;
@@ -637,8 +768,14 @@ pub(super) fn svg(text: &str) -> Vec<Segment> {
             _ => return out,
         };
         let mut n = [0.; 7];
-        for place in &mut n[..size] {
+        for (at, place) in n[..size].iter_mut().enumerate() {
             rest = rest.trim_start_matches([' ', ',', '\t', '\n', '\r']);
+            // The two flags of an arc need no room between them.
+            if size == 7 && matches!(at, 3 | 4) && rest.starts_with(['0', '1']) {
+                *place = f64::from(u8::from(rest.starts_with('1')));
+                rest = &rest[1..];
+                continue;
+            }
             let sign = usize::from(rest.starts_with(['-', '+']));
             let long = number_len(&rest[sign..]) + sign;
             let Some(value) = rest[..long].parse::<f64>().ok().filter(|v| v.is_finite()) else {
@@ -683,11 +820,14 @@ pub(super) fn svg(text: &str) -> Vec<Segment> {
                 out.push(Segment::Cubic(mirror(3), p(0), p(2)));
                 (p(2), Some((p(0), 3)))
             }
+            'A' => {
+                out.extend(svg_arc(now, &n, p(5)));
+                (p(5), None)
+            }
             other => {
                 let to = match other {
                     'H' => (from.0 + n[0], now.1),
                     'V' => (now.0, from.1 + n[0]),
-                    'A' => p(5),
                     _ => p(0),
                 };
                 out.push(Segment::Line(to));
@@ -761,7 +901,7 @@ mod tests {
             ends(&out.parts[0]),
             [(3600, 0), (39_600, 0), (43_200, 3600)]
         );
-        assert!(!out.parts[0].stroked && out.parts[0].filled);
+        assert!(!out.parts[0].stroked && out.parts[0].fill == PathFill::Norm);
         assert_eq!(out.text, [0., 0., 43_200., 21_600.]);
     }
 
@@ -808,5 +948,81 @@ mod tests {
             ]
         );
         assert_eq!(svg("M1 1 x").len(), 1);
+    }
+
+    /// Angles are where their legs meet the ellipse, whole turns of them
+    /// count for nothing, and 360 degrees between two are all of it: as in
+    /// LibreOffice, whose shapes from `.xls` files say how far to go
+    /// instead.
+    #[test]
+    fn angles_of_ellipses_are_where_their_legs_meet_them() {
+        let drawn = |path: &str, kind: &str| {
+            let xml = format!(
+                r#"<draw:enhanced-geometry svg:viewBox="0 0 200 100" draw:type="{kind}" draw:enhanced-path="{path}"/>"#
+            );
+            ends(&read(&xml, 200., 100.).parts[0])
+        };
+        let plain = |path: &str| drawn(path, "non-primitive");
+        assert_eq!(plain("U 100 50 100 50 0 45 N"), [(200, 50), (145, 95)]);
+        assert_eq!(plain("U 100 50 100 50 0 450 N"), [(200, 50), (100, 100)]);
+        assert_eq!(plain("U 100 50 100 50 360 0 N").len(), 5);
+        assert_eq!(plain("U 100 50 100 50 0 23592960 N").len(), 5);
+        assert_eq!(plain("U 100 50 100 50 -90 0 N"), [(100, 0), (200, 50)]);
+        let quarter = "U 100 50 100 50 0 5898240 N";
+        assert_eq!(drawn(quarter, "mso-spt100"), [(200, 50), (100, 0)]);
+    }
+
+    /// What LibreOffice says of its own: a path with commands OpenDocument
+    /// has not, boxes for parts of it, and none at all.
+    #[test]
+    fn what_libreoffice_adds_to_paths_is_read() {
+        let xml = r#"<draw:enhanced-geometry svg:viewBox="0 0 200 100" draw:enhanced-path="M 0 50 N" drawooo:enhanced-path="H M 0 50 G 100 50 180 90 N K M 0 0 L 10 10 N" drawooo:sub-view-size="200 100 20 20"/>"#;
+        let out = read(xml, 200., 100.);
+        assert_eq!(ends(&out.parts[0]), [(0, 50), (100, 0)]);
+        assert_eq!(ends(&out.parts[1]), [(0, 0), (100, 50)]);
+        let fills: Vec<_> = out.parts.iter().map(|p| p.fill).collect();
+        assert_eq!(fills, [PathFill::Darken, PathFill::LightenLess]);
+        // Hundredths of a millimetre, 360 EMU each.
+        let xml = r#"<draw:enhanced-geometry svg:viewBox="0 0 0 0" draw:type="ooxml-non-primitive" draw:enhanced-path="M 0 0 L 100 50 N"/>"#;
+        let out = read(xml, 72_000., 36_000.);
+        assert_eq!(ends(&out.parts[0]), [(0, 0), (36_000, 18_000)]);
+    }
+
+    /// Room a stretched shape has more is not in its width.
+    #[test]
+    fn the_width_in_formulas_is_the_box_s_own() {
+        let xml = r#"<draw:enhanced-geometry svg:viewBox="0 0 100 100" draw:path-stretchpoint-x="50" draw:path-stretchpoint-y="50" draw:enhanced-path="M ?a 0 L ?b 0 N"><draw:equation draw:name="a" draw:formula="width/2"/><draw:equation draw:name="b" draw:formula="right"/></draw:enhanced-geometry>"#;
+        assert_eq!(ends(&read(xml, 200., 100.).parts[0]), [(50, 0), (200, 0)]);
+    }
+
+    #[test]
+    fn arcs_of_svg_are_arcs() {
+        let arc = |text: &str| {
+            let part = Part {
+                segments: svg(text),
+                ..Part::new()
+            };
+            ends(&part)
+        };
+        assert_eq!(arc("M0 0A50 50 0 0 1 100 0"), [(0, 0), (50, -50), (100, 0)]);
+        assert_eq!(arc("M0 0a50 50 0 0 0 100 0"), [(0, 0), (50, 50), (100, 0)]);
+        // One too small for its ends is as large as it must be.
+        assert_eq!(arc("M0 0A1 1 0 0 1 100 0"), [(0, 0), (50, -50), (100, 0)]);
+        assert_eq!(arc("M0 0A0 1 0 01 100 0"), [(0, 0), (100, 0)]);
+        assert_eq!(
+            arc("M0 0A50 50 0 1150 50"),
+            [(0, 0), (50, -50), (100, 0), (50, 50)]
+        );
+    }
+
+    /// A few bytes ask for four curves each.
+    #[test]
+    fn a_path_without_end_is_none() {
+        let path = "U 1 1 1 1 0 360 ".repeat(300_000);
+        let xml = format!(r#"<draw:enhanced-geometry draw:enhanced-path="{path}"/>"#);
+        let whole = Pull::new(xml.as_bytes()).all();
+        let node = whole.child("draw:enhanced-geometry").unwrap();
+        assert!(enhanced(node, 10., 10.).is_none());
+        assert!(svg(&"L 1 1 ".repeat(2_000_000)).is_empty());
     }
 }

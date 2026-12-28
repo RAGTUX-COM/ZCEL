@@ -28,7 +28,7 @@ use zcel_core::shape::{
 };
 
 use super::super::super::model::attr;
-use super::super::super::source::Link;
+use super::super::super::source::{Link, is_set};
 use super::super::super::xml::{Child, Node};
 use super::rules::{local, part as child};
 use super::{Writer, inches, put_text, xml_text};
@@ -41,6 +41,7 @@ const INCH: f64 = 914_400.;
 const LOOKS: &str = "effects, 3-D looks and other details of how shapes look";
 const PICTURES: &str = "effects of pictures, the forms they are cut to and some recoloring";
 const LINKS: &str = "links of shapes and pictures";
+pub(super) const LOCKS: &str = "what of shapes and pictures is locked";
 
 /// Where something is on the sheet, in inches from the corner of the cell
 /// it is in: its middle and its size before it is flipped and then turned,
@@ -105,6 +106,15 @@ impl Spot {
         Affine::scale(sign(self.flip_h), sign(self.flip_v))
             .then(Affine::rotate(self.turn))
             .then(Affine::translate(self.x, self.y))
+    }
+
+    /// Whether it is turned nearer to a side than to how it was.
+    fn is_sideways(&self) -> bool {
+        let place = Place {
+            turn: self.turn,
+            ..Default::default()
+        };
+        place.is_sideways()
     }
 
     fn is_turned(&self) -> bool {
@@ -218,6 +228,20 @@ pub(super) fn about(object: &Node) -> Option<&Node> {
         .and_then(|n| child(n, "cNvPr"))
 }
 
+/// The attribute of a style whose object says in its `cNvPr` that it is
+/// decorative: LibreOffice's, as OpenDocument has one only from 1.4 on.
+pub(super) fn decorative(about: &Node) -> &'static str {
+    let mark = child(about, "extLst")
+        .into_iter()
+        .flat_map(Node::nodes)
+        .find_map(|e| child(e, "decorative"));
+    if mark.is_some_and(|m| is_set(m, "val", true)) {
+        r#" loext:decorative="true""#
+    } else {
+        ""
+    }
+}
+
 /// The object an element of a drawing is: of several ways to write one,
 /// the first that is known here, which for ink is its picture.
 pub(super) fn chosen(node: &Node) -> Option<&Node> {
@@ -272,23 +296,26 @@ fn from_one<T>(list: &[T], index: usize) -> Option<&T> {
 }
 
 impl Writer<'_> {
-    /// An object that is no chart, `rect` being the box of its anchor;
-    /// `None` for one that has no form here, which is noted.
+    /// An object that is no chart, `rect` being the box of its anchor, and
+    /// whether it is on its side; `None` for one that has no form here,
+    /// which is noted.
     pub(super) fn shape(
         &mut self,
         node: &Node,
         rect: [f64; 4],
         around: &Around<'_>,
-    ) -> Option<String> {
+    ) -> Option<(String, bool)> {
         let mut out = String::new();
-        self.put_shape(
-            node,
-            &|place| Spot::of(place, rect),
-            &Fill::None,
-            around,
-            &mut out,
-        );
-        (!out.is_empty()).then_some(out)
+        let sideways = std::cell::Cell::new(false);
+        let spot = |place: &Place| {
+            let spot = Spot::of(place, rect);
+            sideways.set(spot.is_sideways());
+            spot
+        };
+        self.put_shape(node, &spot, &Fill::None, around, &mut out);
+        // A group has the box around its members, whose turns are theirs.
+        let sideways = sideways.get() && !out.starts_with("<draw:g ");
+        (!out.is_empty()).then_some((out, sideways))
     }
 
     fn put_shape(
@@ -310,7 +337,8 @@ impl Writer<'_> {
             self.lost.add("form controls");
             return;
         }
-        if about.is_some_and(|a| child(a, "hlinkClick").is_some()) {
+        let linked = |n: &Node| child(n, "hlinkClick").or(child(n, "hlinkHover")).is_some();
+        if about.is_some_and(linked) {
             self.lost.add(LINKS);
         }
         let Some(object) = object(node) else {
@@ -326,6 +354,7 @@ impl Writer<'_> {
         }) {
             self.lost.add(LOOKS);
         }
+        self.unsaid(node, &object);
         self.shown += 1;
         let get = |name: &str| about.and_then(|a| a.get(name)).unwrap_or_default();
         let named = attr("draw:z-index", self.shown)
@@ -359,7 +388,15 @@ impl Writer<'_> {
                     self.put_shape(member, &place, fill, around, &mut inside);
                 }
                 if !inside.is_empty() {
-                    let _ = write!(out, "<draw:g{named}>{words}{inside}</draw:g>");
+                    let style = match about.map(decorative) {
+                        Some(mark) if !mark.is_empty() => {
+                            let look = format!("<style:graphic-properties{mark}/>");
+                            let style = self.styles.other("gr", "graphic", "", &look);
+                            attr("draw:style-name", style)
+                        }
+                        _ => String::new(),
+                    };
+                    let _ = write!(out, "<draw:g{named}{style}>{words}{inside}</draw:g>");
                 }
             }
             ObjectKind::Shape(shape) if shape.is_picture => {
@@ -378,6 +415,75 @@ impl Writer<'_> {
         }
     }
 
+    /// Names what an object's element says that its form here does not and
+    /// the object it was read as does not tell.
+    fn unsaid(&mut self, node: &Node, object: &Object) {
+        let picture = object.shape().is_some_and(|s| s.is_picture);
+        let locks = node
+            .nodes()
+            .find(|n| local(n).starts_with("nv"))
+            .into_iter()
+            .flat_map(Node::nodes)
+            .flat_map(Node::nodes)
+            .find(|n| local(n).ends_with("Locks"));
+        // A picture read again keeps its proportions, and nothing else.
+        let keeps = locks.is_some_and(|l| is_set(l, "noChangeAspect", false));
+        if keeps != picture || !is_set(node, "fLocksText", true) {
+            self.lost.add(LOCKS);
+        }
+        let handles = child(node, "spPr")
+            .and_then(|p| child(p, "custGeom"))
+            .and_then(|g| child(g, "ahLst"));
+        if handles.is_some_and(|h| h.nodes().next().is_some()) {
+            self.lost
+                .add("the handles that change the form of freeforms");
+        }
+        if has(node, "svgBlip") {
+            self.lost
+                .add("pictures drawn as lines, of which an image stays");
+        }
+        let fill = ["spPr", "blipFill"]
+            .iter()
+            .filter_map(|n| child(node, n))
+            .flat_map(|l| child(l, "blipFill").or(Some(l)))
+            .find_map(|b| child(b, "tile"));
+        if fill.is_some_and(|t| {
+            t.get("flip").is_some_and(|f| f != "none") || t.get("algn").is_some_and(|a| a != "tl")
+        }) {
+            self.lost.add(LOOKS);
+        }
+        if let Some(text) = child(node, "txBody") {
+            self.unsaid_text(text);
+        }
+    }
+
+    fn unsaid_text(&mut self, node: &Node) {
+        match local(node) {
+            "hlinkClick" | "hlinkHover" => self.lost.add(LINKS),
+            "highlight" | "uLn" | "uFill" | "tabLst" | "buBlip" | "buClr" | "buSzPct"
+            | "buSzPts" => self.lost.add(LOOKS),
+            "rPr" | "endParaRPr" | "pPr" => {
+                let one_of = |name: &str, all: &[&str]| {
+                    node.get(name).is_none_or(|value| all.contains(&value))
+                };
+                if !one_of("u", &["none", "sng", "dbl"])
+                    || !one_of("strike", &["noStrike", "sngStrike"])
+                    || !one_of("cap", &["none", "all"])
+                    || !one_of("rtl", &["0", "false"])
+                    || !one_of("algn", &["l", "ctr", "r", "just"])
+                {
+                    self.lost.add(LOOKS);
+                }
+            }
+            // Its letters are written as small as they are, and stay so.
+            "normAutofit" if node.get("fontScale").is_some_and(|s| s != "100000") => {
+                self.lost.add(LOOKS);
+            }
+            _ => {}
+        }
+        node.nodes().for_each(|child| self.unsaid_text(child));
+    }
+
     /// A shape, text box, line or connector.
     fn drawn(
         &mut self,
@@ -391,7 +497,7 @@ impl Writer<'_> {
         if shape.link.is_some() {
             self.lost.add("the cells that shapes take their text from");
         }
-        let line = self.line(shape);
+        let line = self.line(shape) + about(node).map_or("", decorative);
         let preset = match &shape.geometry {
             Geometry::Preset { name, .. } => name.as_str(),
             Geometry::Custom(_) => "",
@@ -503,6 +609,7 @@ impl Writer<'_> {
             Fill::Gradient(gradient) => self.gradient(gradient, asked),
             Fill::Pattern { name, ink, ground } => {
                 let of = |c: &zcel_core::shape::color::ShapeColor| c.resolve(&self.colors, asked);
+                self.lost.add("patterns in shapes, which become pictures");
                 let file = self.objects.pattern(name, of(ink), of(ground));
                 match file {
                     Some(file) => self.bitmap(&file, 1., "repeat", ""),
@@ -1077,6 +1184,7 @@ impl Writer<'_> {
             None => r#" draw:fill="none""#.into(),
         };
         look += &self.line(shape);
+        look += about(node).map_or("", decorative);
         look += &self.effects(shape, PICTURES);
         if !shape.geometry.is_rect() {
             self.lost.add(PICTURES);
@@ -1236,6 +1344,20 @@ fn geometry(geometry: &Geometry, spot: &Spot) -> String {
         path += &path_text(&part.segments);
         path += "N ";
     }
+    // How much darker or lighter each path is LibreOffice says in a path
+    // of its own; Excel reads no further than such a command.
+    let shades = outline.paths.iter().map(|p| match p.fill {
+        PathFill::None | PathFill::Norm => "",
+        PathFill::Darken => "H ",
+        PathFill::DarkenLess => "I ",
+        PathFill::Lighten => "J ",
+        PathFill::LightenLess => "K ",
+    });
+    let shaded: String = path
+        .split_inclusive("N ")
+        .zip(shades)
+        .flat_map(|(path, shade)| [shade, path])
+        .collect();
     let numbers = |list: &[f64]| {
         let list: Vec<String> = list
             .iter()
@@ -1275,6 +1397,9 @@ fn geometry(geometry: &Geometry, spot: &Spot) -> String {
     }
     out += &flips;
     out += &attr("draw:enhanced-path", path.trim_end());
+    if known.is_none() && shaded != path {
+        out += &attr("drawooo:enhanced-path", shaded.trim_end());
+    }
     out += &attr("draw:text-areas", numbers(&outline.text));
     if !outline.sites.is_empty() {
         let sites: Vec<f64> = outline

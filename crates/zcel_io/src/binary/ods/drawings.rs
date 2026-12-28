@@ -20,7 +20,19 @@ pub(super) struct Frame {
     pub rect: [f64; 4],
     /// What is higher stands before what is lower.
     pub order: Option<u32>,
+    /// It sizes with the cells it is over.
+    pub end: Option<End>,
+    pub prints: bool,
     pub content: Content,
+}
+
+/// Where the cells end that something sizes with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum End {
+    /// In this row and column, so many inches from its left and top.
+    Cell(u32, u32, [f64; 2]),
+    /// Where its box ends, which is not the one the file says that of.
+    Box,
 }
 
 #[derive(Debug)]
@@ -178,7 +190,7 @@ impl Drawings {
             };
             if !content.is_empty() {
                 self.settle(frame, sizes);
-                anchors += &frame.anchor(&content);
+                anchors += &frame.anchor(&content, sizes);
             }
         }
         let links = sheet.links;
@@ -192,6 +204,8 @@ impl Drawings {
                 let to = to.filter(|(id, _)| !sheet.gone.contains(id));
                 if let Some((id, site)) = to.and_then(|(id, n)| Some((id, site(*point, *n)?))) {
                     let _ = write!(out, r#"<a:{end} id="{id}" idx="{site}"/>"#);
+                } else if to.is_some() {
+                    lost.add("what some connectors are joined to");
                 }
                 out += piece;
             }
@@ -431,16 +445,44 @@ fn emu(inches: f64) -> i64 {
 }
 
 impl Frame {
-    fn anchor(&self, content: &str) -> String {
+    fn anchor(&self, content: &str, (column, row): (Size<'_>, Size<'_>)) -> String {
         let [x, y, w, h] = self.rect.map(emu);
         let size = format!(r#"<xdr:ext cx="{w}" cy="{h}"/>"#);
-        match self.cell {
-            Some((row, col)) => format!(
-                "<xdr:oneCellAnchor><xdr:from><xdr:col>{col}</xdr:col><xdr:colOff>{x}</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>{y}</xdr:rowOff></xdr:from>{size}{content}<xdr:clientData/></xdr:oneCellAnchor>"
+        let rules = if self.prints {
+            "<xdr:clientData/>"
+        } else {
+            r#"<xdr:clientData fPrintsWithSheet="0"/>"#
+        };
+        let Some(from) = self.cell else {
+            return format!(
+                r#"<xdr:absoluteAnchor><xdr:pos x="{x}" y="{y}"/>{size}{content}{rules}</xdr:absoluteAnchor>"#
+            );
+        };
+        let corner = |name: &str, (row, col): (u32, u32), (x, y): (i64, i64)| {
+            format!(
+                "<xdr:{name}><xdr:col>{col}</xdr:col><xdr:colOff>{x}</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>{y}</xdr:rowOff></xdr:{name}>"
+            )
+        };
+        let to = self.end.map(|end| match end {
+            End::Cell(row, col, [x, y]) => ((row, col), (emu(x), emu(y))),
+            End::Box => {
+                let [x, y, w, h] = self.rect.map(|v| v * 96.);
+                let (last_col, right) = end_of(column, from.1, x, w, zcel_core::MAX_COLS - 1);
+                let (last_row, bottom) = end_of(row, from.0, y, h, zcel_core::MAX_ROWS - 1);
+                ((last_row, last_col), (emu(right / 96.), emu(bottom / 96.)))
+            }
+        });
+        let start = corner("from", from, (x, y));
+        // One that ends before it starts has no cells to size with.
+        let ends = to.filter(|((r, c), (right, bottom))| {
+            (*c, *right) >= (from.1, x) && (*r, *bottom) >= (from.0, y)
+        });
+        match ends {
+            Some((cell, at)) => format!(
+                "<xdr:twoCellAnchor>{start}{}{content}{rules}</xdr:twoCellAnchor>",
+                corner("to", cell, at)
             ),
-            None => format!(
-                r#"<xdr:absoluteAnchor><xdr:pos x="{x}" y="{y}"/>{size}{content}<xdr:clientData/></xdr:absoluteAnchor>"#
-            ),
+            None => format!("<xdr:oneCellAnchor>{start}{size}{content}{rules}</xdr:oneCellAnchor>"),
         }
     }
 }
@@ -462,7 +504,7 @@ type Size<'a> = &'a dyn Fn(u32) -> f64;
 
 /// Where something `length` pixels long ends that starts `offset` into the
 /// column or row `at`.
-fn end(size: Size<'_>, mut at: u32, offset: f64, length: f64, last: u32) -> (u32, f64) {
+fn end_of(size: Size<'_>, mut at: u32, offset: f64, length: f64, last: u32) -> (u32, f64) {
     let mut left = offset + length;
     // No box goes over more columns than this unless they are hidden.
     for _ in 0..2000 {
@@ -505,14 +547,14 @@ pub(super) fn notes(
             note.text.xml(fonts)
         );
         let top = row.saturating_sub(1);
-        let (right, right_at) = end(
+        let (right, right_at) = end_of(
             column,
             (col + 1).min(zcel_core::MAX_COLS - 1),
             15.,
             note.width * 96.,
             zcel_core::MAX_COLS - 1,
         );
-        let (bottom, bottom_at) = end(
+        let (bottom, bottom_at) = end_of(
             row_size,
             top,
             10.,
@@ -578,8 +620,8 @@ mod tests {
     #[test]
     fn a_box_ends_so_many_pixels_on() {
         let size = |i: u32| if i == 2 { 0. } else { 64. };
-        assert_eq!(end(&size, 1, 15., 100., 99), (3, 51.));
-        assert_eq!(end(&size, 98, 0., 1000., 99), (99, 64.));
-        assert_eq!(end(&|_| 0., 0, 0., 1000., 1 << 20), (2000, 0.));
+        assert_eq!(end_of(&size, 1, 15., 100., 99), (3, 51.));
+        assert_eq!(end_of(&size, 98, 0., 1000., 99), (99, 64.));
+        assert_eq!(end_of(&|_| 0., 0, 0., 1000., 1 << 20), (2000, 0.));
     }
 }

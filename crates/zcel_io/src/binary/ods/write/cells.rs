@@ -363,8 +363,16 @@ impl Writer<'_> {
             hrefs.push(href);
         }
         self.notes(sheet, &mut extras);
-        for (cell, frame) in self.drawings(sheet) {
+        let drawings = self.drawings(sheet);
+        for (cell, frame) in drawings.in_cells {
             extras.entry(cell).or_default().frames += &frame;
+        }
+        if !drawings.on_sheet.is_empty() {
+            let _ = write!(
+                body.text,
+                "<table:shapes>{}</table:shapes>",
+                drawings.on_sheet
+            );
         }
         list.sort_by_key(|(rect, _)| rect[0]);
 
