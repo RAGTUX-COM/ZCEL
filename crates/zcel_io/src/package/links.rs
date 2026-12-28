@@ -27,12 +27,12 @@ use crate::Error;
 use crate::archive::Archive;
 use crate::layout::{attributes, elements};
 
-mod numbers;
+pub(super) mod numbers;
 mod reach;
 
 pub use reach::{IsDisk, Reach, drive_of, is_own_disk, led_away, reach, rooted};
 
-const LINK_REL: &str =
+pub(super) const LINK_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLink";
 const PATH_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/externalLinkPath";
@@ -234,7 +234,7 @@ fn targets(path: &str, dir: Option<&str>) -> Targets {
 
 /// The parts of the links in `workbook`, in the order formulas number
 /// them.
-fn link_parts(workbook: &Doc, rels: &Rels) -> Vec<Option<String>> {
+pub(super) fn link_parts(workbook: &Doc, rels: &Rels) -> Vec<Option<String>> {
     let Some(list) = workbook.child("externalReferences") else {
         return Vec::new();
     };
@@ -651,7 +651,8 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, path: &Path) -> Result<Vec<u8
     rewrite_zip(&mut zip, replaced, &removed, added)
 }
 
-const OFFICE_RELS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(super) const OFFICE_RELS: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /// The package with the ranges its PivotTables read from the file it came
 /// from, `source`, said to be in the one it is saved as, `path`. Excel
@@ -707,6 +708,136 @@ pub(crate) fn follow_own_file(
     rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
 }
 
+/// The other workbook a PivotTable's cache reads, whose definition names it
+/// by relationship `id` of `rels`; `None` for `path`, the file it is in.
+pub(super) fn source_book(rels: &Rels, id: &str, path: Option<&Path>) -> Option<String> {
+    let rel = rels.by_id(id).filter(|r| r.external)?;
+    let dir = path.and_then(folder_of);
+    let book = target_path(&rel.target, dir.as_deref());
+    let own = path.and_then(|p| {
+        let name = p.file_name()?.to_string_lossy().into_owned();
+        Some(target_path(&encoded(&name), dir.as_deref()))
+    });
+    (!own.is_some_and(|own| own.eq_ignore_ascii_case(&book))).then_some(book)
+}
+
+/// The package, which has the PivotTables of `book`, with the caches of
+/// those that read other workbooks leading there from `path`, where it
+/// goes.
+pub(crate) fn lead_sources(package: Vec<u8>, book: &Book, path: &Path) -> Result<Vec<u8>, Error> {
+    let tables = book.pivot_tables();
+    if tables
+        .iter()
+        .all(|p| p.source.book.is_none() && !p.refreshed)
+    {
+        return Ok(package);
+    }
+    let dir = folder_of(path);
+    let mut zip = ZipArchive::new(Cursor::new(package.as_slice())).map_err(zip_error)?;
+    let workbook = Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
+    let rels =
+        Rels::parse(&required(&mut zip, WORKBOOK_RELS)?).ok_or_else(|| malformed(WORKBOOK_RELS))?;
+    let entries = super::sheet_entries(&workbook, &rels);
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    let mut added: Vec<(String, Vec<u8>)> = Vec::new();
+    for (entry, sheet) in entries.iter().zip(book.sheet_ids()) {
+        let of_sheet = |p: &&zcel_core::PivotTable| p.sheet == sheet;
+        if !tables.iter().any(|p| of_sheet(&p)) {
+            continue;
+        }
+        let rels = text(&mut zip, &rels_of(&entry.part)).and_then(|x| Rels::parse(&x));
+        for rel in rels.iter().flat_map(Rels::all) {
+            if !rel.kind.ends_with("/pivotTable") {
+                continue;
+            }
+            let part = rel.part("xl/worksheets");
+            let name = text(&mut zip, &part).and_then(|x| Doc::parse(&x)?.root.get("name"));
+            let mut own = tables.iter().filter(of_sheet);
+            let Some(pivot) = own.find(|p| Some(&p.name) == name.as_ref()) else {
+                continue;
+            };
+            let Some(cache) = super::pivots::pivot_cache_of(&mut zip, &part) else {
+                continue;
+            };
+            let rels_name = rels_of(&cache);
+            if replaced.contains_key(&cache) {
+                continue;
+            }
+            let cache_rels = text(&mut zip, &rels_name);
+            let mut rels = match &cache_rels {
+                Some(xml) => Rels::parse(xml).ok_or_else(|| malformed(&rels_name))?,
+                None => Rels::empty(),
+            };
+            let Some(mut doc) = text(&mut zip, &cache).and_then(|x| Doc::parse(&x)) else {
+                continue;
+            };
+            let Some(source) = (doc.children.iter_mut()).find(|c| c.name.ends_with("cacheSource"))
+            else {
+                continue;
+            };
+            let Some((list, _)) = split_element(&source.xml) else {
+                continue;
+            };
+            let mut parts = children(&source.xml);
+            let place = parts
+                .iter()
+                .position(|c| c.name.ends_with("worksheetSource"));
+            let Some(place) = place else {
+                continue;
+            };
+            let Some((mut tag, inner)) = split_element(&parts[place].xml) else {
+                continue;
+            };
+            let key = tag.attrs.iter().find(|(k, _)| k.ends_with(":id")).cloned();
+            match &pivot.source.book {
+                Some(to) => {
+                    let there = key.as_ref().and_then(|(_, id)| rels.by_id(id));
+                    let there = there.map(|r| target_path(&r.target, dir.as_deref()));
+                    if there.is_some_and(|t| t.eq_ignore_ascii_case(to)) {
+                        continue;
+                    }
+                    if let Some((_, id)) = &key {
+                        rels.remove(|r| r.id == *id);
+                    }
+                    let id = rels.fresh_id();
+                    rels.add_external(&id, PATH_REL, &targets(to, dir.as_deref()).main);
+                    let key = key.map_or_else(|| "r:id".to_owned(), |(key, _)| key);
+                    tag.set(&key, id);
+                }
+                // One that read another once, and has its data here now.
+                None => match key.filter(|_| pivot.refreshed) {
+                    Some((key, id)) => {
+                        let own = source_book(&rels, &id, Some(path)).is_none();
+                        if own {
+                            continue;
+                        }
+                        rels.remove(|r| r.id == id);
+                        tag.remove(&key);
+                    }
+                    None => continue,
+                },
+            }
+            parts[place].xml = tag.to_xml(inner);
+            let inner: String = parts.into_iter().map(|c| c.xml).collect();
+            source.xml = list.to_xml(&inner);
+            if !doc.root.has("xmlns:r") {
+                let ns = OFFICE_RELS.to_owned();
+                doc.root.attrs.push(("xmlns:r".to_owned(), ns));
+            }
+            replaced.insert(cache, doc.to_xml().into_bytes());
+            let rels = rels.to_xml().into_bytes();
+            match cache_rels {
+                Some(_) => drop(replaced.insert(rels_name, rels)),
+                None => added.push((rels_name, rels)),
+            }
+        }
+    }
+    if replaced.is_empty() {
+        return Ok(package);
+    }
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), added)
+}
+
 /// Whether a part may hold formulas that name a link.
 fn is_formula_part(part: &str) -> bool {
     numbers::is_xml(part)
@@ -732,7 +863,7 @@ fn set_update(workbook: &mut Doc, update: Option<&str>) {
 }
 
 /// The workbook part with its `name` element being `xml`, or none.
-fn put_child(workbook: &mut Doc, name: &str, xml: Vec<String>) {
+pub(super) fn put_child(workbook: &mut Doc, name: &str, xml: Vec<String>) {
     let children = merge_children(
         &workbook.children,
         &BTreeMap::from([(name, xml)]),

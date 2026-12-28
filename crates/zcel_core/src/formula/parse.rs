@@ -962,7 +962,7 @@ fn sheet_name_is_plain(name: &str) -> bool {
 
 /// A sheet prefix as written in a formula (without the `!`): one sheet,
 /// or a run `first:last`, quoted as a whole when either needs it.
-fn sheet_prefix(parts: &[&str]) -> String {
+pub(crate) fn sheet_prefix(parts: &[&str]) -> String {
     if parts.iter().all(|p| sheet_name_is_plain(p)) {
         parts.join(":")
     } else {
@@ -990,6 +990,35 @@ pub(crate) fn replace_names(src: &str, f: impl Fn(&str) -> Option<String>) -> St
             out.push_str(&new);
             copied = *end;
         }
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
+/// Formula text with the sheets its references name written as `f` says: it
+/// is given what stands before the `!` without quotes (a sheet, a run of
+/// sheets `first:last`, or a place in another workbook) and gives what is to
+/// stand there, quotes and all, or `None` to leave it. With an empty answer
+/// the `!` goes too.
+pub(crate) fn map_prefixes(src: &str, f: &dyn Fn(&str) -> Option<String>) -> String {
+    if !src.contains('!') {
+        return src.to_owned();
+    }
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    for (token, start, end) in &rewrite_tokens(src) {
+        let Token::Sheet(text) = token else {
+            continue;
+        };
+        let Some(new) = f(text) else {
+            continue;
+        };
+        out.push_str(&src[copied..*start]);
+        out.push_str(&new);
+        if !new.is_empty() {
+            out.push('!');
+        }
+        copied = *end;
     }
     out.push_str(&src[copied..]);
     out

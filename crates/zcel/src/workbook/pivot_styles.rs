@@ -323,6 +323,7 @@ mod tests {
         }
         let mut pivot = PivotTable::new("Sales", sheet, CellRef::new(0, 5));
         pivot.source = zcel_core::PivotSource {
+            book: None,
             sheet: Some(book.sheet_name(sheet).to_owned()),
             range: Some(CellRange::new(CellRef::new(0, 0), CellRef::new(2, 1))),
             name: None,

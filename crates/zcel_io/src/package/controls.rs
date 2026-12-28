@@ -97,7 +97,7 @@ pub(super) fn read(archive: &Archive, part: &str, rels: &Rels) -> HashMap<u32, F
 
 /// Blocks of shape numbers past this are not counted: a number that is the
 /// greatest leaves no room for the next.
-const MOST_BLOCKS: u32 = 1 << 21;
+pub(super) const MOST_BLOCKS: u32 = 1 << 21;
 
 /// The numbers of the controls and objects of a sheet that are hidden,
 /// which only its legacy drawing says.
@@ -462,7 +462,7 @@ impl Parts<'_, '_> {
 }
 
 /// The blocks of shape numbers a legacy drawing claims.
-fn blocks_of(xml: &str) -> Vec<u32> {
+pub(super) fn blocks_of(xml: &str) -> Vec<u32> {
     xml.split("idmap")
         .skip(1)
         .filter_map(|rest| rest.split("data=\"").nth(1)?.split('"').next())

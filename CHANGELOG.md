@@ -76,6 +76,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- A copied sheet keeps its PivotTables, slicers, timelines, ActiveX
+  controls, printer settings, queries and the ranges Consolidate remembers,
+  also when the sheet it was copied from is deleted later. Move or Copy and
+  Duplicate Sheet take all sheets selected.
 - On Windows zcel prints on a printer chosen on the Print page, with
   copies, a range of pages, one or both sides and collation, on the paper
   and the way round each sheet is set up for. The default printer comes

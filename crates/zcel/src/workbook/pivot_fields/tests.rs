@@ -43,6 +43,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
             }
             let mut pivot = PivotTable::new("PT1", state.sheet(), at("H3"));
             pivot.source = PivotSource {
+                book: None,
                 sheet: None,
                 range: Some(CellRange::new(at("A1"), at("D8"))),
                 name: None,

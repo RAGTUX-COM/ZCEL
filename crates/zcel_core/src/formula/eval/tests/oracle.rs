@@ -120,6 +120,7 @@ fn pivot(book: &mut Book, s: SheetId, parts: [&str; 6]) {
     let options: Vec<&str> = options.split(',').collect();
     let mut table = PivotTable {
         source: PivotSource {
+            book: None,
             sheet: None,
             range: Some(source),
             name: None,

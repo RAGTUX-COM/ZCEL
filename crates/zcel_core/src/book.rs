@@ -40,6 +40,9 @@ pub use statistics::{BookStatistics, SheetStatistics, StatisticLine};
 pub use styles::StyleEdit;
 
 mod accessibility;
+mod across;
+#[cfg(test)]
+mod across_tests;
 mod advanced_filter;
 mod arguments;
 mod auto_outline;
@@ -130,6 +133,7 @@ mod views;
 mod watches;
 
 pub use accessibility::{AccessIssue, AccessPlace, AccessRule, contrast, readable_colors};
+pub use across::{Arrival, CarriedSheet, NameChoice, SheetOrigin, SheetsCopied, SheetsUndo};
 pub use advanced_filter::{
     AdvancedFilter, AdvancedFilterEdits, AdvancedFilterError, AdvancedFilterOptions,
     AdvancedFilterUndo, CRITERIA_NAME, EXTRACT_NAME,
@@ -709,6 +713,11 @@ struct SheetData {
     /// whose drawing part its drawings were read from, so a save can copy
     /// what they refer to (charts, images) from there.
     drawings_from: Option<u32>,
+    /// For a copy, where it has its part of a file from (see `across.rs`).
+    origin: Option<across::SheetOrigin>,
+    /// The tables of that part that are on the copy, by the numbers they
+    /// have there and here.
+    origin_tables: Vec<(u32, u32)>,
     /// The colour of its tab, when it has one.
     tab_color: Option<crate::Color>,
     /// The picture its cells lie on, repeated.
@@ -988,6 +997,8 @@ impl Book {
                 visibility: SheetVisibility::Visible,
                 file_id: None,
                 drawings_from: None,
+                origin: None,
+                origin_tables: Vec::new(),
                 tab_color: None,
                 background: None,
                 view: None,
@@ -1134,6 +1145,8 @@ impl Book {
                 visibility: SheetVisibility::Visible,
                 file_id: None,
                 drawings_from: None,
+                origin: None,
+                origin_tables: Vec::new(),
                 tab_color: None,
                 background: None,
                 view: None,
@@ -1434,70 +1447,6 @@ impl Book {
         }
         self.restore_charts(charts);
         self.recalculate(&touched);
-    }
-
-    /// Copies a sheet, cells, formatting, settings, drawings and all, to a
-    /// new sheet right after it named `<name> (2)` (or the next free
-    /// number). The copy's formulas read what the original's read, the
-    /// original sheet included. Its charts and sparklines read the copy
-    /// where the original's read the original, as Excel's copies do; what
-    /// they read on other sheets stays. So do its tables, which are copied
-    /// under names of their own, and what names them on the copy.
-    pub fn duplicate_sheet(&mut self, sheet: SheetId) -> Result<SheetId, SheetError> {
-        let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
-        let mut data = self.sheets[index].clone();
-        let base = data.name.clone();
-        data.name = (2..)
-            .map(|n| format!("{base} ({n})"))
-            .find(|n| self.validate_name(n, None).is_ok())
-            .expect("some number is free");
-        if data.name.chars().count() > MAX_SHEET_NAME {
-            return Err(SheetError::NameTooLong);
-        }
-        let id = SheetId(self.next_id);
-        self.next_id += 1;
-        data.id = id;
-        // The copy has no part in the file the original came from, but
-        // what its drawings refer to is in the original's.
-        data.drawings_from = data.drawings_from.or(data.file_id);
-        data.file_id = None;
-        data.visibility = SheetVisibility::Visible;
-        // Excel's copy of a sheet is not watched.
-        data.grid.watches.clear();
-        drawings::leave_pivots(&mut data.grid, sheet);
-        drawings::retarget(&mut data.grid, &base, &data.name);
-        sparklines::retarget(&mut data.grid, &base, &data.name);
-        let cells: Vec<(CellRef, Cell)> =
-            std::mem::take(&mut data.grid.cells).into_iter().collect();
-        self.sheets.insert(index + 1, data);
-        self.copy_print_names(sheet, id, &base);
-        let renames = self.copy_tables(sheet, id);
-        let mut touched = Vec::with_capacity(cells.len());
-        for (at, mut cell) in cells {
-            let addr = Addr { sheet: id, at };
-            if let Some(input) = tables::renamed_input(&cell, &renames) {
-                self.write_cell_input(addr, &input);
-                if let Some(c) = self.cell_mut(addr) {
-                    c.implicit = cell.implicit;
-                }
-                touched.push(addr);
-                continue;
-            }
-            // What the copy's formulas read on their own sheet is on the
-            // copy.
-            match &mut cell.content {
-                Content::Formula(f) => f.deps = self.dependencies(id, Some(at), &f.expr),
-                Content::Copy(c) if c.deps.is_some() => {
-                    c.deps = Some(Box::new(self.dependencies(id, Some(at), &c.expr())));
-                }
-                _ => {}
-            }
-            self.put(addr, cell);
-            touched.push(addr);
-        }
-        self.recalculate(&touched);
-        self.renumber_pivot_charts(id);
-        Ok(id)
     }
 
     /// Moves a sheet to position `index` in tab order.

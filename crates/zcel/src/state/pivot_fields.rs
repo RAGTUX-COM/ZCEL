@@ -624,6 +624,7 @@ mod tests {
         let sheet = state.sheet();
         let mut pivot = PivotTable::new("PT1", sheet, at("H3"));
         pivot.source = PivotSource {
+            book: None,
             sheet: None,
             range: Some(CellRange::new(at("A1"), at("E8"))),
             name: None,

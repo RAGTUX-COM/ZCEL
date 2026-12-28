@@ -32,14 +32,14 @@ use crate::charts::Node;
 
 const TABLE_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable";
-const CACHE_REL: &str =
+pub(super) const CACHE_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition";
 const TABLE_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml";
 const CACHE_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml";
 const MAIN_NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(super) const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 pub(super) const X14_NS: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const ZCEL_NS: &str = "https://zcel.org/2026/spreadsheet";
 /// zcel's extension of a `pivotCacheDefinition`.
@@ -58,6 +58,7 @@ fn dir_of(part: &str) -> &str {
 /// `None` if the package cannot be read.
 pub(crate) fn read(
     archive: &Archive,
+    path: Option<&std::path::Path>,
     sheet_named: &dyn Fn(&str) -> Option<SheetId>,
 ) -> Option<Vec<PivotTable>> {
     let workbook = Doc::parse(&archive.read_entry(WORKBOOK)?)?;
@@ -99,6 +100,10 @@ pub(crate) fn read(
                 .read_entry(&part)
                 .and_then(|xml| read_table_in(&xml, cache.as_deref(), id, &formats, &dxfs))
             {
+                pivot.source.book = cache.as_deref().and_then(source_id).and_then(|id| {
+                    let rels = archive.read_entry(&rels_part(cache_part.as_ref()?))?;
+                    super::links::source_book(&Rels::parse(&rels)?, &id, path)
+                });
                 pivot.part = Some(part);
                 pivot.cache_part = cache_part;
                 out.push(pivot);
@@ -106,6 +111,15 @@ pub(crate) fn read(
         }
     }
     Some(out)
+}
+
+/// The relationship by which a cache's definition names the workbook its
+/// data is in, when that is another.
+fn source_id(cache: &str) -> Option<String> {
+    let start = cache.find("worksheetSource")?;
+    let tag = &cache[start..start + cache[start..].find('>')?];
+    let id = tag.split(":id=\"").nth(1)?;
+    Some(id.split('"').next()?.to_owned())
 }
 
 pub(super) fn flag(node: &Node, key: &str, default: bool) -> bool {
@@ -208,7 +222,7 @@ fn read_table(xml: &str, cache: Option<&str>, sheet: SheetId) -> Option<PivotTab
 }
 
 /// The part of the cache the pivot table `part` reads.
-fn pivot_cache_of(zip: &mut Zip<'_>, part: &str) -> Option<String> {
+pub(super) fn pivot_cache_of(zip: &mut Zip<'_>, part: &str) -> Option<String> {
     let rels = Rels::parse(&text(zip, &rels_part(part))?)?;
     let all = rels.all();
     let cache = all
@@ -293,6 +307,7 @@ fn read_table_in(
         pivot.refresh_on_open = refresh_asked(cache);
         if let Some(source) = cache.at(&["cacheSource", "worksheetSource"]) {
             pivot.source = PivotSource {
+                book: None,
                 sheet: source.attr("sheet").map(str::to_owned),
                 range: source.attr("ref").and_then(super::parse_range),
                 name: source.attr("name").map(str::to_owned),

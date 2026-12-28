@@ -1,0 +1,489 @@
+//! Copies of sheets keep what a sheet has in the file and zcel shows
+//! nowhere: printer settings, ActiveX controls, queries, the records of
+//! PivotTables. The parts are those Excel's own copies have (`Sheet.Copy`
+//! of Excel 365 on the same files), but that Excel leaves a picture of an
+//! ActiveX control and zcel the control.
+
+mod saved;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use saved::fixture;
+use zcel_core::{Anchor, Arrival, Book, DrawingKind, SheetId, SheetVisibility, SheetsCopied};
+use zcel_io::SaveOptions;
+
+type Zip = zip::ZipArchive<std::fs::File>;
+
+fn text(zip: &mut Zip, name: &str) -> Option<String> {
+    let mut out = String::new();
+    zip.by_name(name).ok()?.read_to_string(&mut out).ok()?;
+    Some(out)
+}
+
+fn attribute(tag: &str, name: &str) -> Option<String> {
+    let rest = tag.split(&format!(" {name}=\"")).nth(1)?;
+    Some(rest.split('"').next()?.replace("&apos;", "'"))
+}
+
+fn tags<'a>(xml: &'a str, name: &str) -> Vec<&'a str> {
+    let open = format!("<{name} ");
+    (xml.match_indices(&open))
+        .map(|(i, _)| &xml[i..i + xml[i..].find('>').unwrap()])
+        .collect()
+}
+
+/// What `part` names: the id, the last word of the type, and where to, with
+/// `*` before what is outside.
+fn rels(zip: &mut Zip, part: &str) -> Vec<(String, String, String)> {
+    let (dir, file) = part.rsplit_once('/').unwrap();
+    let Some(xml) = text(zip, &format!("{dir}/_rels/{file}.rels")) else {
+        return Vec::new();
+    };
+    let one = |tag: &&str| {
+        let target = attribute(tag, "Target").unwrap();
+        let kind = attribute(tag, "Type").unwrap();
+        let target = if tag.contains("\"External\"") || target.starts_with('#') {
+            format!("*{target}")
+        } else if let Some(whole) = target.strip_prefix('/') {
+            whole.to_owned()
+        } else {
+            let mut at: Vec<&str> = dir.split('/').collect();
+            for step in target.split('/') {
+                match step {
+                    ".." => drop(at.pop()),
+                    step => at.push(step),
+                }
+            }
+            at.join("/")
+        };
+        let kind = kind.rsplit('/').next().unwrap().to_owned();
+        (attribute(tag, "Id").unwrap(), kind, target)
+    };
+    tags(&xml, "Relationship").iter().map(one).collect()
+}
+
+/// Where the links of a package lead, in the order formulas number them.
+fn links(zip: &mut Zip, workbook: &str, by_id: &HashMap<String, String>) -> Vec<String> {
+    let mut lead = |tag: &&str| {
+        let part = &by_id[&attribute(tag, "r:id").unwrap()];
+        let to = rels(zip, part).into_iter().map(|r| r.2);
+        to.min().unwrap_or_default()
+    };
+    let tags = tags(workbook, "externalReference");
+    tags.iter().map(&mut lead).collect()
+}
+
+/// The kinds of the parts each sheet of a package leads to, with how many
+/// there are, where the objects linked on it lead, and the parts that are the sheet's alone.
+fn parts(path: &Path) -> HashMap<String, (BTreeMap<String, usize>, BTreeSet<String>)> {
+    let mut zip = Zip::new(std::fs::File::open(path).unwrap()).unwrap();
+    let there: BTreeSet<String> = (0..zip.len())
+        .map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned())
+        .collect();
+    let workbook = text(&mut zip, "xl/workbook.xml").unwrap();
+    let by_id: HashMap<_, _> = (rels(&mut zip, "xl/workbook.xml").into_iter())
+        .map(|(id, _, to)| (id, to))
+        .collect();
+    let links = links(&mut zip, &workbook, &by_id);
+    let mut out = HashMap::new();
+    for sheet in tags(&workbook, "sheet") {
+        let mut next = vec![by_id[&attribute(sheet, "r:id").unwrap()].clone()];
+        let mut own: BTreeSet<String> = next.iter().cloned().collect();
+        let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+        for object in tags(&text(&mut zip, &next[0]).unwrap(), "oleObject") {
+            if let Some(link) = attribute(object, "link") {
+                let (place, item) = link[1..].split_once(']').unwrap();
+                let to = &links[place.parse::<usize>().unwrap() - 1];
+                *kinds.entry(format!("{item} of {to}")).or_default() += 1;
+            }
+        }
+        while let Some(part) = next.pop() {
+            for (_, kind, to) in rels(&mut zip, &part) {
+                if !to.starts_with('*') {
+                    assert!(there.contains(&to), "{part} names {to}");
+                }
+                let shared = to.starts_with("xl/media/") || kind.starts_with("pivotCache");
+                if !to.starts_with('*') && !shared && own.insert(to.clone()) {
+                    next.push(to);
+                }
+                *kinds.entry(kind).or_default() += 1;
+            }
+        }
+        out.insert(attribute(sheet, "name").unwrap(), (kinds, own));
+    }
+    out
+}
+
+/// Saves as the app does, which goes on with the book after it.
+fn save(book: &mut Book, path: &Path, source: &Path) {
+    let options = SaveOptions::default();
+    let sheet = book.first_sheet();
+    let file = zcel_io::prepare_with(book, sheet, path, Some(source), options).unwrap();
+    assert_eq!(file.damaged(), &[] as &[String]);
+    file.write(path).unwrap();
+    file.remember_in(book);
+    book.remember_saved_notes(book.note_snapshot());
+}
+
+fn named(book: &Book, name: &str) -> SheetId {
+    let mut ids = book.sheet_ids().into_iter();
+    ids.find(|s| book.sheet_name(*s) == name).unwrap()
+}
+
+/// What a sheet holds of what may get lost, in words.
+fn held(book: &Book, sheet: SheetId) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for drawing in book.drawings(sheet) {
+        let kind = match &drawing.kind {
+            DrawingKind::Picture(_) => "picture".to_owned(),
+            DrawingKind::Chart(c) => format!("chart of {} series", c.all_series().count()),
+            DrawingKind::Control(c) => format!("{:?}", c.kind),
+            DrawingKind::Slicer(s) => {
+                let of = book.slicer_pivots(&s.cache).len();
+                format!("slicer of {of}: {:?}", book.slicer_items(&s.cache, &[]))
+            }
+            DrawingKind::Timeline(t) => {
+                let of = book.timeline_pivots(&t.cache).len();
+                format!("timeline of {of}")
+            }
+            DrawingKind::Embedded(_) => "object".to_owned(),
+            _ => "drawing".to_owned(),
+        };
+        // OpenDocument rounds lengths; the cell is enough.
+        let at = match &drawing.anchor {
+            Anchor::TwoCell { from, .. } | Anchor::OneCell { from, .. } => (from.row, from.col),
+            _ => (0, 0),
+        };
+        out.push(format!("{kind} at {at:?}"));
+    }
+    for pivot in book.pivot_tables().iter().filter(|p| p.sheet == sheet) {
+        out.push(format!(
+            "pivot {} at {} of {:?} by {}",
+            pivot.name,
+            pivot.range,
+            pivot.source,
+            pivot.slicers.len()
+        ));
+    }
+    for table in book.tables_on(sheet) {
+        out.push(format!("table at {}", table.range));
+    }
+    let notes = book.notes(sheet).into_iter().flatten();
+    out.extend(notes.map(|(at, n)| format!("note at {at}: {:?}", n.text)));
+    out
+}
+
+const FILES: [&str; 9] = [
+    "metafiles/objects.xlsx",
+    "metafiles/embedded.xlsx",
+    "metafiles/linked-objects.xlsx",
+    "xlsb/views.xlsx",
+    "xlsb/connections.xlsx",
+    "xlsb/consolidated.xlsx",
+    "excel-oracle/threads-src.xlsx",
+    "excel-oracle/pictures.xlsx",
+    "excel-oracle/header-pictures.xlsx",
+];
+
+/// Files with slicers and timelines; their names begin so.
+fn sliced() -> Vec<String> {
+    let dir = fixture("excel-oracle/pictures.xlsx");
+    let files = std::fs::read_dir(dir.parent().unwrap()).unwrap();
+    let mut names: Vec<String> = files
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with("slicers") || n.starts_with("timelines"))
+        .filter(|n| n.ends_with(".xlsx"))
+        .map(|n| format!("excel-oracle/{n}"))
+        .collect();
+    names.sort();
+    assert!(names.len() > 4);
+    names
+}
+
+/// `file` with a copy of each worksheet, and what each copy is called.
+fn copied(file: &str) -> (Book, Vec<(SheetId, SheetId)>) {
+    let mut book = zcel_io::load(&fixture(file)).unwrap().book;
+    let sheets = book.sheet_ids();
+    let pairs = (sheets.iter())
+        .map(|s| (*s, book.duplicate_sheet(*s).unwrap()))
+        .collect();
+    (book, pairs)
+}
+
+#[test]
+fn a_copy_has_the_parts_its_original_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wrong = Vec::new();
+    let files = FILES.map(str::to_owned).into_iter().chain(sliced());
+    for file in files {
+        let (mut book, pairs) = copied(&file);
+        let path = dir.path().join("copied.xlsx");
+        let mut source = fixture(&file);
+        for round in 0..3 {
+            save(&mut book, &path, &source);
+            source = path.clone();
+            let parts = parts(&path);
+            for (old, new) in &pairs {
+                let (was, now) = (book.sheet_name(*old), book.sheet_name(*new));
+                let (a, b) = (&parts[was], &parts[now]);
+                if a.0 != b.0 {
+                    wrong.push(format!("{file} {round} {now}: {:?} for {:?}", b.0, a.0));
+                }
+                let both: Vec<_> = a.1.intersection(&b.1).collect();
+                if !both.is_empty() {
+                    wrong.push(format!("{file} {round} {now} shares {both:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What the sheets of the file at `path` have other than those of `book`,
+/// which was just saved there.
+fn differs(book: &Book, sheets: &[SheetId], path: &Path, what: &str) -> Vec<String> {
+    let again = zcel_io::load(path).unwrap().book;
+    let mut wrong = Vec::new();
+    for sheet in sheets {
+        let name = book.sheet_name(*sheet);
+        let (was, now) = (held(book, *sheet), held(&again, named(&again, name)));
+        if was != now {
+            let one = |a: &[String], b: &[String]| -> Vec<String> {
+                let gone = a.iter().filter(|x| !b.contains(x));
+                gone.take(2).cloned().collect()
+            };
+            wrong.push(format!(
+                "{what} {name}: {} for {}\n  lost {:?}\n  new {:?}",
+                now.len(),
+                was.len(),
+                one(&was, &now),
+                one(&now, &was)
+            ));
+        }
+    }
+    wrong
+}
+
+/// `file` in the format `kind`: what that keeps of it is what there is to
+/// copy.
+fn in_format(file: &str, kind: &str, dir: &Path) -> (Book, PathBuf) {
+    let start = dir.join(format!("start.{kind}"));
+    let read = zcel_io::load(&fixture(file)).unwrap().book;
+    zcel_io::save_as(&read, read.first_sheet(), &start, Some(&fixture(file))).unwrap();
+    (zcel_io::load(&start).unwrap().book, start)
+}
+
+#[test]
+fn a_copy_outlives_its_original_in_every_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wrong = Vec::new();
+    let files = FILES.map(str::to_owned).into_iter().chain(sliced());
+    for file in files {
+        for kind in ["xlsx", "xlsb", "xls", "ods"] {
+            let (mut book, mut source) = in_format(&file, kind, dir.path());
+            let first = book.sheet_ids()[0];
+            let copies: Vec<SheetId> = (book.sheet_ids().into_iter())
+                .map(|s| book.duplicate_sheet(s).unwrap())
+                .collect();
+            let path = dir.path().join(format!("copied.{kind}"));
+            for round in 0..3 {
+                save(&mut book, &path, &source);
+                source = path.clone();
+                let what = format!("{file} {kind} {round}");
+                wrong.extend(differs(&book, &copies, &path, &what));
+                if round == 0 {
+                    book.remove_sheet(first).unwrap();
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Brings `sheets` of `from`, read from `file`, to the front of `to`.
+fn brought(
+    to: &mut Book,
+    from: (&Book, &Path),
+    path: &Path,
+    sheets: &[SheetId],
+    moved: bool,
+) -> SheetsCopied {
+    let (from, file) = from;
+    let package = zcel_io::as_package(std::fs::read(file).unwrap(), None).unwrap();
+    let parts = (sheets.iter())
+        .filter_map(|s| Some((*s, zcel_io::carried_sheet(from, *s, Some(&package))?)))
+        .collect();
+    let arrival = Arrival {
+        from,
+        from_path: file.to_str().unwrap(),
+        path: path.to_str(),
+        moved,
+        names: &HashMap::new(),
+        parts: &parts,
+    };
+    to.bring_sheets(&arrival, sheets, 0).unwrap()
+}
+
+/// The workbook the sheets go to, which has drawings, notes and tables too.
+const OTHER: &str = "excel-oracle/slicers-table.xlsx";
+
+#[test]
+fn sheets_moved_to_another_book_stay_whole_in_every_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wrong = Vec::new();
+    let files = FILES.map(str::to_owned).into_iter().chain(sliced());
+    for file in files {
+        for kind in ["xlsx", "xlsb", "xls", "ods"] {
+            let (mut to, there) = in_format(OTHER, kind, dir.path());
+            let mut to_source = dir.path().join(format!("other.{kind}"));
+            std::fs::rename(&there, &to_source).unwrap();
+            // The file keeps no names of people, and would take the authors.
+            let mut properties = to.properties().clone();
+            properties.remove_personal = false;
+            to.set_properties(properties);
+            let (mut from, mut from_source) = in_format(&file, kind, dir.path());
+            let to_path = dir.path().join(format!("taken.{kind}"));
+            let from_path = dir.path().join(format!("left.{kind}"));
+
+            // The first is moved, if one that shows stays behind.
+            let ids = from.sheet_ids();
+            let shows = |s: &SheetId| from.sheet_visibility(*s) == SheetVisibility::Visible;
+            let moved = ids[1..].iter().any(shows);
+            let made = brought(&mut to, (&from, &from_source), &to_path, &ids[..1], moved);
+            let mut there: Vec<SheetId> = made.sheets.iter().map(|s| s.1).collect();
+            let (old, new) = made.sheets[0];
+            // What a slicer is of, and a PivotTable reads, may be elsewhere.
+            let kinds = |of: Vec<String>| -> Vec<String> {
+                let word = |s: String| s.split(' ').next().unwrap().to_owned();
+                of.into_iter().map(word).collect()
+            };
+            if made.left.is_empty() {
+                assert_eq!(
+                    kinds(held(&from, old)),
+                    kinds(held(&to, new)),
+                    "{file} {kind}"
+                );
+            }
+            if moved {
+                let path = to_path.to_str().unwrap();
+                from.give_sheets(&made.sheets, &to, path).unwrap();
+            }
+            // The rest is copied, together.
+            let rest = from.sheet_ids();
+            let made = brought(&mut to, (&from, &from_source), &to_path, &rest, false);
+            there.extend(made.sheets.iter().map(|s| s.1));
+            there.extend(to.sheet_ids().last());
+
+            for round in 0..3 {
+                save(&mut to, &to_path, &to_source);
+                if kind == "xlsx" {
+                    // Every part named is there, and every link.
+                    parts(&to_path);
+                }
+                to_source.clone_from(&to_path);
+                let what = format!("{file} {kind} {round} taken");
+                wrong.extend(differs(&to, &there, &to_path, &what));
+                save(&mut from, &from_path, &from_source);
+                from_source.clone_from(&from_path);
+                let what = format!("{file} {kind} {round} left");
+                wrong.extend(differs(&from, &from.sheet_ids(), &from_path, &what));
+                if round == 0 && moved && rest.len() > 1 {
+                    let _ = from.remove_sheet(rest[0]);
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The parts of a sheet in a new workbook are those it had.
+#[test]
+fn a_sheet_in_a_new_book_has_the_parts_it_had() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wrong = Vec::new();
+    for file in FILES.map(str::to_owned).into_iter().chain(sliced()) {
+        let source = fixture(&file);
+        let from = zcel_io::load(&source).unwrap().book;
+        let was = parts(&source);
+        let package: Arc<[u8]> = std::fs::read(&source).unwrap().into();
+        for sheet in from.sheet_ids() {
+            // Excel takes no hidden one to a new workbook.
+            if from.sheet_visibility(sheet) != SheetVisibility::Visible {
+                continue;
+            }
+            let part = zcel_io::carried_sheet(&from, sheet, Some(&package)).unwrap();
+            let arrival = Arrival {
+                from: &from,
+                from_path: source.to_str().unwrap(),
+                path: None,
+                moved: false,
+                names: &HashMap::new(),
+                parts: &HashMap::from([(sheet, part)]),
+            };
+            let (mut book, made) = Book::of_sheets(&arrival, &[sheet]).unwrap();
+            assert_eq!(book.sheet_ids(), [made.sheets[0].1]);
+            let path = dir.path().join("new.xlsx");
+            let options = SaveOptions::default();
+            let first = book.first_sheet();
+            let file_of = zcel_io::prepare_with(&book, first, &path, None, options).unwrap();
+            file_of.write(&path).unwrap();
+            file_of.remember_in(&mut book);
+            save(&mut book, &path.clone(), &path);
+            let name = from.sheet_name(sheet);
+            let mut had = was[name].0.clone();
+            let has = &parts(&path)[name].0;
+            // Slicers of a table left behind stay with it, and it is said.
+            if made.left.iter().any(|what| what.contains("slicers")) {
+                for kind in ["slicer", "timeline"] {
+                    if !has.contains_key(kind) {
+                        had.remove(kind);
+                    }
+                }
+            }
+            if *has != had {
+                wrong.push(format!("{file} {name}: {has:?} for {had:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Writes the files `tools/oracle/windows/open-check.ps1` has Excel open,
+/// into the folder `ZCEL_ORACLE_DIR` names.
+#[test]
+#[ignore = "writes files for Excel to open"]
+fn write_copies_for_excel() {
+    let dir = PathBuf::from(std::env::var_os("ZCEL_ORACLE_DIR").unwrap());
+    for file in FILES.map(str::to_owned).into_iter().chain(sliced()) {
+        let name = Path::new(&file).file_stem().unwrap().to_str().unwrap();
+        for kind in ["xlsx", "xlsb", "xls"] {
+            let (mut book, _) = copied(&file);
+            save(
+                &mut book,
+                &dir.join(format!("{name}-copied.{kind}")),
+                &fixture(&file),
+            );
+            // The first sheet, or all of them, in another workbook.
+            let (from, source) = in_format(&file, kind, &dir);
+            let (mut to, other) = in_format(OTHER, kind, &dir);
+            let first = &from.sheet_ids()[..1];
+            let path = dir.join(format!("{name}-taken.{kind}"));
+            // `start` is the workbook they come to by now.
+            let read = zcel_io::load(&fixture(&file)).unwrap().book;
+            let from_file = dir.join(format!("{name}.{kind}"));
+            let options = Some(fixture(&file));
+            zcel_io::save_as(&read, read.first_sheet(), &from_file, options.as_deref()).unwrap();
+            assert_eq!(source, other);
+            let rest = &from.sheet_ids()[1..];
+            brought(&mut to, (&from, &from_file), &path, first, false);
+            if !rest.is_empty() {
+                brought(&mut to, (&from, &from_file), &path, rest, false);
+            }
+            save(&mut to, &path, &other);
+            std::fs::remove_file(&other).unwrap();
+        }
+    }
+}

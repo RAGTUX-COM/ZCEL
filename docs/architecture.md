@@ -91,6 +91,14 @@ does not model and what was not understood, so the user is told once.
   into those paths. The book keeps them with the cells it has read
   (`book/external.rs`); only `zcel/src/workbook/workbook_links.rs` opens a
   linked file, once the user has asked for it.
+- **Copied sheets** get their parts from the original's. A sheet copied in
+  the book, or brought from another, remembers where that was
+  (`SheetOrigin` in `book/across.rs`); before a save `package/grafts.rs`
+  copies the original's part, and every part it leads to, under new names
+  in the package that is saved over, and from there on the copy is written
+  like any sheet of the file. `Prepared::remember_in` tells the book after
+  the save. A sheet of another workbook carries that workbook's package
+  until then.
 - **xlsb** is turned into the xlsx package that says the same and read as
   one (`binary.rs`): `binary/xlsb.rs` rewrites each binary part as XML
   through the shared pieces of `binary/model.rs`, and

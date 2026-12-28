@@ -308,17 +308,6 @@ impl Book {
         }
     }
 
-    /// Gives `copy`, a copy of `sheet` as it was called `was`, its print
-    /// area and titles made of formulas, reading the copy where they read
-    /// the original, as in Excel.
-    pub(super) fn copy_print_names(&mut self, sheet: SheetId, copy: SheetId, was: &str) {
-        let now = self.sheet_name(copy).to_owned();
-        let names = self
-            .print_names(sheet)
-            .map(|f| f.map(|f| formula::rename_sheet_references(&f, was, Some(&now))));
-        self.set_print_names(copy, names);
-    }
-
     /// How `sheet` prints, but for a print area or titles that a formula
     /// gives: [`Book::print_setup`] has those too.
     pub fn page_setup(&self, sheet: SheetId) -> &PageSetup {

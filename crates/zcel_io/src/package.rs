@@ -46,6 +46,7 @@ pub(crate) mod controls;
 pub(crate) mod damage;
 pub(crate) mod drawings;
 mod equations;
+pub(crate) mod grafts;
 pub(crate) mod header_pictures;
 mod linked_pictures;
 pub(crate) mod links;

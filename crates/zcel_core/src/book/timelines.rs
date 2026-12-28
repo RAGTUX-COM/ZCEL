@@ -934,12 +934,6 @@ impl PivotTable {
     }
 }
 
-/// Takes the timelines off a copied sheet: what they filter is on the
-/// sheet it was copied from.
-pub(super) fn leave_behind(drawings: &mut Vec<Drawing>) {
-    drawings.retain(|d| !matches!(d.kind, DrawingKind::Timeline(_)));
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::pivot_groups::{DateUnit, Grouping};
@@ -996,6 +990,7 @@ mod tests {
         for (name, place, row) in [("One", "A3", 0), ("Two", "E3", 1)] {
             book.add_pivot_table(PivotTable {
                 source: PivotSource {
+                    book: None,
                     sheet: Some("Data".to_owned()),
                     range: Some(CellRange::new(at("A1"), at("D11"))),
                     name: None,

@@ -750,6 +750,7 @@ mod tests {
             .to_vec();
         let index = book.add_pivot_table(PivotTable {
             source: PivotSource {
+                book: None,
                 sheet: Some("Data".to_owned()),
                 range: Some(CellRange::new(at("A1"), at("C14"))),
                 name: None,
