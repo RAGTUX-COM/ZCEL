@@ -1359,6 +1359,48 @@ mod tests {
         assert_eq!(kept(&s, 2).as_deref(), Some("C3*G3"));
     }
 
+    /// A step taken back in another window of the book takes the table's
+    /// formula back with it.
+    #[test]
+    fn a_fill_is_undone_from_another_window() {
+        let mut one = table_with(&[]);
+        enter(&mut one, "D3", "=C3*2");
+        enter(&mut one, "D4", "=C4*3");
+        assert_eq!(cells(&one, "D"), ["=C3*3", "=C4*3", "=C5*3"]);
+        let mut two = one.new_view();
+        two.undo();
+        assert_eq!(cells(&two, "D"), ["=C3*2", "=C4*3", "=C5*2"]);
+        assert_eq!(kept(&two, 2).as_deref(), Some("C3*2"));
+        one.adopt(two.document());
+        assert_eq!(kept(&one, 2).as_deref(), Some("C3*2"));
+        one.redo();
+        assert_eq!(cells(&one, "D"), ["=C3*3", "=C4*3", "=C5*3"]);
+        assert_eq!(kept(&one, 2).as_deref(), Some("C3*3"));
+    }
+
+    /// A copied sheet's table is its own, and goes and comes with it.
+    #[test]
+    fn a_copied_sheet_brings_its_table() {
+        let mut s = table_with(&[]);
+        enter(&mut s, "D3", "=[@Score]*2");
+        let from = s.sheet();
+        s.duplicate_sheet().unwrap();
+        assert_ne!(s.sheet(), from);
+        assert_eq!(s.book.tables().len(), 2);
+        enter(&mut s, "D4", "=[@Score]*3");
+        assert_eq!(cells(&s, "D"), ["=[@Score]*3"; 3]);
+        assert_eq!(s.book.input(from, at("D3")).as_deref(), Some("=[@Score]*2"));
+        for _ in 0..3 {
+            s.undo();
+        }
+        assert_eq!(s.book.tables().len(), 1);
+        for _ in 0..3 {
+            s.redo();
+        }
+        assert_eq!(s.book.tables().len(), 2);
+        assert_eq!(cells(&s, "D"), ["=[@Score]*3"; 3]);
+    }
+
     /// Excel says a file with both is damaged.
     #[test]
     fn a_tables_name_is_no_name_to_define() {

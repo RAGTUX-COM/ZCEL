@@ -9210,9 +9210,11 @@ Excel does without saying so.
   Excel.~~ Done 2026-12-27, as Excel was watched to do it
   (`tools/oracle/windows/calculated-columns.ps1`). A formula entered or
   pasted fills its column when the column's other cells are all empty or
-  all hold one formula, hidden rows too; with a value or another formula
-  among them nothing is filled, and rows added still get the column's
-  formula, which the table remembers and moves with its cells. The entry,
+  all hold the formula the table remembers, hidden rows too; with a value
+  or another formula among them nothing is filled, and rows added still
+  get the column's formula, which the table moves with its cells. Writing
+  all of a column in one go sets that formula or, with values, forgets
+  it; cells that agree without it are not a calculated column. The entry,
   the table's growth and the fill are a step each
   (`Book::plan_calculated_columns`, `GridState::after_table_edit`). A
   table's name alone is its data in formulas and in names, is followed by

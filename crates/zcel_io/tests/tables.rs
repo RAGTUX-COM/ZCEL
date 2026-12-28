@@ -266,9 +266,53 @@ fn write_tables_for_excel() {
     for name in ["tables-alone.xlsx", "tables-alone.xlsb"] {
         zcel_io::save(&book, s, &out.join(name)).unwrap();
     }
+    let source = corpus("structured.xlsx");
+    let mut copied = zcel_io::load(&source).unwrap().book;
+    let sheet = copied.tables()[0].sheet;
+    let on = copied.duplicate_sheet(sheet).unwrap();
+    for name in ["tables-copied.xlsx", "tables-copied.xlsb"] {
+        zcel_io::save_as(&copied, on, &out.join(name), Some(&source)).unwrap();
+    }
     let (book, s) = reading_what_is_gone();
     for name in ["tables-gone.xlsx", "tables-gone.xlsb"] {
         zcel_io::save(&book, s, &out.join(name)).unwrap();
+    }
+}
+
+/// A copied sheet's table is a table of the file too, with a name of its
+/// own that its formulas use.
+#[test]
+fn a_copied_sheets_tables_are_written_beside_the_originals() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = corpus("structured.xlsx");
+    let mut book = zcel_io::load(&source).unwrap().book;
+    let first = book.tables()[0].clone();
+    let on = book.duplicate_sheet(first.sheet).unwrap();
+    let copy = book.tables_on(on).next().unwrap().clone();
+    assert_eq!(copy.columns.len(), first.columns.len());
+    let in_full = |f: &str| zcel_core::formula::structured_to_file(f, Some(&copy.name));
+    for ext in ["xlsx", "xlsb"] {
+        let path = dir.path().join(format!("copied.{ext}"));
+        zcel_io::save_as(&book, on, &path, Some(&source)).unwrap();
+        let loaded = zcel_io::load(&path).unwrap().book;
+        assert_eq!(loaded.tables().len(), book.tables().len(), "{ext}");
+        let now = loaded.table_named(&copy.name).expect("the copy's table");
+        assert_eq!(now.range, copy.range, "{ext}");
+        for (now, was) in now.columns.iter().zip(&copy.columns) {
+            assert_eq!(now.name, was.name, "{ext}");
+            let formula = now.calculated_formula.as_deref();
+            let was = was.calculated_formula.as_deref().map(in_full);
+            assert_eq!(formula.map(in_full), was, "{ext}");
+            assert!(
+                !formula
+                    .unwrap_or_default()
+                    .contains(&format!("{}[", first.name))
+            );
+        }
+        for (at, _) in book.inputs_in(on, copy.range) {
+            let text = |book: &Book, sheet| book.input(sheet, at).as_deref().map(in_full);
+            assert_eq!(text(&loaded, now.sheet), text(&book, on), "{ext} {at}");
+        }
     }
 }
 

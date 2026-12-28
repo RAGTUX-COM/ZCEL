@@ -80,17 +80,26 @@ ordinary code changes meet the optimised build before a tag.
   When data beside the selection would be left out, Sort A to Z, Z to A,
   the Sort dialog and Remove Duplicates ask first, as Excel does:
   expand the selection, or go on with it alone. In a table the whole
-  table is sorted.
+  table is sorted, and a selection partly in a table is refused. A list
+  beside a table is sorted without it.
+- A sort takes pictures and shapes in one row along with the row, and
+  arrays in one row too. An array over several rows is no longer broken
+  up: the sort is refused, and so is Remove Duplicates.
+- A copied sheet has its tables, under new names, and its formulas read
+  them.
 - A formula changed in a calculated column of a table changes the whole
   column, and one typed or pasted beside a table fills the new column.
-  Undo takes back the fill first, then the table's growth, then the
+  A column is calculated when a formula was entered down all of it or
+  the file says so: cells that only happen to hold the same formula are
+  left alone. Rows and cells inserted in a table, and rows it gains when
+  resized, get the formula where they are empty. Undo takes back the fill first, then the table's growth, then the
   entry. A column with a value typed over one of its cells keeps them
   all, and new rows still get its formula. A new column with no
   heading is Column1, or the next number free, as in Excel.
 - A table's name alone is its data in formulas and defined names:
   `=ROWS(Sales)`, `=VLOOKUP(A1,Sales,2)`.
 - The Sort dialog calls the orders of dates Oldest to Newest and Newest
-  to Oldest.
+  to Oldest, going by what most of the column's cells are.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature

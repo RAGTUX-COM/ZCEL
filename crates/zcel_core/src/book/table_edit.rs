@@ -183,7 +183,7 @@ impl Book {
     }
 
     /// Whether `name` is free for a table (other than `except`).
-    fn table_name_free(&self, name: &str, except: Option<&str>) -> bool {
+    pub(super) fn table_name_free(&self, name: &str, except: Option<&str>) -> bool {
         let is_except = |n: &str| except.is_some_and(|e| e.eq_ignore_ascii_case(n));
         !self
             .tables
@@ -1761,6 +1761,44 @@ mod tests {
         assert_eq!(column_c(&book, s), ["=[@Count]*3"; 3]);
     }
 
+    /// As in Excel, whose copy of a sheet has tables of its own.
+    #[test]
+    fn a_copied_sheet_has_its_own_tables_and_reads_them() {
+        let (mut book, s) = doubled();
+        enter(
+            &mut book,
+            s,
+            "C2",
+            "=[@Count]*2+SUM(Table1[Count])+ROWS(Table1)",
+        );
+        enter(&mut book, s, "C3", "7");
+        book.set_input(s, at("F1"), "=SUM(Table1)").unwrap();
+        let on = book.duplicate_sheet(s).unwrap();
+        let copy = book.tables_on(on).next().expect("a table").clone();
+        assert_ne!(copy.name, "Table1");
+        assert_eq!(copy.range, range("A1", "C4"));
+        let formula = format!("[@Count]*2+SUM({0}[Count])+ROWS({0})", copy.name);
+        assert_eq!(copy.columns[2].calculated_formula.as_ref(), Some(&formula));
+        assert_eq!(
+            book.input(on, at("C2")).as_deref(),
+            Some(format!("={formula}").as_str())
+        );
+        let total = format!("=SUM({})", copy.name);
+        assert_eq!(book.input(on, at("F1")).as_deref(), Some(total.as_str()));
+        let was = show(&book, s, "C2");
+        assert_eq!(show(&book, on, "C2"), was);
+        // Each goes its own way.
+        book.set_input(on, at("B2"), "100").unwrap();
+        assert_ne!(show(&book, on, "C2"), was);
+        assert_eq!(show(&book, s, "C2"), was);
+        // Undone and redone.
+        let removed = book.take_sheet(on).unwrap();
+        assert_eq!(book.tables().len(), 1);
+        book.restore_sheet(removed);
+        assert_eq!(book.tables_on(on).count(), 1);
+        assert_eq!(show(&book, s, "C2"), was);
+    }
+
     /// Cells that look empty and are not free: merged ones, and those an
     /// array's results are in.
     #[test]
@@ -1952,6 +1990,11 @@ mod tests {
     fn a_tables_name_alone_is_its_data() {
         let (mut book, s) = fruit();
         book.define_name("Whole", None, "=Table1").unwrap();
+        book.set_input(s, at("H1"), "=ROWS(Table1)").unwrap();
+        assert_eq!(
+            book.direct_precedents(s, at("H1")),
+            [(s, range("A2", "B4"))]
+        );
         for (cell, input, shown) in [
             ("F1", "=ROWS(Table1)", "3"),
             ("F2", "=SUM(table1)", "9"),

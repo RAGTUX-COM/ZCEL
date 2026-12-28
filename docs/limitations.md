@@ -253,7 +253,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   takes the formula as it is written.
 - **Sort Warning.** zcel asks where Excel 16.0 was seen to, in its own
   words. Rows of a sheet that is protected are asked about before the
-  sort is refused.
+  sort is refused. A selection that is partly in a table is refused with
+  a message, where Excel greys the commands. A lone column of text whose
+  heading is text too is taken for all data, where Excel finds a heading
+  such as `N` over small letters.
 - **Remove Duplicates** compares text as Windows does for case and for
   the letters checked (ß and ss, æ and ae, œ and oe, the fi ligature,
   final sigma); other letters Windows takes for one another, and accents
@@ -518,9 +521,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel. One press draws at most 2,000 arrows. Trace
   Error follows one path. The arrows' colours and sizes are zcel's, not
   measured in Excel.
-  A table named without brackets (`=ROWS(Sales)`) is not understood by
-  formulas at all yet, so it has no precedents either. References to
-  other workbooks are not listed.
+  References to other workbooks are not listed.
 - **Goal Seek** has no Step and Pause in its status, as a search is done
   before it shows. Of 60 searches
   checked against Excel under 20 pairs of limits each, 52 end on
@@ -1004,10 +1005,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a protected sheet refuses (fonts, fills, alignment, number formats,
   sorting and filtering, validation, outlines, tracing) is enabled in
   the ribbon and answered with a notice, where Excel greys it.
-- **Tables.** A column whose cells all hold one formula counts as
-  calculated even where the file says no formula for it; Excel then
-  leaves the column alone when one of them is changed, and gives new
-  rows none. A table's name typed in other letters (`sales`) keeps them,
+- **Tables.** With sheets grouped, an entry fills a table's column on the
+  sheet in view only; what Excel does was not measured. What named a
+  table or a column of it that was deleted keeps the name, shows an error
+  and is saved with it, where Excel writes `#REF!`; Excel opens such a
+  file without complaint. A table's name typed in other letters (`sales`) keeps them,
   as names do, where Excel writes the table's own. Where a
   table is to move down for its header row and a merged cell lies across its columns below, zcel refuses where Excel
   unmerges it. A table style's element takes a font style and colour, borders and a
@@ -1707,8 +1709,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   an extension and numbers the points 1, 2, 3; zcel keeps it in the
   series. The caches of a range that did not change still go stale when
   the cells it reads are edited, until Excel redraws the chart.
-- **Copying a sheet** takes its charts, shapes and pictures along, and
-  its charts and sparklines read the copy where they read the original,
+- **Copying a sheet** takes its tables, charts, shapes and pictures
+  along. The tables get a new name, the old one with a number after it,
+  which is not always the number Excel would give. The
+  charts and sparklines read the copy where they read the original,
   as Excel's copies do. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.

@@ -1301,7 +1301,8 @@ impl Book {
     /// number). The copy's formulas read what the original's read, the
     /// original sheet included. Its charts and sparklines read the copy
     /// where the original's read the original, as Excel's copies do; what
-    /// they read on other sheets stays.
+    /// they read on other sheets stays. So do its tables, which are copied
+    /// under names of their own, and what names them on the copy.
     pub fn duplicate_sheet(&mut self, sheet: SheetId) -> Result<SheetId, SheetError> {
         let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
         let mut data = self.sheets[index].clone();
@@ -1330,9 +1331,18 @@ impl Book {
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index + 1, data);
         self.copy_print_names(sheet, id, &base);
+        let renames = self.copy_tables(sheet, id);
         let mut touched = Vec::with_capacity(cells.len());
         for (at, mut cell) in cells {
             let addr = Addr { sheet: id, at };
+            if let Some(input) = tables::renamed_input(&cell, &renames) {
+                self.write_cell_input(addr, &input);
+                if let Some(c) = self.cell_mut(addr) {
+                    c.implicit = cell.implicit;
+                }
+                touched.push(addr);
+                continue;
+            }
             // What the copy's formulas read on their own sheet is on the
             // copy.
             match &mut cell.content {

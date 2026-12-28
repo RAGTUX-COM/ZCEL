@@ -55,6 +55,42 @@ pub struct TableColumn {
     pub totals_formula: Option<String>,
 }
 
+/// `src` with the tables of `renames` called by their new names.
+fn renamed_all(src: &str, renames: &[(String, String)]) -> String {
+    renames.iter().fold(src.to_owned(), |src, (old, new)| {
+        super::table_edit::renamed(&src, old, new)
+    })
+}
+
+/// What puts `cell` on a sheet's copy, when its formula names one of the
+/// tables of `renames`: the formula with the new name.
+pub(super) fn renamed_input(
+    cell: &super::Cell,
+    renames: &[(String, String)],
+) -> Option<super::CellInput> {
+    use super::CellInput;
+    if renames.is_empty() || cell.formula().is_none() {
+        return None;
+    }
+    let with = |formula: &str| {
+        let now = format!("={}", renamed_all(formula.strip_prefix('=')?, renames));
+        (now != formula).then_some(now)
+    };
+    match cell.to_input() {
+        CellInput::Typed(formula) => with(&formula).map(CellInput::Typed),
+        CellInput::Array {
+            formula,
+            rows,
+            cols,
+        } => with(&formula).map(|formula| CellInput::Array {
+            formula,
+            rows,
+            cols,
+        }),
+        _ => None,
+    }
+}
+
 /// By a table's id, the calculated and totals formula of each column.
 pub(super) type TableFormulas = Vec<(u32, Vec<(Option<String>, Option<String>)>)>;
 
@@ -324,6 +360,36 @@ impl Book {
         self.tables.push(table);
         self.tables_changed();
         Ok(())
+    }
+
+    /// Copies the tables of `from` to its copy `to`, under new names, which
+    /// their own formulas follow. Returns the old names with the new.
+    pub(super) fn copy_tables(&mut self, from: SheetId, to: SheetId) -> Vec<(String, String)> {
+        let mut copies: Vec<Table> = self.tables_on(from).cloned().collect();
+        let mut renames = Vec::with_capacity(copies.len());
+        for table in &mut copies {
+            table.sheet = to;
+            table.id = crate::free_number(self.tables.iter().map(|t| t.id));
+            // As Excel names it: with a number after the name it had.
+            let name = (table.id..)
+                .map(|n| format!("{}{n}", table.name))
+                .find(|name| self.table_name_free(name, None))
+                .expect("some number is free");
+            renames.push((std::mem::replace(&mut table.name, name.clone()), name));
+            table.display_name.clone_from(&table.name);
+            self.tables.push(table.clone());
+        }
+        for table in self.tables.iter_mut().filter(|t| t.sheet == to) {
+            for f in table
+                .columns
+                .iter_mut()
+                .flat_map(|c| [&mut c.calculated_formula, &mut c.totals_formula])
+                .flatten()
+            {
+                *f = renamed_all(f, &renames);
+            }
+        }
+        renames
     }
 
     /// Puts `table` in place of the table called `name` (which it may
