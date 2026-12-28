@@ -168,7 +168,7 @@ pub use external::{
 };
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DateGroup, DynamicKind, FilterBounds,
-    FilterColors, FilterList, FilterOp, FilterScope, FilterSnapshot, NoButton, SortBy,
+    FilterColors, FilterList, FilterOp, FilterScope, FilterSnapshot, NoButton, ShownLook, SortBy,
     SortCondition, SortState,
 };
 pub use forecast_sheet::{ForecastDefaults, ForecastError, ForecastSheet};
@@ -2080,6 +2080,25 @@ impl Book {
             .into_iter()
             .flat_map(move |g| g.cells.range(range))
             .map(|(at, c)| (at, c.value()))
+    }
+
+    /// Where the occupied cells of `range` are, in row-major order.
+    pub fn occupied_cells(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+    ) -> impl Iterator<Item = CellRef> + '_ {
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(move |g| g.cells.range(range))
+            .map(|(at, _)| at)
+    }
+
+    /// The last row and the last column that hold something, formulas'
+    /// spilled values left out.
+    pub fn last_occupied(&self, sheet: SheetId) -> Option<CellRef> {
+        let cells = &self.grid(sheet)?.cells;
+        Some(CellRef::new(cells.last_row()?, cells.last_col()?))
     }
 
     /// Clears every cell in `range`.

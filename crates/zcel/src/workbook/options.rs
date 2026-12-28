@@ -121,6 +121,9 @@ pub(super) struct OptionsDialog {
     pub(super) minutes: TextBuffer,
     /// "Use GetPivotData functions for PivotTable references".
     pub(super) pivot_formulas: bool,
+    /// The buttons at cells pasted or filled, and at cells inserted.
+    pub(super) paste_button: bool,
+    pub(super) insert_button: bool,
     /// "R1C1 reference style", "Set precision as displayed" and "Use
     /// 1904 date system".
     pub(super) book: BookSettings,
@@ -330,6 +333,8 @@ impl Workbook {
             autorecover: recover.on,
             minutes: TextBuffer::new(recover.minutes.to_string()),
             pivot_formulas: self.state.pivot_formulas(),
+            paste_button: self.helpers.paste,
+            insert_button: self.helpers.insert,
             book: self.state.book_settings(),
             errors: self.state.error_options(),
             reset_ignored: false,
@@ -453,6 +458,11 @@ impl Workbook {
         };
         if recover != settings::autorecover() {
             settings::set_autorecover(recover);
+        }
+        let buttons = (d.paste_button, d.insert_button);
+        if buttons != (self.helpers.paste, self.helpers.insert) {
+            (self.helpers.paste, self.helpers.insert) = buttons;
+            settings::set_helper_buttons(buttons, cx);
         }
         if d.pivot_formulas != self.state.pivot_formulas() {
             self.state.set_pivot_formulas(d.pivot_formulas);
@@ -954,6 +964,18 @@ impl Workbook {
             cx,
             |this, _, cx| this.edit_options(cx, |d| d.extend ^= true),
         );
+        let paste_button = dialog::checkbox(
+            "&Show Paste Options button when content is pasted",
+            d.paste_button,
+            cx,
+            |this, _, cx| this.edit_options(cx, |d| d.paste_button ^= true),
+        );
+        let insert_button = dialog::checkbox(
+            "Show &Insert Options buttons",
+            d.insert_button,
+            cx,
+            |this, _, cx| this.edit_options(cx, |d| d.insert_button ^= true),
+        );
         let displayed = dialog::checkbox(
             "Set &precision as displayed",
             d.book.as_displayed,
@@ -981,6 +1003,11 @@ impl Workbook {
             .flex_col()
             .child(dialog::section("Editing options"))
             .child(Self::options_section([Self::options_line(extend)]))
+            .child(dialog::section("Cut, copy, and paste"))
+            .child(Self::options_section([
+                Self::options_line(paste_button),
+                Self::options_line(insert_button),
+            ]))
             .child(dialog::section("Display"))
             .child(Self::options_section([Self::options_line(formula_bar)]))
             .child(Self::options_scope(
@@ -1144,6 +1171,8 @@ mod tests {
             autorecover: true,
             minutes: TextBuffer::new("10"),
             pivot_formulas: true,
+            paste_button: true,
+            insert_button: true,
             book: crate::state::GridState::new(zcel_core::Book::new()).book_settings(),
             errors: ErrorCheckOptions::default(),
             reset_ignored: false,
@@ -1287,6 +1316,23 @@ mod tests {
 
     /// Set precision as displayed warns first; Cancel leaves the dialog,
     /// OK rounds, and Undo takes it back.
+    #[gpui::test]
+    fn the_buttons_at_the_cells_can_be_left_off(cx: &mut gpui::TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let on = |vcx: &mut gpui::VisualTestContext| {
+            wb.read_with(vcx, |wb, _| (wb.helpers.paste, wb.helpers.insert))
+        };
+        assert_eq!(on(vcx), (true, true));
+        on_page(&wb, vcx, "Advanced");
+        vcx.simulate_keystrokes("alt-s enter");
+        vcx.run_until_parked();
+        assert_eq!(on(vcx), (false, true));
+        on_page(&wb, vcx, "Advanced");
+        vcx.simulate_keystrokes("alt-s alt-i enter");
+        vcx.run_until_parked();
+        assert_eq!(on(vcx), (true, false));
+    }
+
     #[gpui::test]
     fn precision_as_displayed_warns_before_it_rounds(cx: &mut gpui::TestAppContext) {
         let (wb, vcx) = open(cx);

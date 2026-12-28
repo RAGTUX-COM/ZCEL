@@ -9671,12 +9671,27 @@ Exit: hands trained on Excel do not stop.
   Excel's documentation, as measuring it takes the clipboard; decided on
   review that it does nothing once something else was copied, and that a
   command of which only a part can be repeated is not repeated at all.
-- **M** D4. The small helpers at the cell: the Paste Options, AutoFill
+- **M** ~~D4. The small helpers at the cell: the Paste Options, AutoFill
   Options and Insert Options buttons, the menu of a drag with the right
   button, Shift+drag to insert, and Sort, Filter, Pick From Drop-down
   List and Define Name in the context menu. The commands behind them
   exist. Test: each choice gives what its command gives. Files:
-  `zcel/src/workbook/clipboard.rs`, the drag code, the context menu.
+  `zcel/src/workbook/clipboard.rs`, the drag code, the context menu.~~
+  Done 2026-12-28: `zcel/src/workbook/cell_helpers.rs` has the buttons and
+  menus, `state/helpers.rs` what each choice does and how it takes the
+  place of the last, `state/insert_dragged.rs` and `state/by_cell.rs` the
+  rest, each with tests, those of the window by mouse and keys. The kinds
+  of fill (`zcel_core/src/fill/kinds.rs`) are held to 315 fills of Excel's
+  in `tests/oracle/fill-kinds.txt`. Left: the Paste Options menu is from
+  memory, as reading it takes the clipboard, and so is when the buttons go
+  away; see `docs/limitations.md`.
+  Reviewed the same day: 3,240 more fills of Excel's (`fill-more.txt`) are
+  held, and the look of what is inserted, read with
+  `tools/oracle/windows/insert-looks.ps1`, has the borders and sizes it
+  should; on a protected sheet that lets rows in, an insertion beside
+  formatted cells was taken back. A copy another zcel had not finished was
+  taken for the one made here before. Left: Shift+drag was not compared with
+  Excel, which took no posted mouse messages for it.
 - **S** ~~D5. Formulas corrected. Excel closes `=SUM(A2` by itself and
   offers a correction for others (`==1+1`, `=SUM(1,2))`). zcel stays in
   the entry with an error.~~ Done 2026-12-27:
@@ -9717,13 +9732,25 @@ Exit: hands trained on Excel do not stop.
   orders are those `tools/oracle/windows/sort-by-color.ps1` read in Excel,
   tests in `state/data.rs`, by keys in `workbook/filter.rs`. Left: Excel's
   names for colours and icons.
-- **S** D9. Find and Copy on big sheets. Typing in Find searches the
+- **S** ~~D9. Find and Copy on big sheets. Typing in Find searches the
   whole sheet at every letter to show "3 of 12" (`match_count` in
   `find.rs`), 1.6 s a letter over 2 million cells. Excel searches when
   asked. Copy takes 5.9 s, as it writes the text at once.
   Needs: the count off the window's thread and after a pause; the text of
   a large copy made there too. Test: `zcel_io/benches/grid.rs`. Files:
-  `zcel/src/workbook/find.rs`, `clipboard.rs`.
+  `zcel/src/workbook/find.rs`, `clipboard.rs`.~~ Done 2026-12-28. More than
+  20,000 cells are counted beside the window once typing has rested for a
+  quarter of a second, and no longer when the text, the book or the dialog
+  goes; Find Next walks to the first match. The cells and the text of a
+  copy of more than 20,000 fields are made when something asks for them,
+  from the book as it was (`state/copied.rs`), and the text is put on the
+  clipboard as soon as another thread has made it
+  (`workbook/clipboard_text.rs`). A million cells, in `benches/grid.rs`
+  before and after: Copy 2.45 s and 40 ms, its text 174 ms beside the
+  window, Find Next 460 ms and less than 0.1 ms (520 and 89 ms when there is
+  no match), the count 440 and 96 ms. Tests in those files, in
+  `workbook/find.rs` and in `zcel_core/src/search.rs`. Left: Find Next goes
+  through a whole sheet in the window's thread when nothing matches.
 - **S** ~~D10. Go To and the Name Box take several areas (`A1,C3`) and
   names with them; both refuse now. Test: the selection of `A1,C3:D4`.
   Files: `zcel/src/state/navigation.rs`, `state/areas.rs`,

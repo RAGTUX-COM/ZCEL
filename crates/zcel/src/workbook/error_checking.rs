@@ -201,7 +201,10 @@ impl Workbook {
             this.open_options_on("Formulas", window, cx);
         }))
         .on_action(cx.listener(|this, _: &ErrorMenu, _, cx| {
-            this.error_menu_by_key(cx);
+            // The key opens the menu of whichever button there is.
+            if !this.helper_menu_by_key(cx) {
+                this.error_menu_by_key(cx);
+            }
         }))
         .on_action(cx.listener(|this, fix: &FixErrors, _, cx| {
             let fix = fix.fix;

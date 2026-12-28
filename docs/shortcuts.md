@@ -109,6 +109,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Group next sheet | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Page Down</kbd> |
 | Group previous sheet | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Page Up</kbd> |
 | Select first object | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd> |
+| Paste options menu | <kbd>Ctrl</kbd> |
 | Focus ribbon | <kbd>F10</kbd>, <kbd>Alt</kbd> |
 
 ## File

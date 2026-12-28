@@ -1139,7 +1139,10 @@ mod tests {
         s.toggle_font(FontToggle::Bold);
         s.ctrl_click_sheet(ids[1]);
         s.select(at("A1"), false);
-        s.fill_to_with(CellRange::new(at("A1"), at("A3")), false);
+        s.fill_to_as(
+            CellRange::new(at("A1"), at("A3")),
+            crate::state::FillHow::COPY,
+        );
         let shows = |s: &GridState, cell: &str| {
             let cells = ids.iter().map(|i| s.book.input(*i, at(cell)));
             cells

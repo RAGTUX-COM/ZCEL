@@ -373,6 +373,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   build, 2026-12-27, on a computer busy with other work). Where subtotals
   by a second column are added above their rows and the two sets of groups
   cross, Excel puts some rows a level deeper and zcel does not.
+  The rows put in are plain but for their labels, where Excel's have the
+  fill, number format and height of the row above.
 - **Data tables** (Data > What-If Analysis > Data Table) are kept
   through a save and computed: a table's results show the values the
   file had until something they depend on changes or a calculation is
@@ -1072,7 +1074,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   tried. Whole rows or columns selected are read to the last cell in use.
 - **Clipboard.** Only text and images pass through the system clipboard:
   no HTML is read or written, so pasting from Excel or a browser brings
-  text only, and a second zcel process receives text only.
+  text only, and a second zcel process receives text only. The text of a
+  copy of more than 20,000 cells is made beside the window after Copy, as
+  the clipboard cannot ask zcel for it later: for a moment (0.2 s for a
+  million cells) another program pastes nothing, where Excel would make it
+  wait. zcel itself pastes such a copy at once, and quitting waits for the
+  text. A copy of more than 268 million cells, counted to the last row and
+  column in use, has no text for other programs.
 - **Typing the newer errors.** `#SPILL!`, `#CALC!`, `#FIELD!`,
   `#BLOCKED!`, `#CONNECT!` and `#UNKNOWN!` typed into a cell are errors in
   zcel and text in Excel.
@@ -1243,13 +1251,32 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the dialog. The New
   Table Style dialog's words and the messages for a name refused are
   from memory, not read from Excel, and so are the PivotTable's.
+- **The buttons and menus at the cells.** What Paste Options offers, in
+  which order and by which letters, and when the three buttons go away, are
+  from memory: watching Excel there takes the clipboard. In zcel a button
+  goes with the next change, Undo, typing or Esc. Its choices are words,
+  where Excel shows small pictures and a preview. AutoFill Options comes up
+  after a drag of the handle or a double-click on it, not after Fill Down.
+  Where cells dragged with Shift leave a gap in other rows or columns than
+  they go to, it stays open. In the menu of the fill handle Flash Fill has
+  another letter, as Excel's is also that of Fill Formatting Only, and the cells'
+  menu has no Quick Analysis. With a screen reader Ctrl alone, which stops
+  its speech, does not open Paste Options; Alt+Shift+F10 does. While another
+  zcel makes the text of a large copy, pasting it here says to try again in
+  a moment, and other programs find the clipboard empty.
+- **AutoFill** gives Excel's cells for 3,900 fills watched
+  (`tests/oracle/fill-kinds.txt` and `fill-more.txt`). Fill Weekdays from
+  names of days that do not go forward or are of a weekend, or from dates a
+  month but for a day or two apart that end in February, differs.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
-  cells take the format of the cell above them or to their left without
-  its borders, as Excel's do (`tests/oracle/insert-formats.txt`); Excel's
-  Insert Options button (Format Same As Below or Right, Clear Formatting)
-  is not offered, conditional formats and data validation are not spread
-  into them, and Insert Sheet Rows and Columns keep their own rule.
+  cells take the format of the cell above them or to their left, and of the
+  borders those the cells on both sides have, as Excel's do
+  (`tests/oracle/insert-formats.txt`), and so do whole rows and columns, with
+  the height or width set by hand. A line between two rows that Excel keeps
+  on both of them zcel keeps on one, so where only that line is there the
+  row inserted has it on one side. Conditional formats and data validation
+  are not spread into what is inserted after their last cell.
   Formatting past the last value or note in the moving lanes stays where
   it is. Deleting a table's totals row, or all of its
   data rows, by Delete Cells is refused, and structured references to
@@ -1607,7 +1634,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     choice.
   - *Find and Replace.* The tabs have no access keys. Options has no
     Format buttons: a search cannot be narrowed by format. Look in
-    offers Formulas and Values, not Notes or Comments. Find All lists
+    offers Formulas and Values, not Notes or Comments. Looking in values
+    finds cells in hidden rows too, which Excel leaves out. Find All lists
     sheet, cell and value in one column where Excel has six, and the
     list is not sorted by a click on a heading. A search that finds
     nothing is said in the status bar, not in a message box. The count

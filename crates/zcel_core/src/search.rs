@@ -74,8 +74,35 @@ pub struct Replacements {
 pub struct Search {
     /// The query, lower-cased unless matching case.
     pattern: String,
+    /// The query's characters when none is a wildcard: nearly every one,
+    /// and compared much faster.
+    plain: Option<Vec<char>>,
     options: SearchOptions,
 }
+
+/// How many cells are looked at between two questions whether to go on.
+const CELLS_BETWEEN_ASKS: usize = 4096;
+/// How many rows are read at a time when a search goes up a sheet.
+const ROWS_AT_A_TIME: u32 = 256;
+
+/// Which cells of a sheet a step of a search looks at: all of them, or
+/// those that come after or before the one it starts from, that one `with`
+/// them or not.
+#[derive(Debug, Clone, Copy)]
+enum Part {
+    All,
+    After { with: bool },
+    Before { with: bool },
+}
+
+/// Every cell of a sheet.
+const EVERYTHING: CellRange = CellRange {
+    start: CellRef { row: 0, col: 0 },
+    end: CellRef {
+        row: MAX_ROWS - 1,
+        col: MAX_COLS - 1,
+    },
+};
 
 /// Lower-cases one character to one character, so positions in folded
 /// text are positions in the original.
@@ -94,7 +121,13 @@ impl Search {
         } else {
             query.chars().map(fold).collect()
         };
-        Some(Self { pattern, options })
+        let plain = !pattern.contains(['*', '?', '~']);
+        let plain = plain.then(|| pattern.chars().collect());
+        Some(Self {
+            pattern,
+            plain,
+            options,
+        })
     }
 
     pub fn options(&self) -> SearchOptions {
@@ -122,7 +155,31 @@ impl Search {
 
     /// Whether `text` matches.
     pub fn is_match(&self, text: &str) -> bool {
-        self.span(&self.chars(text), 0).is_some()
+        match &self.plain {
+            Some(plain) if self.options.match_case => self.holds(plain, text.chars()),
+            Some(plain) => self.holds(plain, text.chars().map(fold)),
+            None => self.span(&self.chars(text), 0).is_some(),
+        }
+    }
+
+    /// Whether `text` has the characters of `plain` in it, or is them,
+    /// matching the whole cell.
+    fn holds(&self, plain: &[char], mut text: impl Iterator<Item = char> + Clone) -> bool {
+        if self.options.whole_cell {
+            return text.eq(plain.iter().copied());
+        }
+        let Some((first, rest)) = plain.split_first() else {
+            return false;
+        };
+        while let Some(c) = text.next() {
+            if c == *first {
+                let mut after = text.clone();
+                if rest.iter().all(|c| after.next() == Some(*c)) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// `text` with every match replaced by `with`, taken literally, or
@@ -176,24 +233,81 @@ impl Search {
         }
     }
 
+    /// Whether the cell `at` matches.
+    fn finds(&self, book: &Book, sheet: SheetId, at: CellRef) -> bool {
+        self.cell_text(book, sheet, at)
+            .is_some_and(|text| self.is_match(&text))
+    }
+
+    /// The cells of `range` there is something to read in, by rows: looking
+    /// in values also those a formula spills into.
+    fn cells<'a>(
+        &self,
+        book: &'a Book,
+        sheet: SheetId,
+        range: CellRange,
+    ) -> Box<dyn Iterator<Item = CellRef> + 'a> {
+        let mut held = book.occupied_cells(sheet, range).peekable();
+        let spilled = match self.options.look_in {
+            LookIn::Formulas => Vec::new(),
+            LookIn::Values => book.spilled_cells(sheet, range),
+        };
+        if spilled.is_empty() {
+            return Box::new(held);
+        }
+        let mut spilled = spilled.into_iter().peekable();
+        let key = |at: &CellRef| (at.row, at.col);
+        Box::new(std::iter::from_fn(move || {
+            match (held.peek(), spilled.peek()) {
+                (Some(a), Some(b)) if key(b) < key(a) => spilled.next(),
+                (None, _) => spilled.next(),
+                _ => held.next(),
+            }
+        }))
+    }
+
+    /// The last row and column of `sheet` this search reads.
+    fn last_cell(&self, book: &Book, sheet: SheetId) -> Option<CellRef> {
+        let held = book.last_occupied(sheet)?;
+        if self.options.look_in == LookIn::Formulas {
+            return Some(held);
+        }
+        let areas = book.spill_areas(sheet);
+        Some(areas.fold(held, |end, area| {
+            CellRef::new(end.row.max(area.end.row), end.col.max(area.end.col))
+        }))
+    }
+
     /// Every matching cell, in the order a search visits them.
     pub fn find_all(&self, book: &Book, within: Within) -> Vec<Found> {
-        let everything =
-            CellRange::new(CellRef::new(0, 0), CellRef::new(MAX_ROWS - 1, MAX_COLS - 1));
-        let mut found: Vec<Found> = Self::sheets(book, within)
-            .into_iter()
-            .flat_map(|sheet| {
-                book.inputs_in(sheet, everything)
-                    .into_iter()
-                    .map(move |(at, _)| Found { sheet, at })
-            })
-            .filter(|f| {
-                self.cell_text(book, f.sheet, f.at)
-                    .is_some_and(|text| self.is_match(&text))
-            })
-            .collect();
-        found.sort_by_key(|f| self.key(book, *f));
-        found
+        self.find_all_while(book, within, || true)
+            .unwrap_or_default()
+    }
+
+    /// [`Search::find_all`] for as long as `goes_on` says, which is asked
+    /// now and then; `None` once it says no.
+    pub fn find_all_while(
+        &self,
+        book: &Book,
+        within: Within,
+        goes_on: impl Fn() -> bool,
+    ) -> Option<Vec<Found>> {
+        let mut found = Vec::new();
+        for sheet in Self::sheets(book, within) {
+            let first = found.len();
+            for (i, at) in self.cells(book, sheet, EVERYTHING).enumerate() {
+                if i % CELLS_BETWEEN_ASKS == 0 && !goes_on() {
+                    return None;
+                }
+                if self.finds(book, sheet, at) {
+                    found.push(Found { sheet, at });
+                }
+            }
+            if self.options.order == SearchOrder::ByColumns {
+                found[first..].sort_by_key(|f| (f.at.col, f.at.row));
+            }
+        }
+        Some(found)
     }
 
     /// Where `at` is in `matches` (from [`Search::find_all`]), if it is one.
@@ -227,7 +341,9 @@ impl Search {
         })
     }
 
-    /// The next match after `from` (or before it), wrapping around.
+    /// The next match after `from` (or before it), wrapping around, as
+    /// [`Search::step`] has it. Looks no further than that match, but
+    /// through everything when there is none.
     pub fn find_next(
         &self,
         book: &Book,
@@ -235,8 +351,106 @@ impl Search {
         from: Found,
         forward: bool,
     ) -> Option<Found> {
-        let matches = self.find_all(book, within);
-        self.step(book, &matches, from, forward).map(|i| matches[i])
+        let start = book.sheet_index(from.sheet).unwrap_or(usize::MAX);
+        let (mut before, mut after) = (Vec::new(), Vec::new());
+        let mut here = false;
+        for sheet in Self::sheets(book, within) {
+            match book.sheet_index(sheet).unwrap_or(usize::MAX) {
+                _ if sheet == from.sheet => here = true,
+                index if index < start => before.push((sheet, Part::All)),
+                _ => after.push((sheet, Part::All)),
+            }
+        }
+        let own = |part| here.then_some((from.sheet, part));
+        // The rest of this sheet, the other sheets round, and then this
+        // one's cells on the other side, `from` the last of them.
+        let turns: Vec<(SheetId, Part)> = if forward {
+            let rest = own(Part::After { with: false }).into_iter().chain(after);
+            let round = rest.chain(before);
+            round.chain(own(Part::Before { with: true })).collect()
+        } else {
+            let rest = own(Part::Before { with: false }).into_iter();
+            let rest = rest.chain(before.into_iter().rev());
+            let round = rest.chain(after.into_iter().rev());
+            round.chain(own(Part::After { with: true })).collect()
+        };
+        turns.into_iter().find_map(|(sheet, part)| {
+            let at = self.first_in(book, sheet, part, from.at, forward)?;
+            Some(Found { sheet, at })
+        })
+    }
+
+    /// The first match of `sheet` in the cells `part` leaves round `from`,
+    /// or, going backwards, the last.
+    fn first_in(
+        &self,
+        book: &Book,
+        sheet: SheetId,
+        part: Part,
+        from: CellRef,
+        forward: bool,
+    ) -> Option<CellRef> {
+        let end = self.last_cell(book, sheet)?;
+        let key = |at: CellRef| match self.options.order {
+            SearchOrder::ByRows => (at.row, at.col),
+            SearchOrder::ByColumns => (at.col, at.row),
+        };
+        let inside = |at: CellRef| match part {
+            Part::All => true,
+            Part::After { with } => key(at) > key(from) || (with && at == from),
+            Part::Before { with } => key(at) < key(from) || (with && at == from),
+        };
+        let lines = |start: CellRef, end: CellRef| CellRange::new(start, end);
+        if self.options.order == SearchOrder::ByColumns {
+            // Cells are kept by rows. In one walk over them, those are
+            // looked at that come sooner than the best match so far.
+            let (left, right) = match part {
+                Part::All => (0, end.col),
+                Part::After { .. } => (from.col, end.col),
+                Part::Before { .. } => (0, end.col.min(from.col)),
+            };
+            if left > right {
+                return None;
+            }
+            let columns = lines(CellRef::new(0, left), CellRef::new(end.row, right));
+            let mut best: Option<CellRef> = None;
+            for at in self.cells(book, sheet, columns) {
+                let sooner = best.is_none_or(|b| (key(at) < key(b)) == forward);
+                if sooner && inside(at) && self.finds(book, sheet, at) {
+                    best = Some(at);
+                }
+            }
+            return best;
+        }
+        let (top, bottom) = match part {
+            Part::All => (0, end.row),
+            Part::After { .. } => (from.row, end.row),
+            Part::Before { .. } => (0, end.row.min(from.row)),
+        };
+        if top > bottom {
+            return None;
+        }
+        let rows = |top, bottom| lines(CellRef::new(top, 0), CellRef::new(bottom, end.col));
+        let matches = |at: &CellRef| inside(*at) && self.finds(book, sheet, *at);
+        if forward {
+            return self.cells(book, sheet, rows(top, bottom)).find(matches);
+        }
+        // What is spilled is looked for in every formula's reach each time.
+        let spills =
+            self.options.look_in == LookIn::Values && book.spill_areas(sheet).next().is_some();
+        let at_a_time = if spills { MAX_ROWS } else { ROWS_AT_A_TIME };
+        let mut last = bottom;
+        loop {
+            let first = last.saturating_sub(at_a_time - 1).max(top);
+            let cells: Vec<CellRef> = self.cells(book, sheet, rows(first, last)).collect();
+            if let Some(at) = cells.into_iter().rev().find(matches) {
+                return Some(at);
+            }
+            if first == top {
+                return None;
+            }
+            last = first - 1;
+        }
     }
 
     /// The input a cell would hold with its matches replaced: `None` when
@@ -332,6 +546,43 @@ mod tests {
         assert!(!with("app", |o| o.match_case = true).is_match("APPLE"));
         assert!(with("APP", |o| o.match_case = true).is_match("APPLE"));
         assert!(Search::new("", SearchOptions::default()).is_none());
+    }
+
+    /// Excel finds what a formula spills looking in values, and only the
+    /// formula itself looking in formulas.
+    #[test]
+    fn spilled_values_are_found() {
+        let book = book(&[("B2", "=SEQUENCE(3,2,7)"), ("A3", "9"), ("D9", "x 9")]);
+        let sheet = book.first_sheet();
+        let within = Within::Sheet(sheet);
+        let values = with("9", |o| o.look_in = LookIn::Values);
+        let found = values.find_all(&book, within);
+        assert_eq!(names(&found), ["A3", "B3", "D9"]);
+        let columns = with("1", |o| {
+            o.look_in = LookIn::Values;
+            o.order = SearchOrder::ByColumns;
+        });
+        assert_eq!(names(&columns.find_all(&book, within)), ["B4", "C3", "C4"]);
+        for search in [&values, &columns] {
+            let found = search.find_all(&book, within);
+            for (i, from) in found.iter().enumerate() {
+                let next = search.find_next(&book, within, *from, true);
+                assert_eq!(next, Some(found[(i + 1) % found.len()]));
+                let before = search.find_next(&book, within, *from, false);
+                assert_eq!(before, Some(found[(i + found.len() - 1) % found.len()]));
+            }
+        }
+        assert_eq!(names(&search("9").find_all(&book, within)), ["A3", "D9"]);
+        // A spill past every cell typed.
+        let alone = self::book(&[("A1", "=SEQUENCE(4)")]);
+        let four = with("4", |o| o.look_in = LookIn::Values);
+        let from = Found {
+            sheet: alone.first_sheet(),
+            at: at("A1"),
+        };
+        let within = Within::Sheet(from.sheet);
+        let next = four.find_next(&alone, within, from, true);
+        assert_eq!(next.map(|f| f.at), Some(at("A4")));
     }
 
     #[test]
@@ -453,6 +704,107 @@ mod tests {
             "the only match comes round again"
         );
         assert_eq!(search("z").find_next(&book, within, here("A1"), true), None);
+    }
+
+    /// Going from match to match finds what a step through all of them
+    /// finds, from every cell, in both directions and orders.
+    #[test]
+    fn a_step_is_the_one_through_every_match() {
+        let mut book = Book::new();
+        let first = book.first_sheet();
+        let middle = book.add_sheet(None, Some(first)).unwrap();
+        let empty = book.add_sheet(None, None).unwrap();
+        let mut sheets = book.sheet_ids();
+        for (n, sheet) in [first, middle].into_iter().enumerate() {
+            for i in 0..40u32 {
+                // Rows far apart, past the pages cells are kept in.
+                let at = CellRef::new((i * 7 % 11) * 97, i * 5 % 7);
+                let input = if (i + n as u32).is_multiple_of(3) {
+                    "Hit"
+                } else {
+                    "no"
+                };
+                book.set_input(sheet, at, input).unwrap();
+            }
+        }
+        sheets.push(empty);
+        let mut steps = 0;
+        for order in [SearchOrder::ByRows, SearchOrder::ByColumns] {
+            for query in ["hit", "h?t", "nothing"] {
+                let search = with(query, |o| o.order = order);
+                let within = sheets.iter().map(|s| Within::Sheet(*s));
+                for within in within.chain([Within::Book]) {
+                    let all = search.find_all(&book, within);
+                    let mut sorted = all.clone();
+                    sorted.sort_by_key(|f| search.key(&book, *f));
+                    assert_eq!(all, sorted);
+                    for &sheet in &sheets {
+                        for (row, col) in (0..6).flat_map(|r| (0..8).map(move |c| (r * 194, c))) {
+                            let from = Found {
+                                sheet,
+                                at: CellRef::new(row, col),
+                            };
+                            for forward in [true, false] {
+                                let want = search.step(&book, &all, from, forward);
+                                assert_eq!(
+                                    search.find_next(&book, within, from, forward),
+                                    want.map(|i| all[i]),
+                                    "{query} {order:?} {within:?} from {from:?}, {forward}"
+                                );
+                                steps += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(steps > 5_000);
+    }
+
+    /// A query without wildcards is compared by itself; it finds what the
+    /// wildcards' way does.
+    #[test]
+    fn plain_queries_match_as_wildcards_do() {
+        let texts = [
+            "",
+            "a",
+            "aab",
+            "AaB",
+            "caab",
+            "\u{130}i",
+            "stra\u{df}e",
+            "x aab",
+            "aa",
+        ];
+        for query in ["a", "aab", "AAB", "i", "\u{130}", "\u{df}E", " ", "aa"] {
+            for bits in 0..4 {
+                let plain = with(query, |o| {
+                    o.match_case = bits & 1 != 0;
+                    o.whole_cell = bits & 2 != 0;
+                });
+                assert!(plain.plain.is_some());
+                let wild = Search {
+                    plain: None,
+                    ..plain.clone()
+                };
+                for text in texts {
+                    assert_eq!(
+                        plain.is_match(text),
+                        wild.is_match(text),
+                        "{query} {text} {bits}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_search_for_every_match_can_be_given_up() {
+        let book = book(&[("A1", "x"), ("B1", "x")]);
+        let within = Within::Sheet(book.first_sheet());
+        assert_eq!(search("x").find_all_while(&book, within, || false), None);
+        let all = search("x").find_all_while(&book, within, || true);
+        assert_eq!(all.map(|found| found.len()), Some(2));
     }
 
     #[test]

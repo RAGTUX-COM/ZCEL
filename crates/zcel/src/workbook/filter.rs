@@ -987,15 +987,15 @@ fn presets(kind: FilterKind) -> Vec<(&'static str, Preset)> {
 }
 
 /// The cell menu's Sort, with Excel's commands in its order.
-pub(super) fn sort_submenu(state: &GridState) -> MenuItem {
+pub(super) fn sort_submenu(state: &GridState, up: &'static str, down: &'static str) -> MenuItem {
     let grouped = state.is_grouped();
     let by_look = grouped || state.active_pivot().is_some();
     MenuItem::submenu(Menu {
         disabled: false,
         name: "Sort".into(),
         items: vec![
-            MenuItem::action("Sort A to Z", super::SortAscending).disabled(grouped),
-            MenuItem::action("Sort Z to A", super::SortDescending).disabled(grouped),
+            MenuItem::action(up, super::SortAscending).disabled(grouped),
+            MenuItem::action(down, super::SortDescending).disabled(grouped),
             MenuItem::action("Put Selected Cell Color On Top", super::PutCellColorOnTop)
                 .disabled(by_look),
             MenuItem::action("Put Selected Font Color On Top", super::PutFontColorOnTop)

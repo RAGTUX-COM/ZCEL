@@ -18,6 +18,7 @@ use zcel_core::{
     MAX_COLS, MAX_ROWS, MergeError, Note, SheetId, SparklineGroup, ValidationRule, delimited,
 };
 
+use super::copied::{self, Contents, Later};
 use super::drawings::DrawingStep;
 use super::links::LinkStep;
 use super::notes::NoteStep;
@@ -40,13 +41,9 @@ pub struct Clip {
     /// window, whose sheets are not this book's.
     pub(super) sheet: Option<SheetId>,
     pub(super) source: CellRange,
-    /// Occupied cells and their raw inputs, at their source positions.
-    pub(super) cells: Vec<(CellRef, String)>,
-    /// The cells' computed values typed back as inputs, for Paste Values.
-    pub(super) values: Vec<(CellRef, String)>,
-    /// Under manual calculation, what the copied formulas show, which
-    /// their copies show until they are calculated.
-    pub(super) shown: Vec<(CellRef, CellValue)>,
+    /// Its occupied cells, which of a large copy are made when they are
+    /// first asked for ([`Clip::prepare`]).
+    pub(super) contents: Arc<Later<Contents>>,
     /// The styles, number formats, merged cells and conditional formats
     /// of the source; text from elsewhere has none.
     pub(super) formats: Option<CopiedFormats>,
@@ -59,24 +56,16 @@ pub struct Clip {
     pub(super) cut: bool,
     /// Rows and columns are changed over ([`Clip::transposed`]).
     turned: bool,
+    /// How many cells it has up to the last row and column in use.
+    fields: usize,
     /// A cut's references move with its cells: those elsewhere reading
     /// them, and those among them reading each other.
     pub(super) follow: bool,
-    /// The text put on the system clipboard, to recognise our own copy.
-    pub(super) text: String,
+    /// The text put on the system clipboard, to recognise our own copy;
+    /// of a large one made when it is first asked for.
+    pub(super) text: Arc<Later<String>>,
     /// The validation rules of the copied cells, which pasting brings.
     pub(super) validations: Vec<ValidationRule>,
-    /// The runs of copied cells holding rich text, the pictures of those
-    /// holding one and the numbers of more digits than typing keeps,
-    /// which pasting brings.
-    pub(super) untyped: Vec<(CellRef, CellInput)>,
-    /// The pictures and the numbers of more digits than typing keeps that
-    /// the copied cells show, formulas' results among them, which pasting
-    /// values brings.
-    pub(super) untyped_values: Vec<(CellRef, CellInput)>,
-    /// The copied cells holding formulas kept from a file, which paste as
-    /// kept formulas (see [`KeptFormula::copied`]).
-    pub(super) kept: Vec<(CellRef, KeptFormula)>,
     /// The notes and threaded comments on the copied cells.
     pub(super) notes: Vec<(CellRef, Note)>,
     /// The sparklines in the copied cells, by group.
@@ -93,11 +82,12 @@ pub struct Clip {
     pub(super) rest: Vec<(Clip, (u32, u32))>,
 }
 
-/// What copied cells show, as [`Clip`] holds it.
-struct Results {
-    values: Vec<(CellRef, String)>,
-    shown: Vec<(CellRef, CellValue)>,
-    untyped_values: Vec<(CellRef, CellInput)>,
+/// What Copy and Cut take.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Copied {
+    Cells,
+    /// Text selected in an entry.
+    Text(String),
 }
 
 /// One of several things pasted together ([`GridState::paste_items`]).
@@ -139,21 +129,21 @@ impl Clip {
             id: NEXT_CLIP_ID.fetch_add(1, Ordering::Relaxed),
             sheet: None,
             source: CellRange::new(CellRef::new(0, 0), end),
-            values: cells.clone(),
-            shown: Vec::new(),
-            cells,
+            contents: Arc::new(Later::now(Contents {
+                values: cells.clone(),
+                cells,
+                ..Contents::default()
+            })),
             formats: None,
             col_widths: Vec::new(),
             merges: Vec::new(),
             verbatim: true,
             turned: false,
+            fields: 0,
             cut: false,
             follow: true,
-            text: text.to_owned(),
+            text: Arc::new(Later::now(text.to_owned())),
             validations: Vec::new(),
-            untyped: Vec::new(),
-            untyped_values: Vec::new(),
-            kept: Vec::new(),
             notes: Vec::new(),
             sparklines: Vec::new(),
             sheet_name: String::new(),
@@ -162,9 +152,30 @@ impl Clip {
         }
     }
 
-    /// The text this copy put on the system clipboard.
+    /// The text this copy puts on the system clipboard. Of a large copy
+    /// it takes a while, the first time.
     pub fn text(&self) -> &str {
-        &self.text
+        self.text.get()
+    }
+
+    /// The same, if it has been made.
+    pub fn text_made(&self) -> Option<&str> {
+        self.text.made().map(String::as_str)
+    }
+
+    /// Makes what of a large copy is made when it is asked for, the text
+    /// first, and lets go of the book it is made from.
+    pub fn prepare(&self) {
+        self.text();
+        self.contents();
+        for (area, _) in &self.rest {
+            area.contents();
+        }
+    }
+
+    /// What the copied cells hold and show.
+    pub(super) fn contents(&self) -> &Contents {
+        self.contents.get()
     }
 
     /// Whether cells can be linked to these: a copy made in this book.
@@ -209,50 +220,60 @@ impl Clip {
         self
     }
 
-    /// About how many bytes the copy takes.
+    /// About how many bytes the copy takes. One not made yet counts as
+    /// if every cell of it, up to the last used, held a number.
     pub fn weight(&self) -> usize {
         // A cell is held as its input and as its value, each its place and
         // a string, whose text has room of its own.
         const HELD: usize = std::mem::size_of::<(CellRef, String)>() + 16;
+        let rest = self.rest.iter().map(|(c, _)| c.weight()).sum::<usize>();
+        let rare = (self.notes.len() + self.links.len()) * 512;
+        let Some(contents) = self.contents.made() else {
+            return self.fields * (2 * HELD + 16) + rare + rest;
+        };
         let strings = |cells: &[(CellRef, String)]| -> usize {
             cells.iter().map(|(_, text)| HELD + text.len()).sum()
         };
         // What few cells have, at about what one takes.
         let number = |(_, input): &&(CellRef, CellInput)| matches!(input, CellInput::Number { .. });
-        let numbers = self.untyped.iter().filter(number).count();
-        let rare =
-            self.untyped.len() - numbers + self.kept.len() + self.notes.len() + self.links.len();
+        let numbers = contents.untyped.iter().filter(number).count();
+        let odd = contents.untyped.len() - numbers + contents.kept.len();
         let image = |(_, input): &(CellRef, CellInput)| match input {
             CellInput::Picture(picture) => picture.image.bytes.len(),
             _ => 0,
         };
-        self.text.len()
-            + self.untyped.iter().map(image).sum::<usize>()
-            + strings(&self.cells)
-            + strings(&self.values)
-            + (self.shown.len() + numbers + self.untyped_values.len()) * HELD
-            + rare * 512
-            + self.rest.iter().map(|(c, _)| c.weight()).sum::<usize>()
+        self.text_made().map_or(0, str::len)
+            + contents.untyped.iter().map(image).sum::<usize>()
+            + strings(&contents.cells)
+            + strings(&contents.values)
+            + (contents.shown.len() + numbers + contents.untyped_values.len()) * HELD
+            + odd * 512
+            + rare
+            + rest
     }
 
     /// The copy with rows and columns swapped.
     fn transposed(&self) -> Self {
         let origin = self.source.start;
         let flip = |at: CellRef| at.transposed(origin);
-        let flip_all = |v: &[(CellRef, String)]| -> Vec<(CellRef, String)> {
-            v.iter().map(|(at, s)| (flip(*at), s.clone())).collect()
+        fn flipped<T: Clone>(origin: CellRef, held: &[(CellRef, T)]) -> Vec<(CellRef, T)> {
+            let flip = |(at, what): &(CellRef, T)| (at.transposed(origin), what.clone());
+            held.iter().map(flip).collect()
+        }
+        let was = self.contents();
+        let contents = Contents {
+            cells: flipped(origin, &was.cells),
+            values: flipped(origin, &was.values),
+            shown: flipped(origin, &was.shown),
+            untyped: flipped(origin, &was.untyped),
+            untyped_values: flipped(origin, &was.untyped_values),
+            kept: flipped(origin, &was.kept),
         };
         Self {
             id: self.id,
             sheet: self.sheet,
             source: CellRange::new(origin, flip(self.source.end)),
-            cells: flip_all(&self.cells),
-            values: flip_all(&self.values),
-            shown: self
-                .shown
-                .iter()
-                .map(|(at, v)| (flip(*at), v.clone()))
-                .collect(),
+            contents: Arc::new(Later::now(contents)),
             formats: self.formats.as_ref().map(CopiedFormats::transposed),
             col_widths: Vec::new(),
             merges: self
@@ -270,26 +291,8 @@ impl Clip {
                 .map(|v| v.clone().transposed(origin))
                 .collect(),
             turned: !self.turned,
-            untyped: self
-                .untyped
-                .iter()
-                .map(|(at, r)| (flip(*at), r.clone()))
-                .collect(),
-            untyped_values: self
-                .untyped_values
-                .iter()
-                .map(|(at, p)| (flip(*at), p.clone()))
-                .collect(),
-            kept: self
-                .kept
-                .iter()
-                .map(|(at, k)| (flip(*at), k.clone()))
-                .collect(),
-            notes: self
-                .notes
-                .iter()
-                .map(|(at, n)| (flip(*at), n.clone()))
-                .collect(),
+            fields: self.fields,
+            notes: flipped(origin, &self.notes),
             // Excel will not paste sparklines turned.
             sparklines: Vec::new(),
             sheet_name: self.sheet_name.clone(),
@@ -514,10 +517,11 @@ impl GridState {
         self.clip = None;
     }
 
-    /// Copies (or cuts) the selection. Returns the tab-separated displayed
-    /// values for the system clipboard. While editing it is the selected
-    /// text that is copied (and cut out), or nothing without a selection.
-    pub fn copy(&mut self, cut: bool) -> Option<String> {
+    /// Copies (or cuts) the selection, and says what of: cells, which are
+    /// [`GridState::clip`] then, or while editing the selected text (cut
+    /// out by a cut). `None` when nothing is copied: no text is selected,
+    /// or the areas do not go together, which is refused.
+    pub fn copy_selection(&mut self, cut: bool) -> Option<Copied> {
         if let Some(e) = &mut self.editor {
             let text = e.buffer.selected_text().to_owned();
             if text.is_empty() {
@@ -527,22 +531,33 @@ impl GridState {
                 e.buffer.insert("");
                 e.point = None;
             }
-            return Some(text);
+            return Some(Copied::Text(text));
         }
         if self.several_areas() {
-            return self.copy_areas(cut);
+            return self.copy_areas(cut).then_some(Copied::Cells);
         }
-        Some(self.copy_range(self.selection(), cut))
+        self.copy_range(self.selection(), cut);
+        Some(Copied::Cells)
+    }
+
+    /// [`GridState::copy_selection`], and what other programs get: the
+    /// tab-separated displayed values, or the text.
+    #[cfg(test)]
+    pub fn copy(&mut self, cut: bool) -> Option<String> {
+        match self.copy_selection(cut)? {
+            Copied::Text(text) => Some(text),
+            Copied::Cells => self.clip.as_ref().map(|c| c.text().to_owned()),
+        }
     }
 
     /// Copies several areas, as Excel does: only when they close up into
     /// one block (see [`super::areas::copy_grid`]), which is what a paste
     /// brings, and never to cut them.
-    fn copy_areas(&mut self, cut: bool) -> Option<String> {
+    fn copy_areas(&mut self, cut: bool) -> bool {
         let mut areas = self.areas();
         let Some((rows, cols)) = super::areas::copy_grid(&areas).filter(|_| !cut) else {
             self.refuse(super::MULTIPLE_SELECTIONS);
-            return None;
+            return false;
         };
         // How far into the block a line of the sheet lands.
         let landing = |spans: &[(u32, u32)], line: u32| -> u32 {
@@ -550,6 +565,23 @@ impl GridState {
             before.map(|(start, end)| end - start + 1).sum()
         };
         areas.sort_by_key(|a| (a.start.row, a.start.col));
+        // The text is the block's, up to the last row and column that
+        // hold anything.
+        let last = |of: &dyn Fn(CellRef) -> u32| {
+            let last = |a: &CellRange| copied::last_in(&self.book, self.sheet, *a).map(of);
+            areas.iter().filter_map(last).max()
+        };
+        let lines = |spans: &[(u32, u32)], last: Option<u32>| -> Vec<u32> {
+            let first = spans.first().map_or(0, |s| s.0);
+            let last = last.unwrap_or(first);
+            let all = spans.iter().flat_map(|(a, b)| *a..=(*b).min(last));
+            all.collect()
+        };
+        let source = copied::Source {
+            rows: lines(&rows, last(&|at| at.row)),
+            cols: lines(&cols, last(&|at| at.col)),
+            sheet: self.sheet,
+        };
         let mut pieces: Vec<(Clip, (u32, u32))> = Vec::new();
         for area in areas {
             self.copy_range(area, false);
@@ -559,71 +591,14 @@ impl GridState {
             );
             pieces.extend(self.clip.take().map(|clip| (clip, at)));
         }
-        // The text is the block's, up to the last row and column that
-        // hold anything.
-        let occupied = |of: &dyn Fn(&CellRef) -> u32| {
-            let cells = pieces.iter().flat_map(|(c, _)| c.cells.iter());
-            cells.map(|(at, _)| of(at)).max()
-        };
-        let lines = |spans: &[(u32, u32)], last: Option<u32>| -> Vec<u32> {
-            let first = spans.first().map_or(0, |s| s.0);
-            let last = last.unwrap_or(first);
-            let all = spans.iter().flat_map(|(a, b)| *a..=(*b).min(last));
-            all.collect()
-        };
-        let (rows, cols) = (
-            lines(&rows, occupied(&|at| at.row)),
-            lines(&cols, occupied(&|at| at.col)),
-        );
-        let shown = &*self;
-        let text = delimited::write(
-            rows.iter().map(|&row| {
-                cols.iter()
-                    .map(move |&col| shown.display(CellRef::new(row, col)).unwrap_or_default())
-            }),
-            '\t',
-            "\n",
-        );
         let mut pieces = pieces.into_iter();
-        let (mut first, _) = pieces.next()?;
-        first.text.clone_from(&text);
+        let Some((mut first, _)) = pieces.next() else {
+            return false;
+        };
+        first.text = Arc::new(copied::text_of(&self.book, source));
         first.rest = pieces.collect();
         self.clip = Some(first);
-        Some(text)
-    }
-
-    /// What `cells` of `sheet`, each with its input, show now.
-    fn results_of<'a>(
-        &self,
-        sheet: SheetId,
-        cells: impl Iterator<Item = &'a (CellRef, String)> + Clone,
-    ) -> Results {
-        let book = &self.book;
-        let values = cells
-            .clone()
-            .map(|(at, input)| {
-                let value = book
-                    .get(sheet, *at)
-                    .map_or_else(|| input.clone(), value_as_input);
-                (*at, value)
-            })
-            .collect();
-        let shown = match book.calc_settings().automatic {
-            true => Vec::new(),
-            false => cells
-                .clone()
-                .filter(|(_, input)| input.starts_with('='))
-                .filter_map(|(at, _)| Some((*at, book.get(sheet, *at)?.clone())))
-                .collect(),
-        };
-        let untyped_values = cells
-            .filter_map(|(at, _)| Some((*at, book.untyped_value(sheet, *at)?)))
-            .collect();
-        Results {
-            values,
-            shown,
-            untyped_values,
-        }
+        true
     }
 
     /// `clip` to paste now: where it is the copy last made here, the
@@ -651,99 +626,58 @@ impl GridState {
         if clip.turned {
             return;
         }
-        let same = |(at, input): &&(CellRef, String)| {
+        let same = |(at, input): &(CellRef, String)| {
             input.starts_with('=')
                 && self
                     .book
                     .input(sheet, *at)
                     .is_some_and(|now| now.as_ref() == input.as_str())
         };
-        let formulas: Vec<&(CellRef, String)> = clip.cells.iter().filter(same).collect();
+        let was = clip.contents();
+        let formulas = was.cells.iter().enumerate().filter(|(_, cell)| same(cell));
+        let formulas: Vec<usize> = formulas.map(|(i, _)| i).collect();
         if formulas.is_empty() {
             return;
         }
-        let now = self.results_of(sheet, formulas.iter().copied());
-        let taken: HashSet<CellRef> = formulas.iter().map(|(at, _)| *at).collect();
-        clip.values.retain(|(at, _)| !taken.contains(at));
-        clip.values.extend(now.values);
-        clip.shown.retain(|(at, _)| !taken.contains(at));
-        clip.shown.extend(now.shown);
-        clip.untyped_values.retain(|(at, _)| !taken.contains(at));
-        clip.untyped_values.extend(now.untyped_values);
+        let mut now = was.clone();
+        let taken: HashSet<CellRef> = formulas.iter().map(|i| was.cells[*i].0).collect();
+        now.values.retain(|(at, _)| !taken.contains(at));
+        now.shown.retain(|(at, _)| !taken.contains(at));
+        now.untyped_values.retain(|(at, _)| !taken.contains(at));
+        now.take_results(&self.book, sheet, Some(&formulas));
+        clip.contents = Arc::new(Later::now(now));
     }
 
-    /// Copies (or cuts) `source`, returning the clipboard text.
-    pub(super) fn copy_range(&mut self, source: CellRange, cut: bool) -> String {
+    /// Copies (or cuts) `source`.
+    pub(super) fn copy_range(&mut self, source: CellRange, cut: bool) {
         let (book, sheet) = (&self.book, self.sheet);
-        let cells: Vec<(CellRef, String)> = book
-            .inputs_in(sheet, source)
-            .into_iter()
-            .map(|(at, input)| (at, input.into_owned()))
-            .collect();
-        // Text covers the selection up to its last occupied row and column,
-        // so copying whole columns does not produce a million empty lines.
-        let last_row = cells
-            .iter()
-            .map(|(at, _)| at.row)
-            .max()
-            .unwrap_or(source.start.row);
-        let last_col = cells
-            .iter()
-            .map(|(at, _)| at.col)
-            .max()
-            .unwrap_or(source.start.col);
-        let shown = &*self;
-        let text = delimited::write(
-            (source.start.row..=last_row).map(|row| {
-                (source.start.col..=last_col)
-                    .map(move |col| shown.display(CellRef::new(row, col)).unwrap_or_default())
-            }),
-            '\t',
-            "\n",
-        );
-        let Results {
-            values,
-            shown,
-            untyped_values,
-        } = self.results_of(sheet, cells.iter());
-        let col_widths = (source.start.col..=last_col)
-            .map(|col| (col, book.col_width_setting(sheet, col)))
-            .collect();
-        let merges = self.merges_inside(source);
-        let untyped = cells
-            .iter()
-            .filter_map(|(at, _)| Some((*at, book.untyped_input(sheet, *at)?)))
-            .collect();
-        let kept = cells
-            .iter()
-            .filter_map(|(at, _)| Some((*at, book.kept_formula(sheet, *at)?.clone())))
-            .collect();
+        let part = copied::Source::of(book, sheet, source);
+        let fields = part.rows.len() * part.cols.len();
+        let widths = part.cols.iter();
+        let col_widths = widths.map(|col| (*col, book.col_width_setting(sheet, *col)));
+        let col_widths = col_widths.collect();
+        let contents = copied::contents_later(book, sheet, source, part.is_large());
         self.clip = Some(Clip {
             id: NEXT_CLIP_ID.fetch_add(1, Ordering::Relaxed),
             sheet: Some(sheet),
             source,
-            cells,
-            values,
-            shown,
+            contents: Arc::new(contents),
             formats: Some(book.copied_formats(sheet, source)),
             col_widths,
-            merges,
+            merges: self.merges_inside(source),
             verbatim: cut,
             turned: false,
+            fields,
             cut,
             follow: true,
-            text: text.clone(),
+            text: Arc::new(copied::text_of(book, part)),
             validations: book.validations_in(sheet, source),
-            untyped,
-            untyped_values,
-            kept,
             notes: book.notes_in(sheet, source),
             sparklines: book.sparkline_groups_in(sheet, source),
             sheet_name: book.sheet_name(sheet).to_owned(),
             links: book.links_in(sheet, source),
             rest: Vec::new(),
         });
-        text
     }
 
     /// Whether dropping the selection `to` (its top-left corner) would
@@ -868,7 +802,7 @@ impl GridState {
     #[cfg(test)]
     pub fn try_paste(&mut self, clipboard: Option<&str>) -> Result<(), MergeError> {
         let own = match (&self.clip, clipboard) {
-            (Some(clip), Some(text)) if clip.text == text => Some(clip.clone()),
+            (Some(clip), Some(text)) if clip.text() == text => Some(clip.clone()),
             (Some(clip), None) => Some(clip.clone()),
             _ => None,
         };
@@ -1062,7 +996,10 @@ impl GridState {
             .fold((0, 0), |(rows, cols), (_, (down, right), (high, wide))| {
                 (rows.max(down + high), cols.max(right + wide))
             });
-        let cells: u64 = pieces.iter().map(|(p, ..)| p.cells.len() as u64).sum();
+        let cells: u64 = pieces
+            .iter()
+            .map(|(p, ..)| p.contents().cells.len() as u64)
+            .sum();
         let (tile_rows, tile_cols) = Self::tiles(target, size)
             .filter(|(down, across)| {
                 u64::from(*down) * u64::from(*across) * cells.max(1) <= MAX_TILED_EDITS
@@ -1185,7 +1122,7 @@ impl GridState {
             if clip.follow {
                 edits.extend(self.moved_reference_edits(&clip, dest));
             }
-            edits.extend(clip.cells.iter().map(|(at, _)| {
+            edits.extend(clip.contents().cells.iter().map(|(at, _)| {
                 let sheet = clip.sheet.expect("moving");
                 (sheet, *at, CellInput::Typed(String::new()))
             }));
@@ -1199,8 +1136,8 @@ impl GridState {
         let rich: Vec<(SheetId, CellRef, zcel_core::CellInput)> =
             if special.what.inputs() && special.operation == Operation::None {
                 let untyped = match special.what.values() {
-                    true => &clip.untyped_values,
-                    false => &clip.untyped,
+                    true => &clip.contents().untyped_values,
+                    false => &clip.contents().untyped,
                 };
                 origins
                     .iter()
@@ -1310,7 +1247,7 @@ impl GridState {
         };
         let tiles = Self::tiles(target, (rows, cols));
         let small = tiles.is_some_and(|(down, across)| {
-            u64::from(down) * u64::from(across) * (clip.cells.len() as u64).max(1)
+            u64::from(down) * u64::from(across) * (clip.contents().cells.len() as u64).max(1)
                 <= MAX_TILED_EDITS
         });
         let tiles = tiles.filter(|_| small && !clip.cut).unwrap_or((1, 1));
@@ -1519,19 +1456,28 @@ impl GridState {
         let sheet = self.sheet;
         let kept: HashMap<CellRef, &KeptFormula> = match special.what.values() {
             true => HashMap::new(),
-            false => clip.kept.iter().map(|(at, k)| (*at, k)).collect(),
+            false => clip
+                .contents()
+                .kept
+                .iter()
+                .map(|(at, k)| (*at, k))
+                .collect(),
         };
         let source_cells: Vec<&(CellRef, String)> = if special.what.values() {
-            clip.values.iter().collect()
+            clip.contents().values.iter().collect()
         } else {
-            clip.cells.iter().collect()
+            clip.contents().cells.iter().collect()
         };
         let by_cell: HashMap<CellRef, &str> = source_cells
             .iter()
             .map(|(at, s)| (*at, s.as_str()))
             .collect();
-        let shown: HashMap<CellRef, &CellValue> =
-            clip.shown.iter().map(|(at, v)| (*at, v)).collect();
+        let shown: HashMap<CellRef, &CellValue> = clip
+            .contents()
+            .shown
+            .iter()
+            .map(|(at, v)| (*at, v))
+            .collect();
         // Text from another program is read by the cell it lands in; cells
         // copied bring what they hold.
         let from_text = clip.sheet.is_none() && clip.formats.is_none();

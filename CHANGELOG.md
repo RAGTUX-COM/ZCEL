@@ -25,6 +25,7 @@ and their files can rely on.
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
+    `paste-options-button` and `insert-options-button` (`on` or `off`),
     `status-bar` (the statistics it shows, or `none`),
     `custom-lists` (the lists of the Custom Lists dialog),
     `user-name` (Options > General > User name),
@@ -77,6 +78,25 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- A button comes up at cells just pasted, filled by the handle or inserted,
+  as in Excel: Paste Options (Ctrl alone opens it), AutoFill Options and
+  Insert Options, each with the other ways to do it. Alt+Shift+F10 opens
+  whichever shows. Another choice takes the place of what was done, as one
+  step for Undo. Options > Advanced leaves the buttons off, kept as
+  `paste-options-button` and `insert-options-button`.
+- Rows, columns and cells inserted between others go on with the borders
+  both sides have, and rows and columns with the height or width set by hand
+  of the one before, as in Excel.
+- Find looking in values finds what a formula spills into other cells.
+- The fill handle and the selection's edge can be dragged with the right
+  button, which ends in Excel's menus: Fill Series, Weekdays, Months, Growth
+  Trend and the rest, and Move Here, Copy Here as Values Only, Link Here,
+  Shift Down and Copy and the rest.
+- The selection dragged by its edge with Shift goes in between other cells,
+  which make room, and with Ctrl too a copy of it does.
+- The cells' menu has Filter (by the cell's value, colour, font colour or
+  icon), Sort (also with the cell's colour, font colour or icon on top),
+  Pick From Drop-down List and Define Name.
 - Every box of a dialog that takes a reference takes cells picked on the
   sheet: data validation, conditional formats, names, print areas and
   titles, PivotTables, Goal Seek, data tables, scenarios, Solver, Function
@@ -1096,6 +1116,22 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The fill handle counts as Excel does in more cells: numbers at the start of
+  texts (`5 boxes`), `1st` in English, `Q4` on to `Q1` and `1Q26`, a number
+  beside a text, a date or an empty cell, times of day past midnight, `May`
+  alone as the long name. Numbers, dates and words not evenly apart are no
+  longer taken for a series they are not, and a series goes on over the empty
+  cells in it.
+- Escape while cells or the fill handle are dragged leaves everything as it
+  was; it was dropped all the same when the button was let go.
+- Rows and columns inserted take the look of the line before them without
+  its borders, as in Excel; they were plain.
+- Copy and Find no longer hold up the window on big sheets. A copy of a
+  million cells takes 40 ms where it took 2.5 s: the text for other programs
+  is made beside the window and is on the clipboard 0.2 s later, and pasting
+  in zcel does not wait for it. Find Next stops at the first match, and
+  "3 of 12" is counted beside the window once typing rests. Find All draws
+  only the rows of its list in view.
 - On Windows and Linux some keys do what they do in Excel instead of what
   they did: Ctrl+G opens Go To (Find Next is Shift+F4), Ctrl+Shift+G opens
   Workbook Statistics (Find Previous is Ctrl+Shift+F4), Ctrl+Shift+-
@@ -1283,6 +1319,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- The fill handle goes on as Excel's does from a number beside texts (it
+  counts), from a lone time (by the hour), from dates at month ends (at
+  month ends), and from a lone number with Ctrl held (it counts).
 - A conditional formatting rule that compares with a division such as
   `=3/4/2024` was shown without its `=` in Edit Rule, and OK made it a
   date.
