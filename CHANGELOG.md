@@ -1222,6 +1222,12 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Texts sort as in Excel, as words do in a dictionary: `Äpfel` beside
+  `Apfel` and before `Zaun`, where letters with accents came after `z`,
+  and `co-op` beside `coop`. `<` and `>` in formulas, `COUNTIF` and the
+  like, `MATCH`, `VLOOKUP` and `XLOOKUP` in sorted lists, `SORT`, filters
+  and PivotTables go by the same order, and give Excel's results where
+  they did not.
 - Excel opens workbooks with a column filtered by years, months or days
   that zcel saved as `.xls` or `.xlsb`. It refused the whole file. Such
   filters are also read whole from the files Excel writes: their dates

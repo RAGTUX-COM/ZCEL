@@ -173,14 +173,15 @@ impl Condition {
             (None, Err(_)) => {}
             _ => return self.op == FilterOp::NotEqual,
         }
+        let compare = crate::collation::compare;
         let (text, target) = (shown.to_lowercase(), self.value.to_lowercase());
         match self.op {
             FilterOp::Equal => wildcard_match(&target, &text),
             FilterOp::NotEqual => !wildcard_match(&target, &text),
-            FilterOp::GreaterThan => text > target,
-            FilterOp::GreaterOrEqual => text >= target,
-            FilterOp::LessThan => text < target,
-            FilterOp::LessOrEqual => text <= target,
+            FilterOp::GreaterThan => compare(&text, &target).is_gt(),
+            FilterOp::GreaterOrEqual => compare(&text, &target).is_ge(),
+            FilterOp::LessThan => compare(&text, &target).is_lt(),
+            FilterOp::LessOrEqual => compare(&text, &target).is_le(),
         }
     }
 }

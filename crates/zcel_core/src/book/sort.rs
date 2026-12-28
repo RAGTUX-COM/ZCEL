@@ -6,6 +6,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::{Addr, Book, Cell, CellInput, Grid, Note};
+use crate::collation::compare as compare_texts;
 use crate::formula;
 use crate::{
     CellRange, CellRef, CellStyle, CellValue, Color, IconLook, MAX_COLS, MAX_ROWS, NumberFormat,
@@ -173,15 +174,15 @@ impl SortUndo {
 }
 
 /// A cell's value reduced to what sorting compares: Excel orders numbers
-/// before text (ignoring case), then pictures, then FALSE, TRUE, then errors (all equal).
+/// before text ([`crate::collation`]), then pictures, then FALSE, TRUE, then errors (all equal).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum SortValue {
     /// An entry of the key's custom list, by its place in the list.
     Listed(usize),
     Number(f64),
-    /// The text lower-cased, and as written when case matters.
-    Text(String, Option<String>),
-    /// A picture in the cell, by its label lower-cased.
+    /// The text, and whether case matters.
+    Text(String, bool),
+    /// A picture in the cell, by its label.
     Picture(String),
     Bool(bool),
     Error,
@@ -197,10 +198,10 @@ impl SortValue {
     pub(super) fn of_case(value: &CellValue, case_sensitive: bool) -> Self {
         match value {
             CellValue::Number(n) => Self::Number(*n),
-            CellValue::Text(t) => Self::Text(t.to_lowercase(), case_sensitive.then(|| t.clone())),
+            CellValue::Text(t) => Self::Text(t.clone(), case_sensitive),
             CellValue::Bool(b) => Self::Bool(*b),
             CellValue::Error(_) => Self::Error,
-            CellValue::Picture(p) => Self::Picture(p.label().to_lowercase()),
+            CellValue::Picture(p) => Self::Picture(p.label().to_owned()),
         }
     }
 
@@ -220,12 +221,11 @@ impl SortValue {
         match (self, other) {
             (Self::Listed(a), Self::Listed(b)) => a.cmp(b),
             (Self::Number(a), Self::Number(b)) => a.total_cmp(b),
-            (Self::Text(a, ra), Self::Text(b, rb)) => a.cmp(b).then_with(|| match (ra, rb) {
+            (Self::Text(a, case), Self::Text(b, _)) => compare_texts(a, b).then_with(|| {
                 // Same letters: lower case first, so `a` before `A`.
-                (Some(ra), Some(rb)) => rb.cmp(ra),
-                _ => Ordering::Equal,
+                if *case { b.cmp(a) } else { Ordering::Equal }
             }),
-            (Self::Picture(a), Self::Picture(b)) => a.cmp(b),
+            (Self::Picture(a), Self::Picture(b)) => compare_texts(a, b),
             (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
             _ => self.rank().cmp(&other.rank()),
         }

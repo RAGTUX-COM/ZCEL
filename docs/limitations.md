@@ -949,6 +949,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Editing and UI
 
+- **The order of texts.** Sorting, comparing with `<`, filters, criteria
+  and lookups in sorted lists put texts in the order Excel has on a
+  computer set to English: accents and case count after the letters, and
+  hyphens and apostrophes last. Excel follows the system's language
+  (Swedish has å, ä and ö after z), which zcel does not. Chinese
+  characters go by their code points, where Excel goes by strokes or
+  sounds. Excel takes `ß` for equal to `ss` and `é` for equal to the same
+  letter written as two characters; to zcel they are neighbours, but not
+  equal.
 - **Sorting and copying.** Notes, sparklines and hyperlinks are copied,
   cut, filled and sorted as in Excel, but a transposed paste leaves
   sparklines out (Excel refuses it), and a copy pasted into another
