@@ -361,11 +361,9 @@ impl Context<'_> {
                 number(x.unwrap_or(0.)),
                 number(y.unwrap_or(0.))
             );
-        } else if element.is_some_and(|e| {
-            e.get("svg:x").is_some() && self.styles.chart(e, "chart:auto-position") == Some("false")
-        }) {
-            // How far that is from where it would be is not known.
-            self.styles.lose("where labels of charts were moved to");
+        } else if let Some(element) = element {
+            // As Excel reads it, from the edge of the chart.
+            layout = self.styles.place(element, self.size, None, false);
         }
         let look = self.label_look(point, element, series);
         let series_look = self.label_look(series, None, series);

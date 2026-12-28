@@ -126,7 +126,8 @@ struct Plot {
     marked: bool,
 }
 
-/// Data the chart keeps itself, for one that is of no cells.
+/// Data the chart keeps itself, for one that is of no cells, and how much
+/// was written of it and gone over for that.
 struct Table<'a>(Vec<Vec<&'a Node>>, Cell<usize>);
 
 /// The most a chart's own data is written out as: each series may name all
@@ -135,20 +136,38 @@ const MOST_LITERALS: usize = 32 << 20;
 
 impl<'a> Table<'a> {
     fn read(chart: &'a Node) -> Self {
-        fn rows<'a>(node: &'a Node, out: &mut Vec<Vec<&'a Node>>) {
+        /// More cells than charts have, for those that stand for many.
+        const MOST_CELLS: usize = 1 << 20;
+        fn rows<'a>(node: &'a Node, out: &mut Vec<Vec<&'a Node>>, room: &mut usize) {
             for child in node.nodes() {
                 match child.tag.name.as_str() {
                     "table:table-row" => {
-                        out.push(child.nodes().filter(|n| n.is("table:table-cell")).collect())
+                        let mut row = Vec::new();
+                        for cell in child.nodes().filter(|n| n.is("table:table-cell")) {
+                            let count = cell.tag.count("table:number-columns-repeated") as usize;
+                            let count = count.min(*room);
+                            *room -= count;
+                            row.extend(std::iter::repeat_n(cell, count));
+                        }
+                        let count = child.tag.count("table:number-rows-repeated") as usize;
+                        for _ in 1..count {
+                            let Some(left) = room.checked_sub(row.len().max(1)) else {
+                                break;
+                            };
+                            *room = left;
+                            out.push(row.clone());
+                        }
+                        out.push(row);
                     }
-                    "table:table-rows" | "table:table-header-rows" => rows(child, out),
+                    "table:table-rows" | "table:table-header-rows" => rows(child, out, room),
                     _ => {}
                 }
             }
         }
         let mut out = Vec::new();
+        let mut room = MOST_CELLS;
         if let Some(table) = chart.child("table:table") {
-            rows(table, &mut out);
+            rows(table, &mut out, &mut room);
         }
         Self(out, Cell::new(0))
     }
@@ -160,6 +179,7 @@ impl<'a> Table<'a> {
         }
         let mut points = String::new();
         let mut count = 0;
+        let mut empty = 0;
         for row in r1..=r2.min(self.0.len() as u32) {
             for col in c1..=c2 {
                 let Some(cell) = self
@@ -167,6 +187,7 @@ impl<'a> Table<'a> {
                     .get(row as usize)
                     .and_then(|cells| cells.get(col as usize))
                 else {
+                    empty += 1;
                     break;
                 };
                 let value = match cell.get("office:value") {
@@ -184,7 +205,7 @@ impl<'a> Table<'a> {
                 count += 1;
             }
         }
-        self.1.set(self.1.get() + points.len());
+        self.1.set(self.1.get() + points.len() + count + empty);
         let tag = if text { "strLit" } else { "numLit" };
         Some(format!(
             r#"<c:{tag}><c:ptCount val="{count}"/>{points}</c:{tag}>"#
@@ -201,6 +222,19 @@ impl<'a> Table<'a> {
             "<c:{tag}><c:f>{}</c:f></c:{tag}>",
             text_value(&formula)
         ))
+    }
+
+    /// The categories at `address`, which have more than one level in cells
+    /// that are more than one line.
+    fn categories(&self, address: &str) -> Option<String> {
+        let data = self.data(address, true)?;
+        let levels =
+            super::rules::cells(address).is_some_and(|[r1, r2, c1, c2]| r2 > r1 && c2 > c1);
+        Some(if levels {
+            data.replace("c:strRef>", "c:multiLvlStrRef>")
+        } else {
+            data
+        })
     }
 
     /// The formula of the cells at `address`; `None` for the chart's own.
@@ -298,11 +332,14 @@ pub(super) fn part(
         axis("primary-x").or_else(|| first("x")),
         axis("primary-y").or_else(|| first("y")),
     );
-    let categories = area
-        .all("chart:axis")
-        .find_map(|a| a.child("chart:categories"))
-        .and_then(|c| c.get("table:cell-range-address"))
-        .and_then(|address| table.data(address, true));
+    let named = |a: &Node| {
+        let address = a.child("chart:categories")?;
+        table.categories(address.get("table:cell-range-address")?)
+    };
+    let any = area.all("chart:axis").find_map(named);
+    // Those against the second axes may have others.
+    let far = axis("secondary-x").and_then(named).or_else(|| any.clone());
+    let near = x.and_then(named).or(any);
     for (tag, what) in [
         ("chart:subtitle", "subtitles and footers of charts"),
         ("chart:footer", "subtitles and footers of charts"),
@@ -331,7 +368,14 @@ pub(super) fn part(
     for series in all {
         list.push((series, own_kind(series)?));
     }
-    // Of prices the highest comes first in Excel, but for the opening.
+    // Excel does not open a workbook with a surface among others.
+    let is_surface = |one: &(&Node, Kind)| one.1 == Kind::Surface;
+    if list.iter().any(is_surface) && !list.iter().all(is_surface) {
+        styles.lose(MORE);
+        list.retain(|one| !is_surface(one));
+    }
+    // Of prices the highest comes first in Excel, but for the opening, and
+    // of three in its files too.
     let prices: Vec<usize> = (0..list.len())
         .filter(|i| list[*i].1 == Kind::Stock)
         .collect();
@@ -340,16 +384,28 @@ pub(super) fn part(
         let (fill, line) = styles.painted(series);
         *kind != Kind::Radar || fill && !(line && by == By::Other)
     };
-    if list.iter().all(filled) {
-        for (_, kind) in &mut list {
-            if *kind == Kind::Radar {
-                *kind = Kind::FilledRadar;
-            }
+    let all_filled = list.iter().all(filled);
+    for one in &mut list {
+        // zcel gives no fill to one of lines, so that some can be filled.
+        if one.1 == Kind::Radar && (all_filled || by == By::Zcel && filled(one)) {
+            one.1 = Kind::FilledRadar;
         }
     }
+    // Excel ends without a word where radars share the second axes.
+    let is_radar = |kind: Kind| matches!(kind, Kind::Radar | Kind::FilledRadar);
+    let against = |radars: bool| {
+        let mut all = list.iter().filter(|(_, k)| !k.is_round());
+        all.any(|(series, k)| is_second(series) && is_radar(*k) == radars)
+    };
+    let crowded = against(true) && against(false);
+    if crowded {
+        styles.lose(MORE);
+    }
+    let is_second = |series: &Node, kind: Kind| is_second(series) && !(crowded && is_radar(kind));
     let candles = set("chart:japanese-candle-stick");
     match prices[..] {
-        [low, high, _] => list.swap(low, high),
+        [low, high, _] if by == By::Other => list.swap(low, high),
+        [_, _, _] => {}
         [_, low, high, _] => list.swap(low, high),
         // Excel has no others.
         _ => {
@@ -380,7 +436,7 @@ pub(super) fn part(
                 .filter(|i| {
                     let (series, kind) = list[*i];
                     kind == Kind::Area
-                        && is_second(series) == second
+                        && is_second(series, kind) == second
                         && heap(series, kind) == Heap::None
                 })
                 .collect();
@@ -391,12 +447,13 @@ pub(super) fn part(
     }
     for (i, (series, kind)) in list.iter().enumerate() {
         let kind = *kind;
+        let second = is_second(series, kind);
+        let categories = if second { &far } else { &near };
         // The categories are said again in each series.
         if written > MOST_LITERALS {
             styles.lose("some charts");
             break;
         }
-        let second = is_second(series);
         let heap = heap(series, kind);
         let context = series::Context {
             chart,
@@ -493,20 +550,29 @@ pub(super) fn part(
             }),
         }
     }
+    // One that shows nothing yet, or no more, is a chart all the same.
     if plots.is_empty() {
-        return None;
+        plots.push(Plot {
+            kind: kind(class)?,
+            second: false,
+            heap: Heap::None,
+            series: String::new(),
+            count: 0,
+            marked: false,
+        });
     }
     // Excel lays all series of a plot out alike, and has one plot of a
     // kind on each pair of axes.
     let mut body = String::new();
     let mut second_axes = false;
-    // A plot against the second axes cannot be the first.
-    if plots.iter().all(|p| p.second) {
-        for plot in &mut plots {
+    // A plot against the second axes cannot be the first, and slices are
+    // against none, whatever is said of them.
+    if plots.iter().all(|p| p.second || p.kind.is_round()) {
+        for plot in plots.iter_mut().filter(|p| !p.kind.is_round()) {
             plot.second = false;
         }
     }
-    plots.sort_by_key(|p| p.second);
+    plots.sort_by_key(|p| !p.kind.is_round() as usize * (1 + usize::from(p.second)));
     let main = plots[0].kind;
     let deep = solid && set("chart:deep");
     let in_depth = match main {
@@ -526,7 +592,7 @@ pub(super) fn part(
             series,
             ..
         } = plot;
-        second_axes |= *second;
+        second_axes |= *second && !kind.is_round();
         let axes = match (*second, solid) {
             (true, _) => r#"<c:axId val="3"/><c:axId val="4"/>"#,
             (false, false) => r#"<c:axId val="1"/><c:axId val="2"/>"#,
@@ -688,17 +754,13 @@ pub(super) fn part(
                 )
             }
         };
-        names[usize::from(*second)].push(name);
+        if !kind.is_round() {
+            names[usize::from(*second)].push(name);
+        }
         let _ = write!(body, "<c:{name}>{inside}</c:{name}>");
     }
     let cells = |address: &str| table.formula(address);
-    if !main.is_round() {
-        let values = matches!(main, Kind::Scatter | Kind::Bubble);
-        let (low, side) = if across && main == Kind::Bar {
-            ("l", "b")
-        } else {
-            ("b", "l")
-        };
+    if !names[0].is_empty() {
         let crossed = |names: &[&str]| {
             let all = names.iter().all(|n| crosses_between(n) == "midCat");
             if all { "midCat" } else { "between" }
@@ -709,19 +771,30 @@ pub(super) fn part(
             cells: &cells,
             by,
         };
-        let between = crossed(&names[0]);
-        body += &axes.write(x, values.then_some("midCat"), (1, 2), low, false);
-        body += &axes.write(y, Some(between), (2, 1), side, false);
+        // Dots alone have numbers along both of their axes.
+        let numbers = |names: &[&str]| {
+            let dots = |n: &&str| matches!(*n, "scatterChart" | "bubbleChart");
+            names.iter().all(dots).then_some("midCat")
+        };
+        let lying = |names: &[&str]| across && names.iter().any(|n| n.starts_with("bar"));
+        let [near, far] = &names;
+        let (low, side) = if lying(near) { ("l", "b") } else { ("b", "l") };
+        body += &axes.write(x, numbers(near), (1, 2), low, false);
+        body += &axes.write(y, Some(crossed(near)), (2, 1), side, false);
         if second_axes {
-            let (far, top) = if side == "l" { ("r", "t") } else { ("t", "r") };
-            let between = crossed(&names[1]);
             // The second axis along the bottom is mostly there and not
             // shown.
             let along = axis("secondary-x");
             let shown = along.is_some_and(|a| styles.chart(a, "chart:visible") != Some("false"));
+            let (low, top, right) = if lying(far) {
+                ("l", "r", "t")
+            } else {
+                ("b", "t", "r")
+            };
             let place = if shown { top } else { low };
-            body += &axes.write(along, values.then_some("midCat"), (3, 4), place, true);
-            body += &axes.write(axis("secondary-y"), Some(between), (4, 3), far, true);
+            body += &axes.write(along, numbers(far), (3, 4), place, true);
+            let up = axis("secondary-y");
+            body += &axes.write(up, Some(crossed(far)), (4, 3), right, true);
         }
         if in_depth || main == Kind::Surface {
             body += &axes.depth(axis("primary-z").or_else(|| first("z")));
@@ -776,6 +849,9 @@ pub(super) fn part(
         Some("ignore") => "span",
         _ => "gap",
     };
+    if table.1.get() > MOST_LITERALS {
+        styles.lose(MORE);
+    }
     let inner = area.child("chart:coordinate-region");
     let layout = styles.place(area, size, inner, true);
     let layout = if layout.contains("<c:w ") {
@@ -942,7 +1018,8 @@ impl Axes<'_> {
         let axis = node.unwrap_or(&none);
         let on = |name: &str, usual: bool| styles.chart(axis, name).map_or(usual, |v| v == "true");
         let mut out = format!(r#"<c:axId val="{own}"/><c:scaling>"#);
-        if on("chart:logarithmic", false) {
+        let logs = on("chart:logarithmic", false);
+        if logs {
             out += r#"<c:logBase val="10"/>"#;
         }
         let _ = write!(
@@ -957,10 +1034,29 @@ impl Axes<'_> {
         let scale = axis.child("chartooo:date-scale");
         let kind = axis.get("chartooo:axis-type");
         let dates = values.is_none() && (kind == Some("date") || scale.is_some());
-        if values.is_some() || dates {
+        let ends = ["chart:minimum", "chart:maximum"];
+        let said = ends.iter().any(|n| styles.value(axis, n).is_some());
+        if values.is_none() && said && (!dates || self.by == By::Excel) {
+            // Excel counts them from the first date.
+            styles.lose(MORE);
+        } else if values.is_some() || dates {
             for (tag, name) in [("max", "chart:maximum"), ("min", "chart:minimum")] {
-                if let Some(value) = styles.value(axis, name) {
+                let Some(value) = styles.value(axis, name) else {
+                    continue;
+                };
+                // Excel opens no workbook where a logarithm starts at
+                // nothing, and comes to no end where an axis starts at
+                // about the largest number there is, or far past the last
+                // date.
+                let fits = match (dates, logs) {
+                    (true, _) => (0. ..=2_958_465.).contains(&value),
+                    (_, true) => (1e-300..=1e300).contains(&value),
+                    _ => value.abs() <= 1e300,
+                };
+                if fits {
                     let _ = write!(out, r#"<c:{tag} val="{}"/>"#, number(value));
+                } else {
+                    styles.lose(MORE);
                 }
             }
         }
@@ -1315,6 +1411,166 @@ mod tests {
         );
         assert!(xml.len() < 100_000_000, "{}", xml.len());
         assert!(lost.contains(&MORE), "{lost:?}");
+    }
+
+    fn series(cells: &str, class: &str, axis: &str) -> String {
+        format!(
+            r#"<chart:series chart:values-cell-range-address="Data.{cells}1:Data.{cells}3" chart:class="chart:{class}" chart:attached-axis="{axis}-y"/>"#
+        )
+    }
+
+    /// A chart of `class` with the usual axes and `inside`.
+    fn with_axes(class: &str, inside: &str) -> String {
+        format!(
+            r#"<chart:chart chart:class="chart:{class}"><chart:plot-area><chart:axis chart:dimension="x" chart:name="primary-x"><chart:categories table:cell-range-address="Data.A1:Data.A3"/></chart:axis><chart:axis chart:dimension="y" chart:name="primary-y"/>{inside}</chart:plot-area></chart:chart>"#
+        )
+    }
+
+    /// Excel does not open a workbook where dots are against an axis of
+    /// names, or where one is named that is not there.
+    #[test]
+    fn each_plot_has_the_axes_of_its_kind() {
+        let kinds = |xml: &str| -> Vec<String> {
+            let tags = xml.split('<').filter_map(|t| t.strip_prefix("c:"));
+            let tags = tags.filter_map(|t| t.split(['>', ' ']).next());
+            let all = tags.filter(|t| t.ends_with("Chart") || t.ends_with("Ax"));
+            all.filter(|t| *t != "crossAx").map(str::to_owned).collect()
+        };
+        for (class, others, told) in [
+            (
+                "bar",
+                series("C", "scatter", "secondary"),
+                "barChart scatterChart catAx valAx valAx valAx",
+            ),
+            (
+                "ring",
+                series("C", "scatter", "secondary"),
+                "doughnutChart scatterChart valAx valAx",
+            ),
+            (
+                "circle",
+                series("C", "bar", "secondary"),
+                "pieChart barChart catAx valAx",
+            ),
+            (
+                "bar",
+                series("C", "surface", "primary"),
+                "barChart catAx valAx",
+            ),
+        ] {
+            let inside = series("B", class, "primary") + &others;
+            let (xml, lost) = others_of(&with_axes(class, &inside));
+            assert_eq!(kinds(&xml).join(" "), told, "{xml}");
+            assert_eq!(lost.contains(&MORE), others.contains("surface"));
+        }
+    }
+
+    /// Excel does not open a workbook with a logarithmic axis from 0 up,
+    /// and hangs over one that starts where numbers end.
+    #[test]
+    fn an_axis_starts_where_excel_can_have_it_start() {
+        for (says, kept) in [
+            (r#"chart:minimum="0" chart:maximum="9""#, "[max]=9 [min]=0"),
+            (
+                r#"chart:logarithmic="true" chart:minimum="0" chart:maximum="9""#,
+                "[max]=9",
+            ),
+            (
+                r#"chart:logarithmic="true" chart:minimum="0.1" chart:maximum="-1""#,
+                "[min]=0.1",
+            ),
+            (r#"chart:minimum="1e308" chart:maximum="-1e308""#, ""),
+        ] {
+            let chart = with_axes("bar", &series("B", "bar", "primary"));
+            let named = r#"chart:name="primary-y""#;
+            let styled = format!(r#"{named} chart:style-name="y""#);
+            let (xml, lost) = others(&style("y", says), &chart.replace(named, &styled));
+            let ends: Vec<String> = ["max", "min"]
+                .into_iter()
+                .filter_map(|tag| {
+                    let (_, rest) = xml.split_once(&format!(r#"<c:{tag} val=""#))?;
+                    Some(format!("[{tag}]={}", rest.split_once('"')?.0))
+                })
+                .collect();
+            assert_eq!(ends.join(" "), kept, "{says}");
+            assert_eq!(lost.contains(&MORE), ends.len() < 2, "{says}");
+        }
+    }
+
+    /// Excel ends when it opens a workbook with a radar beside others
+    /// against the second axes.
+    #[test]
+    fn a_radar_does_not_share_the_second_axes() {
+        let inside = series("B", "bar", "primary")
+            + &series("C", "line", "secondary")
+            + &series("D", "radar", "secondary");
+        let (xml, lost) = others_of(&with_axes("bar", &inside));
+        let (_, radar) = xml.split_once("<c:radarChart>").unwrap();
+        let (radar, _) = radar.split_once("</c:radarChart>").unwrap();
+        assert!(radar.contains(r#"<c:axId val="1"/>"#), "{radar}");
+        assert!(lost.contains(&MORE));
+    }
+
+    /// Those against the second axes have the categories of these.
+    #[test]
+    fn the_second_axes_have_their_own_categories() {
+        let axes = r#"<chart:axis chart:dimension="x" chart:name="secondary-x"><chart:categories table:cell-range-address="Data.E1:Data.E3"/></chart:axis><chart:axis chart:dimension="y" chart:name="secondary-y"/>"#;
+        let inside =
+            axes.to_owned() + &series("B", "bar", "primary") + &series("C", "line", "secondary");
+        let (xml, _) = others_of(&with_axes("bar", &inside));
+        let names: Vec<&str> = xml
+            .split("<c:cat>")
+            .skip(1)
+            .filter_map(|t| t.split_once("<c:f>")?.1.split_once('<'))
+            .map(|t| t.0)
+            .collect();
+        assert_eq!(names, ["Data!$A$1:$A$3", "Data!$E$1:$E$3"], "{xml}");
+    }
+
+    /// A chart that lost its last series, or a PivotChart of nothing.
+    #[test]
+    fn a_chart_without_series_is_one_still() {
+        for class in ["bar", "circle", "scatter", "area"] {
+            let (xml, _) = others_of(&with_axes(class, ""));
+            assert!(crate::charts::read(&xml, [0; 6]).is_some(), "{xml}");
+        }
+    }
+
+    #[test]
+    fn names_of_several_levels_stay_levels() {
+        let chart = with_axes("bar", &series("C", "bar", "primary"));
+        let (xml, _) = others_of(&chart.replace("Data.A1:Data.A3", "Data.A1:Data.B3"));
+        let part = "<c:cat><c:multiLvlStrRef><c:f>Data!$A$1:$B$3</c:f>";
+        assert!(xml.contains(part), "{xml}");
+    }
+
+    /// Cells of a chart's own table that stand for many, as Excel writes
+    /// blank ones, and one that says it is a thousand million.
+    #[test]
+    fn repeated_cells_of_a_charts_own_data_are_counted() {
+        let own = r#"<chart:series chart:values-cell-range-address="local-table.B1:.B4"/>"#;
+        let table = |count: u32| {
+            format!(
+                r#"</chart:plot-area><table:table table:name="local-table"><table:table-row><table:table-cell table:number-columns-repeated="{count}"/><table:table-cell office:value="9"/></table:table-row><table:table-row table:number-rows-repeated="{count}"><table:table-cell/><table:table-cell office:value="7"/></table:table-row></table:table>"#
+            )
+        };
+        let chart = with_axes("bar", own);
+        let (xml, _) = others_of(&chart.replace("</chart:plot-area>", &table(1)));
+        assert!(
+            xml.contains(r#"<c:pt idx="1"><c:v>7</c:v></c:pt>"#),
+            "{xml}"
+        );
+        let (xml, _) = others_of(&chart.replace("</chart:plot-area>", &table(2)));
+        assert!(
+            xml.contains(r#"<c:pt idx="2"><c:v>7</c:v></c:pt>"#),
+            "{xml}"
+        );
+        let (xml, _) = others_of(&chart.replace("</chart:plot-area>", &table(1_000_000_000)));
+        assert!(xml.len() < 100_000, "{}", xml.len());
+    }
+
+    fn others_of(chart: &str) -> (String, Vec<&'static str>) {
+        others("", chart)
     }
 
     #[test]

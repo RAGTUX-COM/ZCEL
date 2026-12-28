@@ -606,7 +606,6 @@ impl Writer<'_> {
         )
     }
 
-    /// The attributes of what a shape is filled with.
     /// The attributes of a style that show what `look` says, the children
     /// of an `spPr`; `targets` is where its pictures are.
     pub(super) fn surface(&mut self, look: &str, targets: &HashMap<String, Link>) -> String {
@@ -621,6 +620,7 @@ impl Writer<'_> {
         self.fill(fill, Rgba::BLACK, &around) + &self.line(&shape) + &self.effects(&shape, LOOKS)
     }
 
+    /// The attributes of what a shape is filled with.
     fn fill(&mut self, fill: &Fill, asked: Rgba, around: &Around<'_>) -> String {
         match fill {
             Fill::None | Fill::Group => r#" draw:fill="none""#.into(),

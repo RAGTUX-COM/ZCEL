@@ -8811,7 +8811,15 @@ under "Not planned" with its reason.
   first slice: OpenDocument counts from the right against the clock, with 90
   at the top, and so does LibreOffice; Excel writes and reads the same
   attribute counted from the top. An angle with its unit (`90deg`) is the
-  top for both, and is what zcel writes for a pie that starts there. Left: callouts and
+  top for both, and is what zcel writes for a pie that starts there.
+  Read a second time 2026-12-28, with 40 workbooks and 45 more charts of
+  Excel's (`make-ods-charts-more.ps1`): an `.xlsx` made from an `.ods` with
+  columns and dots, or a ring and dots, in one chart was one Excel refuses;
+  slices beside other series went missing in Excel. A chart saved as `.ods`
+  is held to stay as it is when it is saved again, as `.ods` or as `.xlsx`.
+  No form of a pie's angle was found that Excel and LibreOffice both read
+  right: LibreOffice reads the angle of the plot area alone, and so does
+  Excel, whatever the chart or the series says. Left: callouts and
   labels from cells have forms in LibreOffice that Excel does not read.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split

@@ -109,6 +109,9 @@ struct Document<'w, 'a> {
     formats: HashMap<String, String>,
     /// Texts and numbers the chart has itself, one in each row.
     own: Vec<Vec<(String, bool)>>,
+    /// Whether a series of dots says how far along they are: one that does
+    /// not would have that of the first.
+    along: bool,
     lost: Lost,
 }
 
@@ -202,7 +205,8 @@ impl Document<'_, '_> {
             let formula = part(of, "f").map(Node::text).unwrap_or_default();
             // A name has no place here, but the cells it stands for do.
             let cells = addresses(&formula).or_else(|| addresses(&self.writer.named(&formula)?));
-            if cells.is_some() {
+            // Of cells in parts Excel reads the first and no more.
+            if cells.as_ref().is_some_and(|c| parts(c) == 1) {
                 return cells;
             }
             // Of another file, say: the values last read stay, as they do
@@ -228,6 +232,11 @@ impl Document<'_, '_> {
     /// Puts a row into the chart's own table: where it is there.
     fn keep(&mut self, list: Vec<(String, bool)>) -> Option<String> {
         if list.is_empty() {
+            return None;
+        }
+        // As many as a sheet has columns.
+        if list.len() > 16_384 {
+            self.lost.add(MORE);
             return None;
         }
         let row = self.own.len() + 1;
@@ -282,6 +291,16 @@ fn addresses(formula: &str) -> Option<String> {
     (!bad).then(|| parts.join(" "))
 }
 
+/// How many ranges `address` is of.
+fn parts(address: &str) -> usize {
+    let mut quoted = false;
+    let between = address.chars().filter(|c| {
+        quoted ^= *c == '\'';
+        *c == ' ' && !quoted
+    });
+    between.count() + 1
+}
+
 /// The letters of a column.
 fn column(mut at: u32) -> String {
     let mut out = String::new();
@@ -313,8 +332,8 @@ fn cached(node: &Node) -> Option<Vec<Option<String>>> {
         .filter_map(|p| Some((p.get("idx")?.parse().ok()?, part(p, "v")?.text())))
         .collect();
     let count = points.keys().last().map_or(0, |l| l + 1);
-    // As many as a sheet has columns.
-    (count <= 16_384).then(|| (0..count).map(|i| points.get(&i).cloned()).collect())
+    // As many as a sheet has rows.
+    (count <= 1 << 20).then(|| (0..count).map(|i| points.get(&i).cloned()).collect())
 }
 
 /// The first text a chart holds under `tx`.
@@ -346,6 +365,11 @@ fn is_lined(class: &str) -> bool {
         class,
         "chart:line" | "chart:scatter" | "chart:radar" | "chart:stock"
     )
+}
+
+/// Whether the points of a plot of `class` have numbers along both axes.
+fn dots(class: &str) -> bool {
+    matches!(class, "chart:scatter" | "chart:bubble")
 }
 
 /// What every style of a plot and its series says of the kind it is.
@@ -382,8 +406,9 @@ fn form(node: &Node) -> &'static str {
 /// A plot, its class and one of its series, and what zcel makes of that.
 type Drawn<'n> = (&'n Node, &'static str, &'n Node, Option<&'n model::Series>);
 
-/// The series of all plots in the order they have here. Of prices the
-/// lowest comes before the highest, and the opening before both; of areas
+/// The series of all plots in the order they have here. Of four prices the
+/// lowest comes before the highest, and the opening before both; of three
+/// Excel has the highest first, where the standard has the lowest. Of areas
 /// the one that is drawn last, in front of the others, comes first.
 fn series_of<'n>(
     plots: &[(&'n Node, &'static str)],
@@ -397,10 +422,8 @@ fn series_of<'n>(
             .map(|(i, ser)| (*plot, *class, ser, model.and_then(|m| m.series.get(i))))
             .collect();
         if *class == "chart:stock" {
-            match list.len() {
-                3 => list.swap(0, 1),
-                4 => list.swap(1, 2),
-                _ => {}
+            if list.len() == 4 {
+                list.swap(1, 2);
             }
         } else if local(plot) == "areaChart" && !stacked(plot) {
             list.reverse();
@@ -453,6 +476,7 @@ impl Writer<'_> {
             looks: HashMap::new(),
             formats: HashMap::new(),
             own: Vec::new(),
+            along: false,
             lost: Lost::default(),
         };
         let content = document.write(&space, read.as_ref());
@@ -535,7 +559,19 @@ impl Document<'_, '_> {
             .unwrap_or_default();
         let is_second = |plot: &Node| {
             let theirs = axes(plot);
-            !theirs.is_empty() && theirs != own_axes
+            if theirs.is_empty() {
+                // Slices beside others are against the second axes, or Excel
+                // leaves the chart out; and so are those over others of
+                // their kind.
+                if !own_axes.is_empty() {
+                    return plots
+                        .iter()
+                        .all(|p| [&own_axes, &theirs].contains(&&axes(p.0)));
+                }
+                let first = plots.iter().find(|(p, _)| local(p) == local(plot));
+                return first.is_some_and(|(p, _)| !std::ptr::eq(*p, plot));
+            }
+            theirs != own_axes
         };
         let axis = |id: Option<&String>| {
             let id = id?;
@@ -544,20 +580,35 @@ impl Document<'_, '_> {
                 .find(|n| val(n, "axId") == Some(id))
         };
         let other = plots.iter().map(|p| p.0).find(|p| is_second(p));
-        let scatter = matches!(main, "chart:scatter" | "chart:bubble");
-        let mut categories = String::new();
-        if !scatter
-            && let Some(cells) = all_series
+        let beside = !own_axes.is_empty() && other.is_some_and(|p| axes(p).is_empty());
+        // Dots have numbers along both of their axes, and those that are
+        // with others the categories of these.
+        let slices = |class: &str| matches!(class, "chart:circle" | "chart:ring");
+        let against = |second: bool| {
+            let own = plots
                 .iter()
-                .find_map(|(_, _, s, _)| part(s, "cat"))
-                .and_then(|c| self.cells(c))
-        {
-            categories = format!(
-                "<chart:categories{}/>",
-                attr("table:cell-range-address", cells)
-            );
+                .filter(|(p, c)| !slices(c) && is_second(p) == second);
+            own.collect::<Vec<_>>()
+        };
+        let all_dots = |second: bool| {
+            let own = against(second);
+            !own.is_empty() && own.iter().all(|(_, c)| dots(c))
+        };
+        // Each pair of axes has the categories of the first series against
+        // it, and slices, which have no axes, those of the first pair.
+        let mut categories: [Option<String>; 2] = Default::default();
+        for (at, second) in [(0, false), (1, true)] {
+            let mut own = plots
+                .iter()
+                .filter(|(p, c)| !dots(c) && is_second(p) == second);
+            let cat = own.find_map(|(p, _)| all(p, "ser").find_map(|s| part(s, "cat")));
+            categories[at] = cat.and_then(|c| self.cells(c)).map(|cells| {
+                let address = attr("table:cell-range-address", cells);
+                format!("<chart:categories{address}/>")
+            });
         }
-        let round = matches!(main, "chart:circle" | "chart:ring");
+        let [near, far] = categories.map(Option::unwrap_or_default);
+        let round = slices(main);
         let second = |n: usize| other.and_then(|p| axis(axes(p).get(n)));
         let mut body = String::new();
         // The plot that says how the values against a pair of axes lie: bars
@@ -575,25 +626,19 @@ impl Document<'_, '_> {
         };
         let (one, other_one) = (speaks(false), speaks(true));
         for (dimension, name, node, plot, inner) in [
-            (
-                "x",
-                "primary-x",
-                axis(own_axes.first()),
-                one,
-                categories.as_str(),
-            ),
+            ("x", "primary-x", axis(own_axes.first()), one, near.as_str()),
             ("y", "primary-y", axis(own_axes.get(1)), one, ""),
-            (
-                "x",
-                "secondary-x",
-                second(0),
-                other_one,
-                categories.as_str(),
-            ),
+            ("x", "secondary-x", second(0), other_one, far.as_str()),
             ("y", "secondary-y", second(1), other_one, ""),
             ("z", "primary-z", axis(own_axes.get(2)), one, ""),
         ] {
             if node.is_none() && !name.starts_with("primary-x") && name != "primary-y" {
+                if beside && name.starts_with("secondary") {
+                    let _ = write!(
+                        body,
+                        r#"<chart:axis chart:dimension="{dimension}" chart:name="{name}">{inner}</chart:axis>"#
+                    );
+                }
                 continue;
             }
             if node.is_none() && round && inner.is_empty() {
@@ -604,7 +649,7 @@ impl Document<'_, '_> {
                 );
                 continue;
             }
-            let numbers = dimension == "y" || scatter;
+            let numbers = dimension == "y" || all_dots(name.starts_with("secondary"));
             // Excel reads where an axis is crossed from the one that is.
             let origin = node
                 .and_then(|n| val(n, "crossAx"))
@@ -620,6 +665,9 @@ impl Document<'_, '_> {
             );
         }
 
+        self.along = all_series
+            .iter()
+            .any(|(_, class, s, _)| *class == "chart:scatter" && part(s, "xVal").is_some());
         for (i, drawn) in all_series.iter().enumerate() {
             let plot = drawn.0;
             let model = read.and_then(|r| {
@@ -637,8 +685,14 @@ impl Document<'_, '_> {
         );
         let (place, moved) = self.place(area, true);
         inside += &attr("chart:auto-position", !moved);
-        if round {
-            inside += &self.pie(chart, first);
+        let mut round_plots = plots.iter().filter(|(_, c)| slices(c)).map(|p| p.0);
+        if let Some(own) = round_plots.next() {
+            inside += &self.pie(chart, own);
+            // One angle is said for all.
+            let start = |p: &Node| number(p, "firstSliceAng").unwrap_or(0.) % 360.;
+            if round_plots.any(|p| start(p) != start(own)) {
+                self.lost.add(SETTINGS);
+            }
         }
         if plots.iter().any(|(p, _)| part(p, "serLines").is_some()) && main == "chart:bar" {
             inside += r#" chart:connect-bars="true""#;
@@ -932,9 +986,15 @@ impl Document<'_, '_> {
         );
         let dates = local(axis) == "dateAx";
         let skip = val(axis, "tickLblSkip");
+        // Excel counts those of dates from the first of them, in units it
+        // finds itself, and would show a time that has none.
+        let end = |name: &str| val(&scaling, name).filter(|_| !dates);
+        if dates && ["min", "max"].iter().any(|n| part(&scaling, n).is_some()) {
+            self.lost.add(SETTINGS);
+        }
         for (name, value) in [
-            ("chart:minimum", val(&scaling, "min")),
-            ("chart:maximum", val(&scaling, "max")),
+            ("chart:minimum", end("min")),
+            ("chart:maximum", end("max")),
             (
                 "chart:interval-major",
                 val(axis, "majorUnit").or(skip.filter(|_| !numbers)),
@@ -961,6 +1021,8 @@ impl Document<'_, '_> {
             (Some(at), _) => inside += &attr("chart:axis-position", at),
             (_, Some("min")) => inside += r#" chart:axis-position="start""#,
             (_, Some("max")) => inside += r#" chart:axis-position="end""#,
+            // The second one is at the far end where nothing is said.
+            _ if name == "secondary-y" => inside += r#" chart:axis-position="0""#,
             _ => {}
         }
         if let Some(origin) = origin {
@@ -1126,20 +1188,19 @@ impl Document<'_, '_> {
             // standard has those two the other way round, but Excel writes
             // and reads them so.
             domains.extend(values.take());
-            if part(series, "xVal").is_none() {
-                // Without any they are one after another.
-                let count = part(series, "yVal").and_then(cached).map_or(0, |l| l.len());
-                let along = (1..=count).map(|n| (n.to_string(), true)).collect();
-                if let Some(along) = self.keep(along) {
-                    domains.insert(0, along);
-                }
-            }
             values = part(series, "bubbleSize").and_then(|v| self.cells(v));
         }
-        if matches!(class, "chart:bubble" | "chart:scatter")
-            && let Some(along) = part(series, "xVal").and_then(|v| self.cells(v))
-        {
-            domains.insert(0, along);
+        if dots(class) {
+            let along = match part(series, "xVal") {
+                Some(along) => self.cells(along),
+                // Without any they are one after another.
+                None if class == "chart:bubble" || self.along => {
+                    let count = part(series, "yVal").and_then(cached).map_or(0, |l| l.len());
+                    self.keep((1..=count).map(|n| (n.to_string(), true)).collect())
+                }
+                None => None,
+            };
+            domains.splice(0..0, along);
         }
         let mut out = String::from("<chart:series");
         if let Some(values) = values {
@@ -1208,7 +1269,7 @@ impl Document<'_, '_> {
                 });
                 let fill = color.as_deref().unwrap_or(&own);
                 let styled = point.is_some_and(|p| part(p, "spPr").is_some());
-                let look = match point.filter(|_| styled) {
+                let mut look = match point.filter(|_| styled) {
                     Some(point) if lines => self.look(point, None, line),
                     Some(point) => self.look(point, Some(fill), None),
                     // What a slice does not say is the series'.
@@ -1226,7 +1287,16 @@ impl Document<'_, '_> {
                     said += &attr("chart:pie-offset", by);
                 }
                 if lines && let Some(point) = point.filter(|p| part(p, "marker").is_some()) {
-                    said += &self.symbol(plot, class, point, drawn, &own).0;
+                    // Its marks are the colour of its own line.
+                    let line = part(point, "spPr").or(drawn);
+                    let (symbol, color) = self.symbol(plot, class, point, line, &own);
+                    if styled
+                        && look.contains(r#"draw:stroke="none""#)
+                        && !symbol.contains(r#""none""#)
+                    {
+                        look += &attr("svg:stroke-color", color);
+                    }
+                    said += &symbol;
                 }
                 if point.is_some_and(|p| flag(p, "invertIfNegative") || flag(p, "bubble3D")) {
                     self.lost.add(LOOKS);

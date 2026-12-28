@@ -343,6 +343,11 @@ impl Document<'_, '_> {
         let mut every: Vec<&Node> = all(series, "errBars").take(2).collect();
         every.sort_by_key(|bars| val(bars, "errDir") != Some("x"));
         for bars in every {
+            // Ones as long as cells say, and of none.
+            let of_cells = val(bars, "errValType") == Some("cust");
+            if of_cells && part(bars, "plus").or(part(bars, "minus")).is_none() {
+                continue;
+            }
             let along_x = val(bars, "errDir") == Some("x");
             let amount = number(bars, "val").unwrap_or(1.);
             let mut says = match val(bars, "errValType") {

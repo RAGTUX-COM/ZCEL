@@ -163,11 +163,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   or legend that lies over the plot, how far a trendline goes past the
   points, all trendlines of a series but one, that error bars are along the
   horizontal values (Excel draws them along the vertical ones), blurred shadows, and that a
-  pie has a second one or a bar beside it. Where Excel and the standard
+  pie has a second one or a bar beside it. Marks that are triangles are
+  so in LibreOffice and zcel; Excel gives the series the mark it would have
+  by itself, and writes no triangles into its own `.ods` either. Not named,
+  because Excel puts them into nearly every chart: how the lines from slices
+  to their labels look; and because no chart shows them: the categories of
+  any series but the first against its axes. Where Excel and the standard
   disagree zcel writes a chart as Excel does, so that these look in
   LibreOffice as they do in a file of Excel's: the horizontal and vertical
   values of bubbles are exchanged, a pie or doughnut that does not start at the
-  top starts a quarter turn from where it should, and a filled radar chart is one of lines
+  top starts a quarter turn from where it should (no form of the angle was
+  found that both read right: Excel reads one without a unit, counts it from
+  the top and takes one with a unit for none), and a filled radar chart is one of lines
   that are not drawn (with the standard's own name for it in a file, Excel
   can no longer save the workbook). A cell with an error is written as Excel writes
   it, with a kind of value (`error`) that ODF does not list. That a shape,
@@ -196,8 +203,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   that is round or rectangular. Of charts these are named and left out:
   subtitles and footers, data tables, shapes drawn in a chart, pictures that
   mark points, lines at the mean of a series, moving averages that are not of
-  the points before, curves that go in steps, and where a label was moved to
-  in a file of Excel's, which does not say from where. The slices of a pie of
+  the points before, curves that go in steps, the ends of a date axis in a
+  file of Excel's, which Excel does not read as it wrote them, and a surface
+  among series of other kinds, with which Excel opens no workbook. A radar that shares the second axes with
+  other series is put on the first, for the same reason. The slices of a pie of
   LibreOffice's that go round against the clock go round with it here.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the

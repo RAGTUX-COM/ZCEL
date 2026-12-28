@@ -1392,6 +1392,20 @@ ordinary code changes meet the optimised build before a tag.
   before the save now names what of a chart the format has no place for,
   and opening a file names what zcel passes over. Areas that hide each
   other are in Excel's order.
+- Excel opens the `.xlsx` workbooks zcel makes of `.ods` files whose charts
+  have columns and dots, a ring and dots, or slices and columns in one: it
+  refused the whole workbook. The same goes for a logarithmic axis that is
+  said to start at 0, for a surface among other series and for a radar that
+  shares the second axes.
+- Charts in `.ods` files that Excel showed otherwise, or not at all: slices
+  beside other series were left out, a series on the second axes took the
+  categories of the first, stock charts of three prices had two of them
+  exchanged, a second value axis crossed at the other end, and a series of
+  cells in several places showed the first of them only. The columns of
+  names of several levels stay levels, blank cells in the values a chart
+  keeps itself stay in their places, and a chart without series is no longer
+  gone when the file is opened again. The question before the save now also
+  names the ends of a date axis, which Excel reads wrongly.
 - Saving a chart with a label for each of very many points takes half the
   time, and a third of it once the workbook was opened again.
 - Saving as `.ods` keeps the values of a chart series that reads a

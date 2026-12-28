@@ -6,7 +6,7 @@ use super::super::super::super::xml::Node;
 use super::super::rules::{local, part};
 use super::super::shapes::{LOOKS as SHAPES, PATTERNS as TILES, own_xml};
 use super::super::{inches, paragraphs};
-use super::{Document, LOOKS, MOVED, PATTERNS, PICTURES, flag};
+use super::{Document, LOOKS, MORE, MOVED, PATTERNS, PICTURES, flag};
 use crate::binary::source::Lost;
 
 /// Letters as they are set, `rPr` upon `rPr`.
@@ -392,6 +392,10 @@ impl Document<'_, '_> {
             None => {
                 let (cell, text) =
                     tx.map_or((None, None), |tx| (self.linked(tx), super::first_text(tx)));
+                if cell.is_none() && tx.is_some_and(|t| part(t, "strRef").is_some()) {
+                    // Of another file: the words stay.
+                    self.lost.add(MORE);
+                }
                 from = cell;
                 vec![text.unwrap_or_else(|| {
                     if tx.is_some() {

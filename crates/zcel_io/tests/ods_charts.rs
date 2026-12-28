@@ -28,15 +28,21 @@ fn charts(book: &Book) -> Vec<(String, Arc<Chart>)> {
     .collect()
 }
 
+/// `path` saved as `to`, and what the question before it says is left out.
+fn saved(path: &Path, to: &Path) -> Vec<&'static str> {
+    let book = zcel_io::load(path).unwrap().book;
+    let options = zcel_io::SaveOptions::default();
+    let made = zcel_io::prepare_with(&book, book.first_sheet(), to, Some(path), options).unwrap();
+    let left_out = made.left_out().to_vec();
+    made.write(to).unwrap();
+    left_out
+}
+
 /// `path` saved as .ods, and what the question before it says is left out.
 fn as_ods(path: &Path) -> (tempfile::TempDir, PathBuf, Vec<&'static str>) {
     let dir = tempfile::tempdir().unwrap();
     let to = dir.path().join("a.ods");
-    let book = zcel_io::load(path).unwrap().book;
-    let options = zcel_io::SaveOptions::default();
-    let made = zcel_io::prepare_with(&book, book.first_sheet(), &to, Some(path), options).unwrap();
-    let left_out = made.left_out().to_vec();
-    made.write(&to).unwrap();
+    let left_out = saved(path, &to);
     (dir, to, left_out)
 }
 
@@ -307,14 +313,41 @@ fn words(name: &str, line: &str) -> Result<Option<&'static str>, String> {
     const LOOKS: &str = "glows, soft edges, 3-D looks and other details of how charts look";
     const SETTINGS: &str = "some settings of axes, labels and legends of charts";
     const FROM_CELLS: &str = "that chart labels are read from cells, whose text they keep";
+    const PATTERNS: &str = "patterns in charts, which become pictures";
+    const MORE: &str = "some of what charts show";
     let (key, change) = line.split_once(": ").unwrap_or((line, ""));
     let is = |parts: &[&str]| parts.iter().any(|p| key.contains(p));
     Ok(Some(match () {
+        // Dots over names, which only Excel has of such a file, and two plots
+        // of a kind in turn.
+        _ if name == "Gauge" && key.starts_with("axes.0") => return Ok(None),
+        _ if name == "Gauge" && key.starts_with("category_axis") => return Ok(None),
+        _ if name == "Radars" && key.starts_with("plots.") => return Ok(None),
         _ if is(&["glow", "marker.0", "no_end_cap", "LegendEntry"]) => LOOKS,
         _ if key.starts_with("view.0") || key.starts_with("walls") => LOOKS,
-        _ if key.ends_with("body.fill") && change.starts_with("Pattern") => {
-            "patterns in charts, which become pictures"
-        }
+        _ if key.ends_with(".fill") && change.starts_with("Pattern") => PATTERNS,
+        // The one colour of a pattern where it is not drawn.
+        _ if name == "Pattern" && key.ends_with("body.fill.0.rgb") => return Ok(None),
+        _ if key == "pivot" => "PivotTables, whose cells become plain values",
+        _ if key.ends_with("wireframe") => MORE,
+        // What names, closed books and parts of several places are of.
+        _ if key.contains("formula") && change == "Some -> None" => MORE,
+        _ if name == "Names" && key.contains("formula") => MORE,
+        _ if key.ends_with("line.0.double") => LOOKS,
+        _ if key.contains("gridlines.shade") || key.contains("fill.center") => LOOKS,
+        _ if key.contains("fill.stops") => LOOKS,
+        // A picture behind a label, which zcel does not draw.
+        _ if key.ends_with("labels.0.1.fill") => PATTERNS,
+        // Of lines that are not there.
+        _ if key.starts_with("drop.shade") => return Ok(None),
+        _ if key.ends_with("up_down.0.gap") || key == "legend_hidden" => SETTINGS,
+        _ if ["category_axis.min", "category_axis.max"].contains(&key) => SETTINGS,
+        _ if key.ends_with("first_angle") && change != "360.0 -> 0.0" => SETTINGS,
+        // A turn is none, and between the parts of a label is a comma.
+        _ if key.ends_with("first_angle") => return Ok(None),
+        _ if key.ends_with("separator") && change == "Some -> None" => return Ok(None),
+        // Those of the first series are those of all.
+        _ if key.ends_with("categories") && change == "None -> Some" => return Ok(None),
         _ if key.ends_with("callout") => "callouts of chart labels",
         _ if is(&["labels.0.cells", "from_cells", "labels.0.own"]) => FROM_CELLS,
         // Those that said the cells alone say the text of theirs.
@@ -326,6 +359,14 @@ fn words(name: &str, line: &str) -> Result<Option<&'static str>, String> {
         _ if line == "title: None -> Some" => return Ok(None),
         // Each of them is compared.
         _ if key == "parts" => return Ok(None),
+        // In docs/limitations.md: every chart of newer files has them.
+        _ if key.starts_with("leader.") => return Ok(None),
+        // The same: no one sees the categories of a second series.
+        _ if name == "Areas of other categories" => return Ok(None),
+        // Excel writes bars that have no ends, which are none.
+        _ if name == "Custom bars" => return Ok(None),
+        // An axis that is not there.
+        _ if key.starts_with("axes.3.text") => return Ok(None),
         // Those that lie one after another are counted.
         _ if name == "Bubbles" && is(&["categories"]) => return Ok(None),
         // The space between a day and a month, said another way.
@@ -341,7 +382,9 @@ fn words(name: &str, line: &str) -> Result<Option<&'static str>, String> {
 /// that it goes; and it says nothing of what stays.
 #[test]
 fn what_is_lost_of_charts_is_said() {
-    const OURS: [&str; 10] = [
+    const OURS: [&str; 12] = [
+        "some of what charts show",
+        "PivotTables, whose cells become plain values",
         "glows, soft edges, 3-D looks and other details of how charts look",
         "patterns in charts, which become pictures",
         "some pictures",
@@ -371,6 +414,29 @@ fn what_is_lost_of_charts_is_said() {
         "excel-oracle/chart-style-edited.xlsx",
         "excel-oracle/chart-style-src.xlsx",
         "excel-oracle/charts-src.xlsx",
+        "excel-oracle/chart-ods-read.xlsx",
+        "excel-oracle/chart-ods-more.xlsx",
+        "excel-oracle/chart-ods-more-read.xlsx",
+        "excel-oracle/chart-ranges-src.xlsx",
+        "excel-oracle/chart-ranges-sheet-deleted.xlsx",
+        "excel-oracle/chart-ranges-cut-away.xlsx",
+        "excel-oracle/chart-sheets.xlsx",
+        "excel-oracle/chart-styles-gallery.xlsx",
+        "excel-oracle/pivot-charts.xlsx",
+        "excel-oracle/pivot-charts-collapsed.xlsx",
+        "excel-oracle/pivot-charts-changed.xlsx",
+        "excel-oracle/formatted-pivot-values.xlsx",
+        "excel-oracle/secondary-axes.xlsx",
+        "excel-oracle/sheet-copy.xlsx",
+        "excel-oracle/statistics-src.xlsx",
+        "excel-oracle/chart-ex.xlsx",
+        "xlsb/pivot-charts.xlsb",
+        "xlsb/views.xlsx",
+        "twins/objects.xlsx",
+        "../../src/package/chart_parts/chart-3d.xlsx",
+        "../../src/package/chart_parts/chart-ex.xlsx",
+        "../../src/package/chart_parts/chart-kinds.xlsx",
+        "../../src/package/chart_parts/chart-styles.xlsx",
     ];
     let mut silent = Vec::new();
     for file in files {
@@ -379,7 +445,14 @@ fn what_is_lost_of_charts_is_said() {
         let was = charts(&zcel_io::load(&path).unwrap().book);
         let loaded = zcel_io::load(&to).unwrap();
         let is = charts(&loaded.book);
-        assert_eq!(was.len(), is.len(), "{file}");
+        if was.len() != is.len() {
+            // Chart sheets, and charts of the kinds of 2016.
+            let gone = ["chart sheets", "some charts and diagrams"];
+            if !left_out.iter().any(|w| gone.contains(w)) {
+                silent.push(format!("{file}: {} left, {left_out:?}", is.len()));
+            }
+            continue;
+        }
         let mut needed = BTreeSet::new();
         for ((name, a), (_, b)) in was.iter().zip(&is) {
             for line in differences(a, b) {
@@ -405,17 +478,19 @@ fn what_is_lost_of_charts_is_said() {
             .iter()
             .filter(|w| matches!(w, Warning::Unreadable(_)))
             .collect();
-        assert!(passed.is_empty(), "{file}: {passed:?}");
+        if !passed.is_empty() {
+            silent.push(format!("{file}: {passed:?}"));
+        }
     }
     assert!(silent.is_empty(), "{}", silent.join("\n"));
 }
 
-/// Charts that Excel saved as .ods are to zcel what they are to Excel, but
-/// for the few things that Excel does not read again as it wrote them.
-#[test]
-fn excels_own_charts_are_read_as_excel_reads_them() {
-    let loaded = zcel_io::load(&fixture("excel-oracle/chart-ods.ods")).unwrap();
-    let excel = zcel_io::load(&fixture("excel-oracle/chart-ods-read.xlsx")).unwrap();
+/// How the charts of `name`.ods, which Excel wrote, are not to zcel what
+/// Excel made of them when it read that file again, and what is said of
+/// what is not read.
+fn unlike_excel(name: &str) -> (Vec<String>, Vec<String>) {
+    let loaded = zcel_io::load(&fixture(&format!("excel-oracle/{name}.ods"))).unwrap();
+    let excel = zcel_io::load(&fixture(&format!("excel-oracle/{name}-read.xlsx"))).unwrap();
     let (was, is) = (charts(&excel.book), charts(&loaded.book));
     assert_eq!(was.len(), is.len());
     let mut lines = Vec::new();
@@ -451,9 +526,21 @@ fn excels_own_charts_are_read_as_excel_reads_them() {
             || key.ends_with("angle") && (number(a) - number(b)).rem_euclid(360.) == 0.
     };
     lines.retain(|line| !alike(line));
+    let unread = loaded.report.warnings().iter();
+    let unread = unread.filter_map(|w| match w {
+        Warning::Unreadable(what) => Some(what.to_string()),
+        _ => None,
+    });
+    (lines, unread.collect())
+}
+
+/// Charts that Excel saved as .ods are to zcel what they are to Excel, but
+/// for the few things that Excel does not read again as it wrote them.
+#[test]
+fn excels_own_charts_are_read_as_excel_reads_them() {
+    let (lines, passed) = unlike_excel("chart-ods");
     let known = [
         // Said when the file is opened, as below.
-        "Labels: places: - -> []",
         "Custom bars: plots.0.series.1.detail.error_bars: - -> []",
         "Custom bars: plots.0.series.1.extras.error_bars: 1 -> 0",
         "Custom bars: parts: - -> []",
@@ -468,20 +555,100 @@ fn excels_own_charts_are_read_as_excel_reads_them() {
         "Dates: category_axis.major_unit: Some -> None",
     ];
     assert_eq!(lines, known, "{}", lines.join("\n"));
-    let passed: Vec<String> = loaded
-        .report
-        .warnings()
-        .iter()
-        .filter_map(|w| match w {
-            Warning::Unreadable(what) => Some(what.to_string()),
-            _ => None,
-        })
-        .collect();
-    let said = [
-        // How far a label is from where it would be nothing says.
-        "where labels of charts were moved to",
-        // Error bars from cells, of which Excel does not write the cells.
-        "some of what charts show",
+    // Error bars from cells, of which Excel does not write the cells.
+    assert_eq!(passed, ["some of what charts show"]);
+
+    let (lines, passed) = unlike_excel("chart-ods-more");
+    let known = [
+        // Excel has an axis of names under the dots, with its own looks.
+        "Gauge: category_axis.gridlines: true -> false",
+        // Excel has an axis of names under the dots, with its own looks.
+        "Gauge: category_axis.minor_ticks: Some -> None",
+        // Excel has an axis of names under the dots, with its own looks.
+        "Gauge: category_axis.ticks: Some -> None",
+        "Gauge: axes.0.gridlines.shade.rgb: 9013641 -> 14277081",
+        "Gauge: axes.0.gridlines.width: 1.3334383 -> 1.0",
+        "Gauge: axes.0.line.0.shade.rgb: 9013641 -> 14277081",
+        "Gauge: axes.0.line.0.width: 1.3334383 -> 1.0",
+        "Gauge: axes.0.text.color: 0 -> 5855577",
+        "Gauge: axes.0.text.face.family: Some -> None",
+        "Gauge: axes.0.text.size: 13.333333 -> 12.0",
+        "Pie on pie: plots.0.series.1.categories: None -> Some",
+        // Slices round slices are one plot to Excel.
+        "Ring and pie: plots.0.series.1: Series -> -",
+        // Slices round slices are one plot to Excel.
+        "Ring and pie: plots.1: - -> Plot",
+        // What Excel finds out by itself of dates.
+        "Months: category_axis.base_unit: Some -> None",
+        "Months: category_axis.major_unit: Some -> None",
+        "Dates with ends: category_axis.base_unit: Some -> None",
+        // Excel does not read them as it wrote them.
+        "Dates with ends: category_axis.max: Some -> None",
+        "Dates with ends: category_axis.min: Some -> None",
+        "Dates as words: category_axis.base_unit: Some -> None",
+        "Volume and prices: category_axis.base_unit: Some -> None",
+        "Volume and prices: secondary_category_axis.base_unit: Some -> None",
+        "Volume and all prices: category_axis.base_unit: Some -> None",
+        "Volume and all prices: secondary_category_axis.base_unit: Some -> None",
+        // One is filled and two are lines, and Excel fills all.
+        "Radars: plots.0.kind.filled: true -> false",
+        "Radars: plots.0.series.0.fill: Some -> None",
+        "Radars: plots.0.series.0.markers: None -> Some",
+        "Radars: plots.0.series.0.no_line: false -> true",
+        "Radars: plots.0.series.1.markers: None -> Some",
+        "Radars: plots.0.series.2.markers: None -> Some",
+        // Of no series.
+        "Nothing: plots.0.kind.gap: 1.5 -> 0.0",
     ];
-    assert_eq!(passed, said);
+    assert_eq!(lines, known, "{}", lines.join("\n"));
+    assert_eq!(passed, ["links to other files", "some of what charts show"]);
+}
+
+/// What went when a chart became one of an .ods file went once: saved again
+/// it stays as it is and nothing is said of it, and so in an .xlsx file.
+#[test]
+fn charts_of_an_ods_file_stay_as_they_are() {
+    let files = [
+        "excel-oracle/chart-3d-views.xlsx",
+        "excel-oracle/chart-dates.xlsx",
+        "excel-oracle/chart-elements.xlsx",
+        "excel-oracle/chart-layouts.xlsx",
+        "excel-oracle/chart-ods.xlsx",
+        "excel-oracle/chart-ods.ods",
+        "excel-oracle/chart-ods-more.xlsx",
+        "excel-oracle/chart-ods-more.ods",
+        "excel-oracle/chart-part-looks.xlsx",
+        "excel-oracle/chart-part-options.xlsx",
+        "excel-oracle/pivot-charts-changed.xlsx",
+        "excel-oracle/secondary-axes.xlsx",
+        "xlsb/pivot-charts.xlsb",
+        "../../src/package/chart_parts/chart-3d.xlsx",
+        "../../src/package/chart_parts/chart-kinds.xlsx",
+        "../../src/package/chart_parts/chart-styles.xlsx",
+    ];
+    let mut drifts = Vec::new();
+    for file in files {
+        let (dir, once, _) = as_ods(&fixture(file));
+        let was = charts(&zcel_io::load(&once).unwrap().book);
+        for name in ["b.ods", "b.xlsx"] {
+            let to = dir.path().join(name);
+            let said = saved(&once, &to);
+            if said.iter().any(|w| w.contains("chart")) {
+                drifts.push(format!("{file} as {name}: says {said:?}"));
+            }
+            let is = charts(&zcel_io::load(&to).unwrap().book);
+            if was.len() != is.len() {
+                drifts.push(format!("{file} as {name}: {} of {}", is.len(), was.len()));
+            }
+            for ((chart, a), (_, b)) in was.iter().zip(&is) {
+                let lines = differences(a, b);
+                drifts.extend(
+                    lines
+                        .iter()
+                        .map(|l| format!("{file} as {name}: {chart}: {l}")),
+                );
+            }
+        }
+    }
+    assert!(drifts.is_empty(), "{}", drifts.join("\n"));
 }
