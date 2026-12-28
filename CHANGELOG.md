@@ -76,6 +76,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- A long calculation no longer freezes the window, and Esc stops it. After a
+  moment the status bar says "Calculating: (8 threads) 35%", as Excel's
+  does, and the calculation goes on beside the window, where cells can be
+  selected and typed in while other commands wait. Typing makes it pause
+  until the entry is done. After Esc the cells it did not come to keep their
+  values, the status bar says "Calculate", and F9 or the next change goes
+  on. This holds for F9, for typing, clearing, filling, pasting, inserting
+  and deleting cells, for Undo, and for opening a file; a save waits for the
+  values, and a text file saved after Esc says when some were not calculated.
 - A save asks before it goes over a file another program has written since
   zcel read or saved it, with Excel's choices: save a copy, or overwrite
   the changes. zcel looks as the save begins and again just before the
@@ -1186,6 +1195,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- MMULT gives the error of a cell that is a whole argument, as in
+  `=MMULT(A1:B2,H1:H1)` with `#N/A` in H1, before the `#VALUE!` for text in
+  the other matrix, as Excel does.
 - In the Format pane an axis could be made logarithmic with an end at zero
   or below, and Excel then refused the workbook. Such an end is automatic
   now, and is not taken.

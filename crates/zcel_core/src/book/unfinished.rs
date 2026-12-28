@@ -122,10 +122,19 @@ impl Book {
         if result.unfinished {
             (result.value, result.spill) = self.value_before(cell);
         }
+        if !result.unfinished && self.settings.automatic {
+            // It may be one that a stopped calculation left.
+            self.calc.pending.remove(&cell);
+        }
         self.calc.record(cell, result)
     }
 
-    fn value_before(&mut self, cell: Addr) -> (CellValue, Option<Spilled>) {
+    /// Whether `cell` shows no value of its own yet, or not its array.
+    pub(super) fn has_earlier(&mut self, cell: Addr) -> bool {
+        self.earlier.find(cell).is_some() || self.earlier.arrays.iter().any(|(at, _)| *at == cell)
+    }
+
+    pub(super) fn value_before(&mut self, cell: Addr) -> (CellValue, Option<Spilled>) {
         let (value, spill) = match self.earlier.value(cell) {
             Some(given) => given,
             None if self.earlier.find(cell).is_some() => {

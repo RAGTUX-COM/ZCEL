@@ -164,7 +164,7 @@ impl Workbook {
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
                             window.focus(&this.focus, cx);
-                            this.update(cx, |s| s.accept_completion(name));
+                            this.update_at_once(cx, |s| s.accept_completion(name));
                         }),
                     )
             });
@@ -201,7 +201,7 @@ impl Workbook {
                 self.completion.highlighted = (i + delta).rem_euclid(n) as usize;
                 cx.notify();
             }
-            None => self.update(cx, f),
+            None => self.update_at_once(cx, f),
         }
     }
 
@@ -215,9 +215,9 @@ impl Workbook {
         match self.completion() {
             Some(c) => {
                 let name = c.names[self.completion.highlighted.min(c.names.len() - 1)];
-                self.update(cx, |s| s.accept_completion(name));
+                self.update_at_once(cx, |s| s.accept_completion(name));
             }
-            None => self.update(cx, f),
+            None => self.update_at_once(cx, f),
         }
     }
 }

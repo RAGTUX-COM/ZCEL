@@ -9219,9 +9219,18 @@ Excel does without saying so.
   `zcel_io/benches/workload.rs`, timed by `perf_check`; the example
   `heap_probe` fails at 1 GB). What a calculation may take is bounded
   (`book/budget.rs`), and a formula it does not finish keeps its value
-  (`book/unfinished.rs`). Left: a calculation cannot be stopped, and runs
-  where the window is drawn; the status bar does not say which formulas are
-  not finished.
+  (`book/unfinished.rs`). ~~Left: a calculation cannot be stopped, and runs
+  where the window is drawn;~~ Done 2026-12-27: one that lasts longer than
+  a moment goes on beside the window and Esc ends it
+  (`zcel_core/src/calc_run.rs`, `book/put_off.rs`,
+  `zcel/src/workbook/calculating.rs`, whose tests hold it; the design is in
+  `docs/architecture.md`, "Long calculations"). Left: sorting, filtering,
+  formats, drags of cells to another place, defining names, Calculation
+  Options, dialogs that write cells and pivot tables calculate where the
+  window is drawn, as do Goal Seek and a data table being made, and none of
+  these can be stopped; a formula that takes minutes is
+  begun anew after each pause; the status bar does not say which formulas
+  are not finished.
 - **S** ~~A2. Cells formatted as Text keep what is typed and pasted. Excel
   keeps `007`, `1-2`, `1/2`, `TRUE`, `=1+1` and a 19-digit number as text
   in a cell with the format `@`. zcel makes them 7, a date and so on; a

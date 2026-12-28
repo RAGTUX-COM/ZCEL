@@ -715,7 +715,7 @@ impl Workbook {
         let selected = self.state.selected_drawing().map(|d| d.id) == Some(id);
         let held = self.shape_tools.text_focus.is_focused(window)
             || self.menu_open()
-            || self.is_modal()
+            || self.is_held()
             || !window.is_window_active();
         if !selected || !held {
             self.shape_tools.typing = None;

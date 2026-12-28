@@ -520,6 +520,9 @@ impl Workbook {
 
     /// Update: the layout held back is the table's, as one undo step.
     pub(super) fn update_fields(&mut self, cx: &mut Context<Self>) {
+        if self.is_calculating() {
+            return;
+        }
         if let Some(pending) = self.pivots.pane.pending.take() {
             let current = self.state.book.pivot_tables().get(pending.index);
             if current == Some(&pending.base) && self.state.commit() {

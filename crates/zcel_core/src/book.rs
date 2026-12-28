@@ -18,6 +18,7 @@ use crate::{CellPicture, CellStyle, ConditionalRule, DefaultColWidth, StylePatch
 mod apply_names;
 mod precision;
 mod protection;
+mod put_off;
 mod r1c1;
 mod rich;
 mod statistics;
@@ -135,7 +136,7 @@ pub use advanced_filter::{
 };
 pub use arguments::ArgumentValue;
 pub use batch::{BatchError, BatchUndo, SheetEdit};
-pub use calc::CalcSettings;
+pub use calc::{CalcSettings, calc_threads};
 pub use cell_styles::{
     MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot,
 };
@@ -1922,7 +1923,8 @@ impl Book {
     fn as_shown(&self, addr: Addr, input: CellInput) -> CellInput {
         match input {
             CellInput::Typed(formula)
-                if self.calc.unfinished.contains(&addr)
+                if (self.calc.unfinished.contains(&addr)
+                    || self.settings.automatic && self.is_put_off(addr))
                     && self.calc.spills.active_area(addr).is_none()
                     && let Some(value) = self.cell(addr).map(Cell::value).cloned() =>
             {

@@ -3,8 +3,8 @@
 //! SLOPE, INTERCEPT, STEYX, FORECAST, TREND, GROWTH, LINEST, LOGEST).
 
 use super::array::{Area, Array};
-use super::{Arg, Eval, Result, Value, spend};
-use crate::CellError;
+use super::{Arg, Eval, Result, Value, goes_on, spend};
+use crate::{CellError, CellValue};
 
 /// A dense matrix, row-major.
 #[derive(Debug, Clone)]
@@ -41,6 +41,9 @@ impl Matrix {
         }
         // Row by row of both, which memory gives much faster than columns.
         for (r, sums) in out.data.chunks_exact_mut(other.cols).enumerate() {
+            if !goes_on() {
+                return None;
+            }
             for k in 0..self.cols {
                 let by = self.get(r, k);
                 let row = &other.data[k * other.cols..(k + 1) * other.cols];
@@ -80,6 +83,9 @@ impl Matrix {
                 }
             }
             let p = a.get(col, col);
+            if !goes_on() {
+                return None;
+            }
             for r in 0..n {
                 if r == col {
                     continue;
@@ -130,6 +136,9 @@ impl Matrix {
                 det = -det;
             }
             det *= p;
+            if !goes_on() {
+                return None;
+            }
             for r in col + 1..n {
                 let factor = a.get(r, col) / p;
                 for k in col..n {
@@ -212,7 +221,7 @@ fn least_squares(columns: &[Vec<f64>], y: &[f64], with_constant: bool) -> Fit {
     let mut taken: Vec<usize> = Vec::new();
     let mut factor = vec![vec![0.; vars]; vars];
     let mut targets = Vec::new();
-    while taken.len() < n {
+    while taken.len() < n && goes_on() {
         let mut best: Option<(usize, f64)> = None;
         for (i, &v) in waiting.iter().enumerate() {
             let norm = dot(&left[v], &left[v]).sqrt();
@@ -322,6 +331,20 @@ impl Eval<'_> {
     pub(super) fn matrix(&self, name: &str, args: &[Arg]) -> Result<Value> {
         match name {
             "MMULT" => {
+                // The error of a cell that is a whole argument comes before
+                // the texts and errors of a matrix, unless an empty cell is
+                // the argument before it (Excel 365, over COM, 2026-12-27).
+                for arg in args {
+                    if let Arg::Range(sheet, range) = arg
+                        && range.start == range.end
+                    {
+                        match self.cells.value(*sheet, range.start) {
+                            Some(CellValue::Error(e)) => return Err(*e),
+                            None => break,
+                            Some(_) => {}
+                        }
+                    }
+                }
                 let (a, b) = (self.matrix_of(&args[0])?, self.matrix_of(&args[1])?);
                 works(a.rows * a.cols * b.cols / 4)?;
                 a.multiply(&b).ok_or(CellError::Value)?.into_value()

@@ -13,6 +13,7 @@ use super::deps::{FastMap, FastSet, Readers};
 use super::spill::Spills;
 use super::value_reads::Unsettled;
 use super::{Addr, Book, Cell, Content, area as area_of, cells_of};
+use crate::calc_run::{self, stopped};
 use crate::formula;
 use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
 
@@ -68,7 +69,7 @@ fn most_edges() -> usize {
 
 /// How many threads evaluate a large batch: one per processor up to
 /// eight, or what `ZCEL_CALC_THREADS` says (1 turns the threads off).
-fn calc_threads() -> usize {
+pub fn calc_threads() -> usize {
     static THREADS: OnceLock<usize> = OnceLock::new();
     *THREADS.get_or_init(|| {
         std::env::var("ZCEL_CALC_THREADS")
@@ -124,6 +125,10 @@ const MAX_SPILL_MOVES: usize = 8;
 /// rounds as it is long.
 const MAX_SPILL_ROUNDS: usize = 1000;
 
+/// After how many cells whose readers were found a calculation asks
+/// whether to stop.
+const LOOKS: u32 = 256;
+
 impl Book {
     /// Re-evaluates every formula downstream of `changed`, and every volatile
     /// formula and what depends on it, in dependency order. Spills that
@@ -161,6 +166,10 @@ impl Book {
         for cell in self.in_reading_order(changed) {
             self.calc.circular.remove(&cell);
             if let Some(mut result) = self.work_out(self, cell) {
+                if result.unfinished && stopped() {
+                    self.put_off([cell], true);
+                    continue;
+                }
                 self.record(cell, &mut result);
                 if self.calc.shown.contains(&cell) {
                     // It shows what it was copied with, and waits.
@@ -259,6 +268,7 @@ impl Book {
     /// not finished, and every volatile formula and data table, as Excel's
     /// F9 does.
     pub fn calculate_now(&mut self) {
+        self.calc.left.clear();
         let mut pending: Vec<Addr> = std::mem::take(&mut self.calc.pending).into_iter().collect();
         pending.extend(std::mem::take(&mut self.calc.unfinished));
         pending.extend(self.data_table_anchors());
@@ -271,6 +281,15 @@ impl Book {
     fn recalculate_on_request(&mut self, changed: &[Addr]) {
         let before = std::mem::replace(&mut self.calc.tables_now, true);
         self.recalculate_now(changed);
+        self.calc.tables_now = before;
+    }
+
+    /// Works out what a calculation that was stopped left, and nothing
+    /// else: volatile formulas and circles it came to are not gone through
+    /// once more, so the end is that of a calculation nobody stopped.
+    pub(super) fn recalculate_left(&mut self, left: &[Addr], asked: bool) {
+        let before = std::mem::replace(&mut self.calc.tables_now, asked);
+        self.recalculate_as(left, false);
         self.calc.tables_now = before;
     }
 
@@ -292,6 +311,7 @@ impl Book {
     /// Recomputes every formula in the book.
     pub fn calculate_all(&mut self) {
         self.calc.pending.clear();
+        self.calc.left.clear();
         self.calc.unfinished.clear();
         let mut formulas: Vec<Addr> = self
             .sheets
@@ -312,6 +332,12 @@ impl Book {
     /// [`Book::unfinished_formulas`].
     pub fn has_pending_calculation(&self) -> bool {
         !self.calc.pending.is_empty() || !self.calc.unfinished.is_empty()
+    }
+
+    /// A count that goes up with every calculation a change or a request
+    /// made, to tell whether one did.
+    pub fn calculations(&self) -> u64 {
+        self.calc.times
     }
 
     pub fn calc_settings(&self) -> CalcSettings {
@@ -349,20 +375,29 @@ impl Book {
     }
 
     pub(super) fn recalculate_now(&mut self, changed: &[Addr]) {
+        self.calc.times += 1;
+        self.recalculate_as(changed, true);
+    }
+
+    fn recalculate_as(&mut self, changed: &[Addr], whole: bool) {
         let opened = self.open_budget();
-        self.recalculate_in_rounds(changed);
+        self.recalculate_in_rounds(changed, whole);
         if opened {
             self.close_budget(changed);
         }
         self.tables_copy = None;
     }
 
-    fn recalculate_in_rounds(&mut self, changed: &[Addr]) {
+    /// Calculates what `changed` until no array moves any more. A `whole`
+    /// calculation goes through volatile formulas and circles too.
+    fn recalculate_in_rounds(&mut self, changed: &[Addr], whole: bool) {
         let mut seeds: Vec<Addr> = changed.to_vec();
-        seeds.extend(self.calc.volatile());
+        if whole {
+            seeds.extend(self.calc.volatile());
+        }
         // Every calculation takes the cycles through their iterations
         // again, whatever was changed, as in Excel.
-        if self.settings.iterative {
+        if whole && self.settings.iterative {
             seeds.extend(self.calc.circular.iter().copied());
         }
         // Going round a cycle, arrays may grow with every round.
@@ -371,7 +406,7 @@ impl Book {
             false => MAX_SPILL_ROUNDS,
         };
         let mut moves: FastMap<Addr, usize> = FastMap::default();
-        for _ in 0..rounds {
+        for round in 0..rounds {
             let moving: FastSet<Addr> = self.calc.spills.moving().iter().copied().collect();
             let mut settles = true;
             for cell in moving {
@@ -394,7 +429,9 @@ impl Book {
                 self.leave_unfinished(&seeds);
                 return;
             }
-            self.recalculate_once(&seeds);
+            if !self.recalculate_once(&seeds, round == 0) {
+                return;
+            }
             seeds.clear();
         }
         // An array still coming and going reads what it spills into, by
@@ -450,7 +487,14 @@ impl Book {
         out
     }
 
-    fn recalculate_once(&mut self, changed: &[Addr]) {
+    /// Works out `changed` and all that depends on it once. `false` when
+    /// that was stopped, and what is left was put off; the `first` time,
+    /// formulas not come to get the value they had.
+    fn recalculate_once(&mut self, changed: &[Addr], first: bool) -> bool {
+        if stopped() {
+            self.put_off(changed.iter().copied(), first);
+            return false;
+        }
         // Walk the dependents, recording edges and how many affected cells each
         // formula waits on.
         let mut edges: FastMap<Addr, Vec<Addr>> = FastMap::default();
@@ -478,7 +522,12 @@ impl Book {
         // Formulas waiting for one cell at a time.
         let mut parked: FastMap<Addr, Parked> = FastMap::default();
         let mut count = 0;
+        let mut looks = 0u32;
         while let Some(cell) = queue.pop_front() {
+            looks += 1;
+            if looks.is_multiple_of(LOOKS) && stopped() {
+                break;
+            }
             let mut deps = self.readers_of(cell);
             deps.shrink_to_fit();
             count += deps.len();
@@ -499,6 +548,16 @@ impl Book {
             if !deps.is_empty() {
                 edges.insert(cell, deps);
             }
+        }
+
+        // Stopped before all that is to do is known, it is found again
+        // from what changed.
+        if calc_run::is_watched() && stopped() {
+            self.put_off(changed.iter().copied(), first);
+            return false;
+        }
+        if !self.calc.budget.is_part() {
+            calc_run::expect(|| seen.iter().filter(|c| self.is_calculated(**c)).count());
         }
 
         // Cells recalculated here are no longer known to be circular; the
@@ -548,10 +607,23 @@ impl Book {
                 let mut beside: Option<Unsettled> = None;
                 let together = computed.is_some();
                 for (i, &cell) in batch.iter().enumerate() {
-                    let result = computed
-                        .as_mut()
-                        .and_then(|results| Some(self.accept(cell, results[i].take()?)))
-                        .or_else(|| self.work_out(self, cell));
+                    let ready_made = computed.as_mut().and_then(|results| results[i].take());
+                    let waits = ready_made.is_none() && self.is_calculated(cell);
+                    if waits && stopped() {
+                        // It is not done, and neither is what reads it.
+                        continue;
+                    }
+                    let result = match ready_made {
+                        Some(made) => Some(self.accept(cell, made)),
+                        None => self.work_out(self, cell),
+                    };
+                    let cut_short = |r: &formula::Evaluation| r.unfinished && stopped();
+                    if result.as_ref().is_some_and(cut_short) {
+                        continue;
+                    }
+                    if waits && !self.calc.budget.is_part() {
+                        calc_run::did_one();
+                    }
                     if let Some(mut result) = result {
                         if let Some(held) = self.calc.held.get(&cell) {
                             (result.value, result.spill) = held.clone();
@@ -574,6 +646,9 @@ impl Book {
                             self.calc.spills.clear(cell);
                             self.set_result(cell, CellValue::Number(0.));
                             self.calc.circular.insert(cell);
+                        } else if reads_itself && stopped() {
+                            // Whether it is one was perhaps not found out.
+                            continue;
                         }
                         if changed_reads {
                             let reads = self.calc.reads_of(cell);
@@ -612,8 +687,10 @@ impl Book {
                                 continue;
                             }
                         }
-                    } else if self.is_data_table_anchor(cell) {
-                        self.compute_data_table_when_due(cell);
+                    } else if self.is_data_table_anchor(cell)
+                        && !self.compute_data_table_when_due(cell)
+                    {
+                        continue;
                     }
                     done.insert(cell);
                     if let Some(undone) = &mut undone {
@@ -635,8 +712,15 @@ impl Book {
                     }
                 }
             }
+            if stopped() {
+                let left = seen.iter().filter(|c| !done.contains(*c));
+                let left: Vec<Addr> = left.copied().collect();
+                let ended = left.is_empty();
+                self.put_off(left, first);
+                return ended;
+            }
             if waiting.is_empty() {
-                break;
+                return true;
             }
             // What still waits sits on a circle of references, or downstream
             // of one. Settle the circles nothing else feeds, then carry on
@@ -691,9 +775,14 @@ impl Book {
             }
         }
         // With every formula seen there is nothing left to look for.
+        let mut looks = 0u32;
         while found < all
             && let Some(cell) = queue.pop_front()
         {
+            looks += 1;
+            if looks.is_multiple_of(LOOKS) && stopped() {
+                return;
+            }
             for f in self.readers_of(cell) {
                 if seen.insert(f) {
                     found += 1;
@@ -749,13 +838,14 @@ impl Book {
     }
 
     /// [`Book::compute_data_table`], or puts it off until a calculation is
-    /// asked for when data tables wait for that.
-    pub(super) fn compute_data_table_when_due(&mut self, anchor: Addr) {
+    /// asked for when data tables wait for that. `false` when it was
+    /// stopped on the way.
+    pub(super) fn compute_data_table_when_due(&mut self, anchor: Addr) -> bool {
         if self.settings.tables_on_request && !self.calc.tables_now {
             self.calc.pending.insert(anchor);
-        } else {
-            self.compute_data_table(anchor);
+            return true;
         }
+        self.compute_data_table(anchor)
     }
 
     /// The results of the formulas among `batch`, in its order, worked
@@ -790,11 +880,17 @@ impl Book {
         let (taken, kept) = (AtomicU64::new(0), AtomicU64::new(0));
         let evaluate = |cell: &Addr| {
             // With the budget gone each has the little it always has.
-            if left > 0 && taken.load(Ordering::Relaxed) > left {
+            if left > 0 && taken.load(Ordering::Relaxed) > left || stopped() {
                 return None;
             }
             let f = self.cell(*cell).and_then(Cell::formula)?;
             let (result, spent) = formula::within(room, || f.evaluate(self, cell.sheet, cell.at));
+            if result.unfinished && stopped() {
+                return None;
+            }
+            if !self.calc.budget.is_part() {
+                calc_run::did_one();
+            }
             taken.fetch_add(spent.steps, Ordering::Relaxed);
             if spent.is_out_of_memory(room) {
                 return None;
@@ -823,14 +919,15 @@ impl Book {
                 ));
             }
         };
+        let run = calc_run::current();
         let chunks = std::thread::scope(|scope| {
             // One that cannot be started leaves its work to the others.
             let others: Vec<_> = (1..threads)
                 .filter_map(|_| {
                     let thread = std::thread::Builder::new().stack_size(formula::STACK);
-                    thread
-                        .spawn_scoped(scope, || formula::with_stack(work))
-                        .ok()
+                    let run = run.clone();
+                    let work = || calc_run::within(run, || formula::with_stack(work));
+                    thread.spawn_scoped(scope, work).ok()
                 })
                 .collect();
             let mut chunks = work();
@@ -875,7 +972,9 @@ impl Book {
     /// Computes the formulas of a cycle round and round, in cell order,
     /// until every value moves by less than the allowed change or the
     /// iterations run out, as Excel's iterative calculation does.
-    pub(super) fn iterate_cycle(&mut self, cycle: &[Addr]) {
+    ///
+    /// `false` when it was stopped, and the cells are as they were.
+    pub(super) fn iterate_cycle(&mut self, cycle: &[Addr]) -> bool {
         let mut cells: Vec<Addr> = cycle.to_vec();
         cells.sort_unstable();
         // Remembered as a cycle, to be recomputed if iteration is turned off.
@@ -911,13 +1010,21 @@ impl Book {
                 self.set_result(cell, shown);
             }
             if finished && (biggest < max_change || biggest == 0.) {
-                return;
+                return true;
+            }
+            if stopped() {
+                self.leave_circle(before);
+                for cell in &cells {
+                    self.calc.unfinished.remove(cell);
+                }
+                return false;
             }
             if !finished || self.calc.budget.is_spent() {
                 self.leave_circle(before);
-                return;
+                return true;
             }
         }
+        true
     }
 
     pub(super) fn set_result(&mut self, addr: Addr, value: CellValue) {
@@ -1089,8 +1196,17 @@ pub(super) struct Calc {
     volatile: Marked,
     /// Formulas whose last evaluation met a call zcel declines to answer.
     declined: Marked,
-    /// Formulas waiting to be calculated while calculation is manual.
-    pending: BTreeSet<Addr>,
+    /// Formulas waiting to be calculated: while calculation is manual, or
+    /// since a calculation was stopped (see `put_off.rs`), which may leave
+    /// cells whose readers are to be calculated too.
+    pub(super) pending: BTreeSet<Addr>,
+    /// What a calculation that was stopped left and is to go on with,
+    /// all of it `pending` until something else calculates it.
+    pub(super) left: BTreeSet<Addr>,
+    /// See [`Book::calculations`].
+    times: u64,
+    /// Somebody asked for the one that left it.
+    pub(super) left_asked: bool,
     /// Formulas, and data tables by first result cell, that calculating
     /// did not finish (see `unfinished.rs`).
     pub(super) unfinished: BTreeSet<Addr>,
@@ -1223,6 +1339,7 @@ impl Calc {
         self.volatile.forget_sheet(sheet);
         self.declined.forget_sheet(sheet);
         self.pending.retain(|f| f.sheet != sheet);
+        self.left.retain(|f| f.sheet != sheet);
         self.unfinished.retain(|f| f.sheet != sheet);
         self.circular.retain(|f| f.sheet != sheet);
         self.arrays.forget_sheet(sheet);
@@ -1231,14 +1348,14 @@ impl Calc {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::CalcSettings;
     use crate::{Book, CellInput, CellRef, SheetId};
 
     thread_local! {
         /// Threads, smallest batch and chunk size for the batches this
         /// test thread evaluates, in place of the usual ones.
-        pub(super) static FORCED: std::cell::Cell<Option<(usize, usize, usize)>> =
+        pub(in crate::book) static FORCED: std::cell::Cell<Option<(usize, usize, usize)>> =
             const { std::cell::Cell::new(None) };
         /// In place of the usual one, for this test thread.
         pub(super) static MOST_EDGES: std::cell::Cell<Option<usize>> =

@@ -649,6 +649,8 @@ impl Workbook {
             file_name(&path)
         )));
         cx.notify();
+        let run = zcel_core::CalcRun::new();
+        self.loading_run = Some(run.clone());
         let options = text.as_ref().map(|(o, _)| o.clone());
         let again = text.clone();
         let from_template = std::mem::take(&mut self.from_template);
@@ -673,12 +675,13 @@ impl Workbook {
         let load = cx.background_executor().spawn({
             let path = path.clone();
             let password = password.clone();
+            let run = run.clone();
             async move {
                 let access = match taking.take(file.as_deref(), restoring) {
                     Ok(access) => access,
                     Err(by) => return Err(by),
                 };
-                let loaded = match text {
+                let read = || match text {
                     None => zcel_io::load_seen(&path, password.as_ref())
                         .map(|(l, seen)| (l, false, seen)),
                     Some((options, bytes)) => {
@@ -695,13 +698,15 @@ impl Workbook {
                             })
                     }
                 };
-                Ok(loaded.and_then(|(l, bom, seen)| {
+                Ok(run.watch(read).and_then(|(l, bom, seen)| {
                     let package = keep_bytes().then(|| std::fs::read(&path)).transpose()?;
                     Ok((l, bom, package.map(Arc::new), seen, access))
                 }))
             }
         });
         cx.spawn_in(window, async move |this, cx| {
+            // The status bar says how far a long calculation is.
+            let _telling = this.update(cx, |_, cx| Self::tell_of_loading(cx));
             let loaded = load.await;
             let _ = this.update_in(cx, |wb, window, cx| {
                 if wb.loading.as_deref() != Some(path.as_path()) {
@@ -715,14 +720,18 @@ impl Workbook {
                     }
                 };
                 wb.loading = None;
+                wb.loading_run = None;
                 match loaded {
                     Ok((loaded, bom, package, seen, access)) => {
                         wb.read_only_anyway = None;
                         let Loaded {
-                            book,
+                            mut book,
                             report,
                             encrypted,
                         } = loaded;
+                        // What Esc ended waits for F9 or a change.
+                        book.leave_calculation();
+                        wb.calculating = None;
                         let password = password.filter(|_| encrypted);
                         wb.keys = Keys {
                             next: password.clone(),
@@ -971,7 +980,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
-        if self.is_busy() {
+        if self.is_busy() || self.save_waits {
             return Task::ready(false);
         }
         // A file in a format zcel only reads is saved as .xlsx instead.
@@ -1090,6 +1099,9 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<bool> {
+        if self.is_calculating() {
+            return self.when_calculated(window, cx, |wb, window, cx| wb.save_to(path, window, cx));
+        }
         let name = file_name(&path);
         let own_file = self.path.clone();
         let in_place = own_file
@@ -1111,6 +1123,7 @@ impl Workbook {
         let sheet = self.state.sheet();
         let source = self.save_source();
         let revision = self.state.revision();
+        let not_calculated = self.state.has_pending_calculation();
         let options = self.keys.save_options(self.text_files.bom);
         let password = options.password.clone();
         self.saving = true;
@@ -1235,6 +1248,11 @@ impl Workbook {
                         if formulas {
                             text +=
                                 " CSV keeps values only, so formulas were saved as their results.";
+                        }
+                        // Any other file is calculated when it is opened.
+                        if formulas && not_calculated {
+                            text += " Some were not calculated and have the results they had \
+                                     before: press F9 and save again.";
                         }
                         // Only a workbook's file can be under a password.
                         let csv = Format::from_path(&path).is_ok_and(|f| f == Format::Csv);

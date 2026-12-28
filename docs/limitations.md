@@ -466,9 +466,23 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   So is one with more than 1,024 spaces in a row between references
   (`A1:B9 B2:C5`), where Excel's own limit is between 1,024 and 2,000. A
   reference to more than 1,048,576 areas is `#VALUE!`.
+- **Stopping a calculation.** Esc stops one that follows an entry, Undo,
+  a fill, a paste, clearing, inserting or deleting cells, F9, or the opening
+  of a file. One that follows another command (a sort, a filter, moving
+  cells, a name, Calculation Options, a pivot table) or that Goal Seek or
+  making a data table takes cannot be stopped, and the window waits for it.
+  In Excel any key stops a calculation unless it is set otherwise; in zcel
+  Esc ends it, typing pauses it and moving about does neither. A workbook
+  saved after Esc is calculated when it is opened, in Excel too, but CSV and
+  OpenDocument files hold the earlier values; for CSV zcel says so. A formula cut
+  short starts from its beginning, so one that takes minutes alone needs
+  them without a pause. The percentage counts formulas, not time. When
+  the calculation of a file being opened is stopped, a FORECAST.ETS whose
+  season zcel cannot tell loses the value the file has for it at the next
+  F9, which it otherwise keeps.
 - **Formulas that take too much.** Excel works at a formula for as long as
-  it takes, and Esc stops it; zcel cannot be stopped while it calculates,
-  so a formula that would take many minutes, or arrays of more than a
+  it takes. zcel does not, as not every calculation can be stopped, so
+  a formula that would take many minutes, or arrays of more than a
   gigabyte, is left unfinished. All the formulas of one calculation have
   some four times that together, and past it each still has enough to read
   every cell of the workbook once. An unfinished formula keeps the value it

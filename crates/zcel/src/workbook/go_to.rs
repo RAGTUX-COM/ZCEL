@@ -53,12 +53,16 @@ impl GoToUi {
 }
 
 impl Workbook {
-    pub(super) fn go_to_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+    pub(super) fn go_to_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &GoTo, window, cx| this.open_go_to(window, cx)))
     }
 
+    /// Going somewhere waits for no calculation, and an entry taken first
+    /// starts one as it does without the dialog.
     fn open_go_to(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modal() || !self.state.commit() {
+        let mut taken = false;
+        self.update_at_once(cx, |s| taken = s.commit());
+        if !taken {
             cx.notify();
             return;
         }
