@@ -7,15 +7,17 @@
 #   pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/entry-keys.ps1 -Log keys.log [-ScriptArgs '-Only undo']
 #
 # The parts: `text` (cells formatted as Text), `signs` (entries begun with
-# +, - and @), `undo` (Ctrl+Z and Ctrl+Y before Enter) and `slips`
-# (formulas with a mistake). Alerts are off, as they stay on a private
-# desktop, so Excel takes its own correction of a slip without asking:
-# which ones it asks about first is not told. `REFUSED` is an entry whose
-# message had to be closed.
+# +, - and @, of signs-cases.txt), `words` (the same with a text above that
+# suggests one, or a word to correct, and over two sheets), `undo` (Ctrl+Z
+# and Ctrl+Y before Enter) and `slips` (formulas with a mistake, of
+# slips-cases.txt); -Cases names another file for `signs` or `slips`. Alerts
+# are off, as they stay on a private desktop, so Excel takes its own
+# correction of a slip without asking: which ones it asks about first is not
+# told. `REFUSED` is an entry whose message had to be closed.
 #
 # Ctrl and Alt are set in the state Excel's thread reads, since a posted
 # key alone changes none.
-param([ValidateSet('text', 'signs', 'undo', 'slips')] [string[]] $Only = @('text', 'signs', 'undo', 'slips'))
+param([ValidateSet('text', 'signs', 'words', 'undo', 'slips')] [string[]] $Only = @('text', 'signs', 'words', 'undo', 'slips'), [string] $Cases = '')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\own-excel.ps1"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -202,8 +204,10 @@ try {
     if ($Only -contains 'signs') {
         '--- signs'
         $c = (At 'K6')
-        foreach ($e in '+A5', '-A5', '+A5*2', '@SUM(A5)', '-abc', '+49 30 123', '+', '-', '@ann', '-(2', '+SUM(A5', '- milk', '+49 (0) 30 123') {
-            Fresh; (At 'A5').Value2 = 4; Begin $c $e; "$e | $(Enter-It $c)"
+        foreach ($e in [IO.File]::ReadAllLines($(if ($Cases) { $Cases } else { "$PSScriptRoot\signs-cases.txt" }))) {
+            if (-not $e -or $e.StartsWith('#')) { continue }
+            Fresh; (At 'A5').Value2 = 4; (At 'A6').Value2 = 5
+            Begin $c $e; "$e`t$(Enter-It $c)"
         }
         # A reference pointed at with the arrows, in a text cell too.
         foreach ($e in '-', '=1+') {
@@ -212,6 +216,37 @@ try {
         Fresh
         Begin $c '+'; Key $up; Step '+ Up'; Key $escape; Key $escape
         Begin $c '@SUM('; Key $up; Step '@SUM( Up'; Key $escape; Key $escape
+        Begin $c '@'; Key $up; "  @ Up -> [$(Bar)] $(Enter-It $c)"
+        [void] $wb.Names.Add('rate', '=0.5')
+        foreach ($e in '@rate', '@rate*2', '-rate') { Fresh; Begin $c $e; "$e, a name | $(Enter-It $c)" }
+    }
+
+    if ($Only -contains 'words') {
+        '--- entries begun with a sign that a text above suggests or a correction changes'
+        $c = (At 'K6')
+        foreach ($p in @("'- milk", '- m'), @("'@ann", '@a'), @("'+49 30 123", '+4'), @("'-item", '-'), @("'1-2 b", '1-')) {
+            Fresh; (At 'K5').Formula = $p[0]; Begin $c $p[1]; Step "$($p[1]) under $($p[0])"; "  $(Enter-It $c)"
+        }
+        foreach ($e in 'see (c) ', 'see (e)*2', 'see teh ', '-teh ', '- teh ', '+(e)*2', '=(e)*2', '- (c) ', '@teh ', '=teh ', '="teh "', '="(c)"', '="a"&"(c) ') {
+            Fresh; Begin $c $e; Step $e; Key $escape; Key $escape
+        }
+        '--- one entry in two sheets, the other one formatted as Text, then this one'
+        $other = $wb.Worksheets.Add([Type]::Missing, $s)
+        foreach ($text in $other, $s) {
+            Fresh; [void] $other.Cells.Clear(); $text.Range('B2').NumberFormat = '@'
+            [void] $s.Select(); [void] $other.Select($false); [void] $s.Activate()
+            Begin (At 'B2') '007'; Key $enter; Start-Sleep -Milliseconds 400
+            [void] $s.Select()
+            "$($text.Name) is Text | $(Held (At 'B2')) | $(Held $other.Range('B2'))"
+        }
+        # Ctrl+Enter over B2:B3, B2 being Text in the one, then the other.
+        foreach ($text in $other, $s) {
+            Fresh; [void] $other.Cells.Clear(); $text.Range('B2').NumberFormat = '@'
+            [void] $s.Select(); [void] $other.Select($false); [void] $s.Activate()
+            Begin (At 'B2:B3') '007'; With $ctrl $enter; Start-Sleep -Milliseconds 400
+            [void] $s.Select()
+            "Ctrl+Enter, $($text.Name) | $(Held (At 'B2')) | $(Held (At 'B3')) | $(Held $other.Range('B2')) | $(Held $other.Range('B3'))"
+        }
     }
 
     if ($Only -contains 'undo') {
@@ -248,12 +283,26 @@ try {
         Run '' @('=1+', '{UP}', '{UP}', '+', '{UP}', '{Z}', '{Z}', '{Z}', '{Z}')
         Run '' @('teh ', '{Z}', '{Z}')
         Run '' @('one', '{Z}', 'two', '{Y}')
+        # Where the caret is, and what is selected: the last key shows it.
+        Run 'one two' @('{F2}', '{HOME}', 'a', '{Z}', 'q')
+        Run 'one two' @('{F2}', '{HOME}', 'a', '{Z}', '{Y}', 'q')
+        Run 'one two' @('{F2}', '{HOME}', '{DEL}', '{Z}', 'q')
+        Run 'one' @('{F2}', '{SLEFT}', '{SLEFT}', 'w', '{Z}', 'q')
+        Run 'one' @('{F2}', '{SLEFT}', '{SLEFT}', '{DEL}', '{Z}', 'q')
+        Run 'one' @('{F2}', '{SLEFT}', '{SLEFT}', '{BS}', '{Z}', 'q')
+        Run 'one' @('{F2}', '{BS}', '{Z}', 'q')
+        Run 'one' @('{F2}', '{BS}', '{BS}', '{Z}', 'q')
+        Run 'one' @('{F2}', '{HOME}', '{DEL}', '{DEL}', '{Z}', '{Z}', 'q')
+        Run 'one' @('{F2}', '{HOME}', '{DEL}', '{Z}', '{Y}', 'q')
+        Run 'keep' @('x', '{Z}', 'q')
+        Run 'keep' @('x', '{Z}', '{Y}', 'q')
+        Run '=A1+B2' @('{F2}', '{F4}', '{Z}', 'q')
     }
 
     if ($Only -contains 'slips') {
         '--- formulas with a mistake'
         $c = (At 'C5')
-        foreach ($e in [IO.File]::ReadAllLines("$PSScriptRoot\slips-cases.txt")) {
+        foreach ($e in [IO.File]::ReadAllLines($(if ($Cases) { $Cases } else { "$PSScriptRoot\slips-cases.txt" }))) {
             if (-not $e -or $e.StartsWith('#')) { continue }
             Fresh; foreach ($i in 1..3) { (At "A$i").Value2 = $i }
             Begin $c $e
