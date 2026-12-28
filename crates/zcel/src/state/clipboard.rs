@@ -1228,7 +1228,11 @@ impl GridState {
                 self.moving_data_tables = Some(before);
             }
         }
-        self.apply_inputs_with(edits, layers);
+        if special.operation == Operation::None {
+            self.place_inputs_with(edits, layers);
+        } else {
+            self.apply_inputs_with(edits, layers);
+        }
         // No step was pushed to carry the tables' move: it is put back.
         if let Some(before) = self.moving_data_tables.take() {
             before.restore(&mut self.book);

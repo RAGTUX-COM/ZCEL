@@ -819,6 +819,9 @@ pub struct Book {
     /// Numbers are stored as their cells' formats show them: Excel's
     /// "Set precision as displayed" (see `precision.rs`).
     precision_as_displayed: bool,
+    /// Numbers written now are ones a cell held, which are not rounded
+    /// again ([`Book::restore_inputs`]).
+    digits_stand: bool,
     /// Which day the book's date serials count from.
     date_system: DateSystem,
     /// The sheet that was in front when the book was loaded or last saved.
@@ -918,6 +921,7 @@ impl Book {
             settings: calc::CalcSettings::default(),
             ref_style: crate::RefStyle::A1,
             precision_as_displayed: false,
+            digits_stand: false,
             active_sheet: None,
             line_moves: views::LineMoves::default(),
             custom_views: Vec::new(),
@@ -1994,7 +1998,7 @@ impl Book {
             };
             grid.cells.insert(addr.at, cell);
         }
-        if self.precision_as_displayed {
+        if self.precision_as_displayed && !self.digits_stand {
             self.store_as_displayed(addr);
         }
     }

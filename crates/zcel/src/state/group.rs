@@ -461,7 +461,7 @@ impl GridState {
         if edits.is_empty() && layers.is_none() {
             return;
         }
-        let inverse = self.book.apply_inputs(&edits);
+        let inverse = self.book.restore_inputs(&edits);
         self.revision += 1;
         self.push_change(Change {
             edits: inverse,

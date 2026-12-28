@@ -42,10 +42,11 @@ impl GridState {
         };
         let areas = self.areas_to_format();
         self.book.set_style_on(self.sheet, &areas, patch);
-        if let Some(format) = format {
-            self.book.set_format_on(self.sheet, &areas, format);
-        }
-        let rounded = self.round_to_formats(areas);
+        let rounded = self.round_to_formats(areas, |s, areas| {
+            if let Some(format) = format {
+                s.book.set_format_on(s.sheet, areas, format);
+            }
+        });
         self.revision += 1;
         self.push_change(Change {
             formats: Some(FormatStep::Layers(previous)),

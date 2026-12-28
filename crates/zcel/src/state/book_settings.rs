@@ -53,7 +53,10 @@ impl GridState {
         if settings == self.book_settings() || !self.commit() {
             return;
         }
-        let step = self.put_settings(settings, &[]);
+        let was = self.book_settings();
+        self.put_style_and_dates(settings);
+        let numbers = self.book.set_precision_as_displayed(settings.as_displayed);
+        let step = SettingsStep { was, numbers };
         self.revision += 1;
         self.push_change(Change {
             settings: Some(step),
@@ -61,37 +64,33 @@ impl GridState {
         });
     }
 
-    fn put_settings(
-        &mut self,
-        to: BookSettings,
-        numbers: &[(SheetId, CellRef, CellInput)],
-    ) -> SettingsStep {
-        let was = self.book_settings();
+    fn put_style_and_dates(&mut self, to: BookSettings) {
         self.book.set_reference_style(to.style);
         self.book.set_date_system(to.dates);
-        let rounded = self.book.set_precision_as_displayed(to.as_displayed);
-        // With the setting off again the numbers go back whole.
-        if was.as_displayed && !to.as_displayed {
-            self.book.apply_inputs(numbers);
-        }
-        SettingsStep {
-            was,
-            numbers: rounded,
-        }
     }
 
     pub(super) fn revert_settings(&mut self, step: SettingsStep) -> SettingsStep {
-        self.put_settings(step.was, &step.numbers)
+        let was = self.book_settings();
+        self.put_style_and_dates(step.was);
+        let numbers = (self.book).restore_precision(step.was.as_displayed, &step.numbers);
+        SettingsStep { was, numbers }
     }
 
-    /// The number formats of `areas` changed: with precision as displayed
-    /// the numbers there are rounded to them, for the same step to undo.
-    pub(super) fn round_to_formats(&mut self, areas: Vec<CellRange>) -> Option<RoundedStep> {
+    /// Changes the number formats of `areas` by `change`: with precision as
+    /// displayed the numbers there that get another are rounded to it, for
+    /// the same step to undo.
+    pub(super) fn round_to_formats(
+        &mut self,
+        areas: Vec<CellRange>,
+        change: impl FnOnce(&mut Self, &[CellRange]),
+    ) -> Option<RoundedStep> {
+        let formats = self.book.formats_of_numbers(self.sheet, &areas);
+        change(self, &areas);
         if !self.book.precision_as_displayed() {
             return None;
         }
         let sheet = self.sheet;
-        let numbers = self.book.round_to_formats(sheet, &areas);
+        let numbers = self.book.round_to_formats(sheet, &areas, &formats);
         Some(RoundedStep {
             sheet,
             areas,
@@ -102,8 +101,7 @@ impl GridState {
     /// Puts back what a change of formats rounded, once the formats are
     /// back.
     pub(super) fn revert_rounded(&mut self, step: RoundedStep) -> RoundedStep {
-        let numbers = self.book.apply_inputs(&step.numbers);
-        self.book.round_to_formats(step.sheet, &step.areas);
+        let numbers = (self.book).restore_rounded(step.sheet, &step.areas, &step.numbers);
         RoundedStep { numbers, ..step }
     }
 
@@ -276,6 +274,93 @@ mod tests {
         assert_eq!(number(&s, "A2"), 3.);
         s.undo();
         assert_eq!(number(&s, "A2"), 2.6);
+    }
+
+    /// A file's numbers may have more digits than they show. Undo gives
+    /// them back as they were, whatever was done to them.
+    #[test]
+    fn undo_rounds_nothing_a_file_left_whole() {
+        let mut s = state(&[("A1", "1.26"), ("A2", "=A1*2"), ("B1", "7")]);
+        s.select(at("A1"), false);
+        s.set_number_format(NumberFormat::new("0.0"));
+        s.book.read_precision_as_displayed();
+        let off = BookSettings {
+            as_displayed: false,
+            ..s.book_settings()
+        };
+        type Step = fn(&mut GridState, BookSettings);
+        let steps: [(&str, Step); 5] = [
+            ("typed over", |s, _| {
+                s.type_text("5.55");
+                assert!(s.commit());
+            }),
+            ("cleared", |s, _| s.delete()),
+            ("another format", |s, _| {
+                s.set_number_format(NumberFormat::new("0"));
+            }),
+            ("a style", |s, _| {
+                s.set_number_format(NumberFormat::general());
+            }),
+            ("the setting", |s, off| s.set_book_settings(off)),
+        ];
+        for (what, step) in steps {
+            s.select(at("A1"), false);
+            step(&mut s, off);
+            let after = s.value(at("A1")).cloned();
+            for _ in 0..2 {
+                s.undo();
+                assert_eq!(number(&s, "A1"), 1.26, "{what}");
+                assert_eq!(number(&s, "A2"), 2.52, "{what}");
+                assert!(s.book_settings().as_displayed, "{what}");
+                s.redo();
+                assert_eq!(s.value(at("A1")).cloned(), after, "{what}");
+            }
+            s.undo();
+        }
+    }
+
+    /// As Excel has it: what is moved, copied, filled or sorted, and a
+    /// format that is the one there was, leave a file's numbers whole.
+    #[test]
+    fn only_typing_and_a_new_format_round() {
+        let mut s = state(&[("A1", "2.26"), ("A2", "1.26"), ("D1", "7.77")]);
+        let formatted = CellRange::new(at("A1"), at("F9"));
+        s.book
+            .set_format(s.sheet, formatted, NumberFormat::new("0.0"));
+        s.book.read_precision_as_displayed();
+        s.select(at("A1"), false);
+        s.set_number_format(NumberFormat::new("0.0"));
+        assert_eq!(number(&s, "A1"), 2.26);
+        s.select(at("A1"), false);
+        s.select(at("A2"), true);
+        s.sort_by_active(false).unwrap();
+        assert_eq!((number(&s, "A1"), number(&s, "A2")), (1.26, 2.26));
+        s.fill_to(CellRange::new(at("A1"), at("A4")));
+        assert_eq!((number(&s, "A3"), number(&s, "A4")), (3.26, 4.26));
+
+        s.select(at("D1"), false);
+        let text = s.copy(false);
+        s.select(at("E1"), false);
+        s.paste(text.as_deref());
+        assert_eq!(number(&s, "E1"), 7.77);
+        s.select(at("D1"), false);
+        let text = s.copy(true);
+        s.select(at("F1"), false);
+        s.paste(text.as_deref());
+        assert_eq!(number(&s, "F1"), 7.77);
+        s.insert_lines(zcel_core::Axis::Rows).unwrap();
+        assert_eq!(number(&s, "F2"), 7.77);
+
+        // And typing rounds, to a format the cell had from typing too.
+        s.set_cell(at("B2"), "1.268").unwrap();
+        assert_eq!(number(&s, "B2"), 1.3);
+        s.set_cell(at("H1"), "$2.50").unwrap();
+        s.select(at("H1"), false);
+        s.type_text("1.268");
+        assert!(s.commit());
+        assert_eq!(number(&s, "H1"), 1.27);
+        s.undo();
+        assert_eq!(number(&s, "H1"), 2.5);
     }
 
     #[test]

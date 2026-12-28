@@ -640,8 +640,7 @@ fn precision_as_displayed_matches_excel() {
 
     // Turning the setting off and putting back what was rounded is the undo.
     assert!(rounded.len() > 300, "{}", rounded.len());
-    book.set_precision_as_displayed(false);
-    book.apply_inputs(&rounded);
+    book.restore_precision(false, &rounded);
     let mut fresh = Book::new();
     for (row, fields) in (0u32..).zip(&rows) {
         // What typing the number gives without the setting.

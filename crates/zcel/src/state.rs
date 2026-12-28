@@ -3358,6 +3358,30 @@ impl GridState {
         }
         let view = self.view();
         let inverse = self.book.apply_inputs(&edits);
+        self.push_inputs(inverse, formats, view);
+    }
+
+    /// [`GridState::apply_inputs_with`] for cells that come from others as
+    /// they are: precision as displayed does not round them, as in Excel.
+    fn place_inputs_with(
+        &mut self,
+        edits: Vec<(SheetId, CellRef, CellInput)>,
+        formats: Option<FormatLayers>,
+    ) {
+        if edits.is_empty() && formats.is_none() {
+            return;
+        }
+        let view = self.view();
+        let inverse = self.book.restore_inputs(&edits);
+        self.push_inputs(inverse, formats, view);
+    }
+
+    fn push_inputs(
+        &mut self,
+        inverse: Vec<(SheetId, CellRef, CellInput)>,
+        formats: Option<FormatLayers>,
+        view: View,
+    ) {
         self.revision += 1;
         self.push_change(Change {
             edits: inverse,
@@ -3417,6 +3441,9 @@ impl GridState {
         let before = FormatLayers::capture(&self.book, self.sheet);
         for (range, format) in formats {
             self.book.set_format(self.sheet, range, format);
+            // What was typed there; undo has what was there before it.
+            self.book
+                .round_to_formats(self.sheet, &[range], &HashMap::new());
         }
         if let Some(change) = self.undo.last_mut() {
             change.formats.get_or_insert(FormatStep::Layers(before));
@@ -3433,8 +3460,9 @@ impl GridState {
         }
         let previous = FormatLayers::capture(&self.book, self.sheet);
         let areas = self.areas_to_format();
-        self.book.set_format_on(self.sheet, &areas, format);
-        let rounded = self.round_to_formats(areas);
+        let rounded = self.round_to_formats(areas, |s, areas| {
+            s.book.set_format_on(s.sheet, areas, format);
+        });
         self.revision += 1;
         self.push_change(Change {
             formats: Some(FormatStep::Layers(previous)),
@@ -3702,7 +3730,7 @@ impl GridState {
             .rev()
             .map(|step| self.revert_name(step))
             .collect();
-        let edits = self.book.apply_inputs(&change.edits);
+        let edits = self.book.restore_inputs(&change.edits);
         // Read before the layers go back, which hold a sheet's
         // conditional formats too.
         let rules = change.rules.iter();
