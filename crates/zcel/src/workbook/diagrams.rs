@@ -8,11 +8,11 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Bounds, Context, Div, KeyBinding, Pixels, RenderImage, SharedString, Stateful,
-    Window, actions, canvas, div, point, prelude::*, px, size,
+    Action, AnyElement, Bounds, Context, Div, KeyBinding, Menu, MenuItem, Pixels, RenderImage,
+    SharedString, Stateful, Window, actions, canvas, div, point, prelude::*, px, size,
 };
-use zcel_core::{DrawingId, TextBuffer};
-use zcel_io::diagrams::OwnLayout;
+use zcel_core::{Diagram, DrawingId, TextBuffer};
+use zcel_io::diagrams::{Design, OwnColors, OwnLayout, OwnStyle, is_right_to_left};
 use zcel_io::{FontBook, raster};
 
 use super::dialog_field::{column, error_line, row};
@@ -27,6 +27,40 @@ actions!(
     [InsertSmartArt, EditSmartArt, DemoteLine, PromoteLine]
 );
 
+/// Gives the selected diagram a design.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = zcel, no_json)]
+pub struct DesignSmartArt {
+    pub design: Design,
+}
+
+/// What the menu of the diagram `on` has besides its text.
+pub(super) fn design_menu(on: &Diagram) -> [MenuItem; 3] {
+    let item = |name: String, design| {
+        MenuItem::action(SharedString::from(name), DesignSmartArt { design })
+    };
+    let menu = |name: &'static str, items| {
+        MenuItem::submenu(Menu {
+            disabled: false,
+            name: name.into(),
+            items,
+        })
+    };
+    let colors = OwnColors::ALL.map(|c| item(c.name(), Design::Colors(c)));
+    let styles = OwnStyle::ALL.map(|s| item(s.name().to_owned(), Design::Style(s)));
+    let is_back = is_right_to_left(on);
+    let way = if is_back {
+        "Left to Right"
+    } else {
+        "Right to Left"
+    };
+    [
+        menu("Change Colors", colors.into()),
+        menu("SmartArt Styles", styles.into()),
+        item(way.to_owned(), Design::RightToLeft(!is_back)),
+    ]
+}
+
 const LIST_W: f32 = 150.;
 const TEXT_W: f32 = 240.;
 const BODY_H: f32 = 260.;
@@ -36,6 +70,10 @@ const ROW_IDS: usize = 1200;
 /// What a new diagram says until something is typed over it.
 const SAMPLE: &str = "First\nSecond\nThird";
 const HELP: &str = "Press Enter for a new line, and Alt+Shift+Right or Left to change its level.";
+
+/// What is said of a diagram whose shapes stay where they are.
+const LOOSE: &str = "zcel does not follow this layout closely. Where only words change, the shapes and \
+     the size of the text stay as they are until Excel opens the workbook.";
 
 /// Where its own keys go before those of text.
 const KEYS: &str = "SmartArtText";
@@ -67,6 +105,8 @@ pub(super) struct DiagramDialog {
     lines: TextBuffer,
     /// Whether typing goes to the lines, and not the list.
     in_lines: bool,
+    /// Whether zcel cannot lay it out.
+    is_loose: bool,
     error: Option<&'static str>,
     preview: RefCell<Preview>,
 }
@@ -145,6 +185,14 @@ impl Workbook {
             this.open_form(diagram_form(None, SAMPLE.to_owned()), window, cx);
             this.edit_diagram_dialog(cx, |d| d.lines.select_all());
         }))
+        .on_action(cx.listener(|this, action: &DesignSmartArt, _, cx| {
+            let mut done = Ok(());
+            this.apply(cx, |s| done = s.design_diagram(action.design));
+            if let Err(why) = done {
+                this.notice = Some(Notice::error(why));
+                cx.notify();
+            }
+        }))
         .on_action(cx.listener(|this, _: &EditSmartArt, window, cx| {
             if let Some((id, _)) = this.state.selected_diagram() {
                 this.edit_smartart(id, window, cx);
@@ -170,6 +218,8 @@ impl Workbook {
         if may {
             let form = diagram_form(Some(id), typed_lines(&diagram.outline));
             self.open_form(form, window, cx);
+            let is_loose = !self.state.follows_diagram(id);
+            self.edit_diagram_dialog(cx, |d| d.is_loose = is_loose);
         }
         true
     }
@@ -380,6 +430,7 @@ impl Workbook {
                     ),
             )
             .child(div().mt_1().child(HELP))
+            .children(d.is_loose.then(|| div().mt_1().child(LOOSE)))
             .children(error_line(d.error.or(failed)))
             .child(dialog::buttons([
                 dialog::default_button("OK", cx, Self::apply_diagram),
@@ -402,6 +453,7 @@ fn diagram_form(on: Option<DrawingId>, lines: String) -> Form {
         layout: OwnLayout::Blocks,
         lines: TextBuffer::new(lines),
         in_lines: true,
+        is_loose: false,
         error: None,
         preview: RefCell::default(),
     }))
@@ -524,6 +576,35 @@ mod tests {
         assert_eq!(count, 1);
         wb.update(vcx, |wb, cx| wb.update(cx, |s| s.select_drawing(Some(id))));
         assert_eq!(lines(&wb, vcx), "Plan\n    Ask\n    Listen\nBuild");
+    }
+
+    #[gpui::test]
+    fn the_menu_of_a_diagram_changes_its_design(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| s.insert_diagram(OwnLayout::Steps, "A\nB").unwrap());
+        });
+        let diagram = |vcx: &mut VisualTestContext| {
+            wb.read_with(vcx, |wb, _| wb.state.selected_diagram().unwrap().1)
+        };
+        let names = |on: &Diagram| {
+            let name = |item: MenuItem| match item {
+                MenuItem::Action { name, .. } => name.to_string(),
+                MenuItem::Submenu(menu) => format!("{} {}", menu.name, menu.items.len()),
+                _ => String::new(),
+            };
+            design_menu(on).map(name)
+        };
+        let usual = ["Change Colors 14", "SmartArt Styles 4", "Right to Left"];
+        assert_eq!(names(&diagram(vcx)), usual);
+        let was = diagram(vcx);
+        vcx.dispatch_action(DesignSmartArt {
+            design: Design::RightToLeft(true),
+        });
+        vcx.run_until_parked();
+        let now = diagram(vcx);
+        assert_ne!(was, now);
+        assert_eq!(names(&now)[2], "Left to Right");
     }
 
     #[test]

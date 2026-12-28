@@ -31,9 +31,18 @@
         <dgm:varLst>
           <dgm:bulletEnabled val="1"/>
         </dgm:varLst>
-        <dgm:alg type="tx">
-          <dgm:param type="parTxLTRAlign" val="l"/>
-        </dgm:alg>
+        <dgm:choose name="side the words are on">
+          <dgm:if name="way as read" func="var" arg="dir" op="equ" val="norm">
+            <dgm:alg type="tx">
+              <dgm:param type="parTxLTRAlign" val="l"/>
+            </dgm:alg>
+          </dgm:if>
+          <dgm:else name="other way">
+            <dgm:alg type="tx">
+              <dgm:param type="parTxLTRAlign" val="r"/>
+            </dgm:alg>
+          </dgm:else>
+        </dgm:choose>
         <dgm:shape type="roundRect" r:blip="">
           <dgm:adjLst>
             <dgm:adj idx="1" val="0.12"/>

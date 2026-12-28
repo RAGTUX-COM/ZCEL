@@ -4,9 +4,13 @@
 use std::sync::Arc;
 
 use zcel_core::diagram::{Outline, matched};
-use zcel_core::{Anchor, Diagram, Drawing, DrawingId, DrawingKind, Follows, Marker};
+use zcel_core::{
+    Anchor, Diagram, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Follows, Marker,
+};
 use zcel_io::FontBook;
-use zcel_io::diagrams::{DiagramError, OwnLayout, new_diagram, with_outline};
+use zcel_io::diagrams::{
+    Design, DiagramError, OwnLayout, follows, new_diagram, resized, with_design, with_outline,
+};
 
 use super::GridState;
 use super::drawings::Rect;
@@ -158,6 +162,70 @@ impl GridState {
         });
         Ok(())
     }
+
+    /// Whether zcel lays the diagram `id` out as its file has it.
+    pub fn follows_diagram(&self, id: DrawingId) -> bool {
+        let drawing = self.book.drawing(self.sheet, id);
+        drawing.is_some_and(|d| follows(&self.book, self.sheet, d, FontBook::system()))
+    }
+
+    /// Gives the selected diagram other colours, another style or the
+    /// other way, as one step. A protected sheet refuses.
+    pub fn design_diagram(&mut self, design: Design) -> Result<(), &'static str> {
+        let Some((id, was)) = self.selected_diagram() else {
+            return Ok(());
+        };
+        if !self.may_change_all(&[id]) {
+            return Ok(());
+        }
+        let Some(drawing) = self.book.drawing(self.sheet, id) else {
+            return Ok(());
+        };
+        let fonts = FontBook::system();
+        let new = with_design(&self.book, self.sheet, drawing, design, fonts);
+        let new = new.map_err(|error| match error {
+            DiagramError::Layout => {
+                "zcel does not follow this layout, so only its lines can be retyped"
+            }
+            other => why(other),
+        })?;
+        // What shows nothing new is no step.
+        if !matches!(&new.kind, DrawingKind::Diagram(now) if *now == was) {
+            self.drawing_step(|s| {
+                s.book.set_drawing(s.sheet, new);
+            });
+        }
+        Ok(())
+    }
+
+    /// Lays out anew the diagrams of the sheet that are larger or smaller
+    /// than they were in `before`, as Excel does. Those of a layout zcel
+    /// does not follow keep their shapes.
+    pub(super) fn lay_out_sized(&mut self, before: &DrawingSnapshot) {
+        let zoom = self.zoom();
+        let size = |anchor: &Anchor| {
+            let rect = self.anchor_rect(anchor);
+            (rect.w / zoom, rect.h / zoom)
+        };
+        let sized = before.drawings(self.sheet).filter_map(|was| {
+            let now = self.book.drawing(self.sheet, was.id)?;
+            let (DrawingKind::Diagram(old), DrawingKind::Diagram(new)) = (&was.kind, &now.kind)
+            else {
+                return None;
+            };
+            let (from, to) = (size(&was.anchor), size(&now.anchor));
+            // One moved is over other cells, which may round it otherwise.
+            let is_sized = (from.0 - to.0).abs() > 1. || (from.1 - to.1).abs() > 1.;
+            if !is_sized || !Arc::ptr_eq(old, new) {
+                return None;
+            }
+            resized(&self.book, self.sheet, now, &was.anchor, FontBook::system())
+        });
+        let sized: Vec<Drawing> = sized.collect();
+        for new in sized {
+            self.book.set_drawing(self.sheet, new);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -241,6 +309,98 @@ mod tests {
         assert_eq!(s.drawings().count(), 0);
     }
 
+    /// How far the shapes of the one diagram reach, in EMU.
+    fn reach(s: &GridState) -> (f64, f64) {
+        let drawing = s.drawings().next().unwrap();
+        let DrawingKind::Diagram(diagram) = &drawing.kind else {
+            panic!("{:?}", drawing.kind);
+        };
+        let zcel_core::shape::ObjectKind::Group { members, .. } = &diagram.object.kind else {
+            panic!("no shapes");
+        };
+        members.iter().fold((0., 0.), |(x, y): (f64, f64), m| {
+            (x.max(m.place.x + m.place.w), y.max(m.place.y + m.place.h))
+        })
+    }
+
+    #[test]
+    fn a_sized_diagram_is_laid_out_in_its_size_in_the_same_step() {
+        let mut s = GridState::new(Book::new());
+        s.insert_diagram(OwnLayout::Bars, "Plan\nBuild").unwrap();
+        let (id, was) = s.selected_diagram().unwrap();
+        let old = reach(&s);
+        let (w, h) = s.object_size().unwrap();
+        s.size_drawings(Some(w * 2.), Some(h * 1.5));
+        let new = reach(&s);
+        assert!((new.0 / old.0 - 2.).abs() < 0.02, "{old:?} {new:?}");
+        assert!(new.1 > old.1 * 1.2, "{old:?} {new:?}");
+        // By a corner, and by so little that a retyped line would not.
+        let mut rect = s.anchor_rect(&s.selected_drawing().unwrap().anchor);
+        rect.w *= 1.1;
+        s.place_drawing(id, rect);
+        assert!((reach(&s).0 / new.0 - 1.1).abs() < 0.02);
+        s.undo();
+        assert_eq!(reach(&s), new);
+        s.undo();
+        s.select_drawing(Some(id));
+        assert_eq!(s.selected_diagram().unwrap().1, was);
+        // One moved stays as it is drawn.
+        s.move_drawings(40., 40.);
+        s.select_drawing(Some(id));
+        assert!(Arc::ptr_eq(&s.selected_diagram().unwrap().1, &was));
+        assert_eq!(s.drawings().count(), 1);
+    }
+
+    #[test]
+    fn a_diagram_is_given_a_design_in_a_step() {
+        use zcel_io::diagrams::{OwnColors, OwnStyle, is_right_to_left};
+        let mut s = GridState::new(Book::new());
+        s.insert_diagram(OwnLayout::Steps, "Plan\nBuild").unwrap();
+        let (id, was) = s.selected_diagram().unwrap();
+        for design in [
+            Design::Colors(OwnColors::Colorful),
+            Design::Style(OwnStyle::Strong),
+            Design::RightToLeft(true),
+        ] {
+            let before = s.selected_diagram().unwrap().1;
+            s.design_diagram(design).unwrap();
+            let after = s.selected_diagram().unwrap().1;
+            assert_ne!(before, after, "{design:?}");
+            // The same again is no step.
+            s.design_diagram(design).unwrap();
+            assert!(Arc::ptr_eq(&after, &s.selected_diagram().unwrap().1));
+        }
+        assert!(is_right_to_left(&s.selected_diagram().unwrap().1));
+        for _ in 0..3 {
+            s.undo();
+        }
+        s.select_drawing(Some(id));
+        assert_eq!(s.selected_diagram().unwrap().1, was);
+        s.undo();
+        assert_eq!(s.drawings().count(), 0);
+    }
+
+    #[test]
+    fn a_final_workbook_keeps_its_diagrams() {
+        let mut s = GridState::new(Book::new());
+        s.insert_diagram(OwnLayout::Cycle, "Plan\nBuild").unwrap();
+        let (id, was) = s.selected_diagram().unwrap();
+        let anchor = s.selected_drawing().unwrap().anchor;
+        s.set_final(true);
+        let _ = s.retype_diagram(id, "Other");
+        let _ = s.insert_diagram(OwnLayout::Cycle, "More");
+        s.select_drawing(Some(id));
+        let _ = s.design_diagram(Design::RightToLeft(true));
+        s.size_drawings(Some(900.), None);
+        s.delete_drawing();
+        assert_eq!(s.drawings().count(), 1);
+        let now = s.book.drawing(s.sheet(), id).unwrap();
+        assert_eq!(
+            (&now.kind, now.anchor),
+            (&DrawingKind::Diagram(was), anchor)
+        );
+    }
+
     #[test]
     fn a_protected_sheet_keeps_its_diagrams() {
         let mut s = GridState::new(Book::new());
@@ -249,6 +409,9 @@ mod tests {
         s.protect_sheet(zcel_core::SheetProtection::default(), "");
         s.retype_diagram(id, "Other").unwrap();
         assert!(s.take_refusal().is_some());
+        s.select_drawing(Some(id));
+        s.design_diagram(Design::RightToLeft(true)).unwrap();
+        s.size_drawings(Some(900.), None);
         let now = s.book.drawing(s.sheet(), id).unwrap();
         assert_eq!(now.kind, DrawingKind::Diagram(was));
         s.insert_diagram(OwnLayout::Cycle, "More").unwrap();

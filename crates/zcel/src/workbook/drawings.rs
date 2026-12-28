@@ -624,11 +624,14 @@ impl Workbook {
                 MenuItem::separator(),
             ]
         });
-        let diagram = self.state.selected_diagram().map(|_| {
-            [
-                MenuItem::action("Edit Text\u{2026}", super::diagrams::EditSmartArt),
-                MenuItem::separator(),
-            ]
+        let diagram = self.state.selected_diagram().map(|(_, diagram)| {
+            let mut items = vec![MenuItem::action(
+                "Edit Text\u{2026}",
+                super::diagrams::EditSmartArt,
+            )];
+            items.extend(super::diagrams::design_menu(&diagram));
+            items.push(MenuItem::separator());
+            items
         });
         let format = self.state.is_control(id).then(|| {
             [
@@ -684,8 +687,8 @@ impl Workbook {
         self.open_menu(
             edit.into_iter()
                 .chain(format)
-                .chain(diagram)
                 .flatten()
+                .chain(diagram.into_iter().flatten())
                 .chain(copies.into_iter().flatten())
                 .chain(picture.into_iter().flatten())
                 .chain(text.into_iter().flatten())

@@ -8862,9 +8862,20 @@ under "Not planned" with its reason.
   - **M** More of SmartArt: pyramid, matrix, relationship and picture
     layouts of zcel's own, and Excel's layouts nearer than now. Done when
     the gallery has each of Excel's groups.
-  - **M** SmartArt Design: a diagram given another layout, other colours or
-    another style, turned right to left, and laid out anew when it is
-    sized. Done when Excel reads each change back.
+  - **M** SmartArt Design: ~~a diagram given other colours or another
+    style, turned right to left, and laid out anew when it is sized. Done
+    when Excel reads each change back.~~ Done 2026-12-27 in the menu of a
+    diagram and wherever its size is set (`with_design` and `resized` in
+    `zcel_io/src/package/drawings/diagrams.rs`), each one undo step:
+    Excel gives the names of the colours and the style, and Reverse, for
+    the six diagrams of the fixture, and has the five layouts of zcel's own
+    the other way round. Decided: the 14 sets of colours and the four
+    styles are zcel's own, so a diagram of Excel's that is given one no
+    longer has Excel's definition of its colours or style in the file. A
+    second reader went over all of SmartArt the same day; the tests are in
+    `zcel_io/tests/smartart_kept.rs`. Left: a diagram given another
+    layout; the SmartArt Design tab itself, with its KeyTips and folding
+    measured; one laid out anew when columns or rows under it are sized.
 - **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on
   recalculation belongs to the withdrawn data platform; if not, both
   behind a setting that is off, IMAGE drawing into a cell as pictures in

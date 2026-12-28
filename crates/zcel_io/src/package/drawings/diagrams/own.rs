@@ -87,7 +87,7 @@ enum Paint {
 /// The looks the standard's layouts name (21.4.7.20 has them as words any
 /// layout may use), so that a diagram given another layout elsewhere is
 /// painted there too.
-const LOOKS: [(&str, Paint); 32] = [
+const LOOKS: [(&str, Paint); 49] = [
     ("node0", Paint::Solid),
     ("node1", Paint::Solid),
     ("node2", Paint::Solid),
@@ -96,6 +96,9 @@ const LOOKS: [(&str, Paint); 32] = [
     ("lnNode1", Paint::Solid),
     ("vennNode1", Paint::Light),
     ("alignNode1", Paint::Solid),
+    ("fgImgPlace1", Paint::Light),
+    ("alignImgPlace1", Paint::Light),
+    ("bgImgPlace1", Paint::Light),
     ("asst0", Paint::Solid),
     ("asst1", Paint::Solid),
     ("asst2", Paint::Solid),
@@ -114,63 +117,184 @@ const LOOKS: [(&str, Paint); 32] = [
     ("parChTrans1D3", Paint::Line),
     ("parChTrans1D4", Paint::Line),
     ("callout", Paint::Line),
+    ("fgAcc0", Paint::Light),
     ("fgAcc1", Paint::Light),
+    ("fgAcc2", Paint::Light),
+    ("fgAcc3", Paint::Light),
+    ("fgAcc4", Paint::Light),
+    ("conFgAcc1", Paint::Light),
+    ("alignAcc1", Paint::Light),
+    ("trAlignAcc1", Paint::Light),
     ("bgAcc1", Paint::Light),
-    ("bgAccFollowNode1", Paint::Light),
+    ("solidFgAcc1", Paint::Light),
+    ("solidAlignAcc1", Paint::Light),
+    ("solidBgAcc1", Paint::Light),
+    ("fgAccFollowNode1", Paint::Light),
     ("alignAccFollowNode1", Paint::Light),
+    ("bgAccFollowNode1", Paint::Light),
     ("bgShp", Paint::Light),
+    ("dkBgShp", Paint::Solid),
+    ("trBgShp", Paint::Light),
+    ("fgShp", Paint::Light),
     ("revTx", Paint::Words),
 ];
 
-fn colors() -> String {
-    let accent = r#"<a:schemeClr val="accent1"/>"#;
-    let light = r#"<a:schemeClr val="accent1"><a:tint val="40000"/></a:schemeClr>"#;
-    let of =
-        |name: &str, color: &str| format!(r#"<a:schemeClr val="{name}">{color}</a:schemeClr>"#);
-    let none = of("lt1", r#"<a:alpha val="0"/>"#);
-    let (white, dark) = (of("lt1", ""), of("dk1", ""));
-    let labels: String = LOOKS
-        .iter()
-        .map(|(name, paint)| {
-            let (fill, line, words) = match paint {
-                Paint::Solid => (accent, white.as_str(), white.as_str()),
-                Paint::Light => (light, light, dark.as_str()),
-                Paint::Line => (accent, accent, dark.as_str()),
-                Paint::Words => (none.as_str(), none.as_str(), dark.as_str()),
-            };
-            format!(
-                r#"<dgm:styleLbl name="{name}"><dgm:fillClrLst meth="repeat">{fill}</dgm:fillClrLst><dgm:linClrLst meth="repeat">{line}</dgm:linClrLst><dgm:effectClrLst/><dgm:txLinClrLst/><dgm:txFillClrLst meth="repeat">{words}</dgm:txFillClrLst><dgm:txEffectClrLst/></dgm:styleLbl>"#
-            )
-        })
-        .collect();
-    format!(
-        r#"{PROLOG}<dgm:colorsDef xmlns:dgm="{DGM_NS}" xmlns:a="{A_NS}" uniqueId="urn:zcel.org/diagram/colors/accent1"><dgm:title val="Accent 1"/><dgm:desc val=""/><dgm:catLst><dgm:cat type="accent1" pri="100"/></dgm:catLst>{labels}</dgm:colorsDef>"#
-    )
+/// The colours of zcel's gallery: those of the theme, so that a diagram
+/// goes with the rest of the workbook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OwnColors {
+    /// The theme's dark colour for text.
+    Dark,
+    /// An accent for each shape in turn, from the second on.
+    Colorful,
+    /// Filled with one of the six accents.
+    Accent(u8),
+    /// White, with a line in the accent.
+    Outline(u8),
 }
 
-fn style() -> String {
-    let scene = r#"<dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d>"#;
-    let labels: String = LOOKS
-        .iter()
-        .map(|(name, paint)| {
-            let (line, fill, words) = match paint {
-                Paint::Solid => (2, 1, "lt1"),
-                Paint::Light => (0, 1, "dk1"),
-                Paint::Line => (2, 0, "tx1"),
-                Paint::Words => (0, 0, "tx1"),
-            };
-            let of = |tag: &str, n: u32| {
-                format!(r#"<a:{tag} idx="{n}"><a:scrgbClr r="0" g="0" b="0"/></a:{tag}>"#)
-            };
-            let (line, fill, effect) = (of("lnRef", line), of("fillRef", fill), of("effectRef", 0));
-            format!(
-                r#"<dgm:styleLbl name="{name}">{scene}<dgm:sp3d/><dgm:txPr/><dgm:style>{line}{fill}{effect}<a:fontRef idx="minor"><a:schemeClr val="{words}"/></a:fontRef></dgm:style></dgm:styleLbl>"#
-            )
-        })
-        .collect();
-    format!(
-        r#"{PROLOG}<dgm:styleDef xmlns:dgm="{DGM_NS}" xmlns:a="{A_NS}" uniqueId="urn:zcel.org/diagram/style/plain"><dgm:title val="Plain"/><dgm:desc val=""/><dgm:catLst><dgm:cat type="simple" pri="100"/></dgm:catLst>{scene}{labels}</dgm:styleDef>"#
-    )
+impl OwnColors {
+    pub const ALL: [Self; 14] = [
+        Self::Dark,
+        Self::Colorful,
+        Self::Accent(1),
+        Self::Accent(2),
+        Self::Accent(3),
+        Self::Accent(4),
+        Self::Accent(5),
+        Self::Accent(6),
+        Self::Outline(1),
+        Self::Outline(2),
+        Self::Outline(3),
+        Self::Outline(4),
+        Self::Outline(5),
+        Self::Outline(6),
+    ];
+
+    pub fn name(self) -> String {
+        match self {
+            Self::Dark => "Dark".to_owned(),
+            Self::Colorful => "Colorful".to_owned(),
+            Self::Accent(n) => format!("Accent {n}"),
+            Self::Outline(n) => format!("Accent {n} Outline"),
+        }
+    }
+
+    pub(super) fn id(self) -> String {
+        let name = self.name().to_lowercase().replace(' ', "");
+        format!("urn:zcel.org/diagram/colors/{name}")
+    }
+
+    /// The group the standard has for such colours.
+    pub(super) fn group(self) -> String {
+        match self {
+            Self::Dark => "mainScheme".to_owned(),
+            Self::Colorful => "colorful".to_owned(),
+            Self::Accent(n) | Self::Outline(n) => format!("accent{n}"),
+        }
+    }
+
+    pub(super) fn definition(self) -> String {
+        let of = |name: &str, change: &str| match change {
+            "" => format!(r#"<a:schemeClr val="{name}"/>"#),
+            _ => format!(r#"<a:schemeClr val="{name}">{change}</a:schemeClr>"#),
+        };
+        let bases: Vec<String> = match self {
+            Self::Dark => vec!["dk2".to_owned()],
+            Self::Colorful => (2..=6).map(|n| format!("accent{n}")).collect(),
+            Self::Accent(n) | Self::Outline(n) => vec![format!("accent{n}")],
+        };
+        let each = |change: &str| bases.iter().map(|b| of(b, change)).collect::<String>();
+        let (full, light) = (each(""), each(r#"<a:tint val="40000"/>"#));
+        let none = of("lt1", r#"<a:alpha val="0"/>"#);
+        let (white, dark) = (of("lt1", ""), of("dk1", ""));
+        let is_outline = matches!(self, Self::Outline(_));
+        let labels: String = LOOKS
+            .iter()
+            .map(|(name, paint)| {
+                let (fill, line, words) = match paint {
+                    Paint::Solid if is_outline => (&white, &full, &dark),
+                    Paint::Solid => (&full, &white, &white),
+                    Paint::Light => (&light, &light, &dark),
+                    Paint::Line => (&full, &full, &dark),
+                    Paint::Words => (&none, &none, &dark),
+                };
+                format!(
+                    r#"<dgm:styleLbl name="{name}"><dgm:fillClrLst meth="repeat">{fill}</dgm:fillClrLst><dgm:linClrLst meth="repeat">{line}</dgm:linClrLst><dgm:effectClrLst/><dgm:txLinClrLst/><dgm:txFillClrLst meth="repeat">{words}</dgm:txFillClrLst><dgm:txEffectClrLst/></dgm:styleLbl>"#
+                )
+            })
+            .collect();
+        let (id, name, group) = (self.id(), self.name(), self.group());
+        format!(
+            r#"{PROLOG}<dgm:colorsDef xmlns:dgm="{DGM_NS}" xmlns:a="{A_NS}" uniqueId="{id}"><dgm:title val="{name}"/><dgm:desc val=""/><dgm:catLst><dgm:cat type="{group}" pri="100"/></dgm:catLst>{labels}</dgm:colorsDef>"#
+        )
+    }
+}
+
+/// The styles of zcel's gallery: which of the theme's lines, fills and
+/// effects the shapes have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OwnStyle {
+    Plain,
+    Fine,
+    Soft,
+    Strong,
+}
+
+impl OwnStyle {
+    pub const ALL: [Self; 4] = [Self::Plain, Self::Fine, Self::Soft, Self::Strong];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Plain => "Plain",
+            Self::Fine => "Fine Lines",
+            Self::Soft => "Soft",
+            Self::Strong => "Strong",
+        }
+    }
+
+    pub(super) fn id(self) -> String {
+        let name = self.name().to_lowercase().replace(' ', "");
+        format!("urn:zcel.org/diagram/style/{name}")
+    }
+
+    pub(super) fn group(self) -> &'static str {
+        "simple"
+    }
+
+    pub(super) fn definition(self) -> String {
+        let scene = r#"<dgm:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></dgm:scene3d>"#;
+        // The line, the fill and the effect of what is filled.
+        let (thick, full, effect) = match self {
+            Self::Plain => (2, 1, 0),
+            Self::Fine => (1, 1, 0),
+            Self::Soft => (1, 2, 1),
+            Self::Strong => (1, 3, 3),
+        };
+        let labels: String = LOOKS
+            .iter()
+            .map(|(name, paint)| {
+                let (line, fill, effect, words) = match paint {
+                    Paint::Solid => (thick, full, effect, "lt1"),
+                    Paint::Light => (0, full, 0, "dk1"),
+                    Paint::Line => (thick, 0, 0, "tx1"),
+                    Paint::Words => (0, 0, 0, "tx1"),
+                };
+                let of = |tag: &str, n: u32| {
+                    format!(r#"<a:{tag} idx="{n}"><a:scrgbClr r="0" g="0" b="0"/></a:{tag}>"#)
+                };
+                let (line, fill) = (of("lnRef", line), of("fillRef", fill));
+                let effect = of("effectRef", effect);
+                format!(
+                    r#"<dgm:styleLbl name="{name}">{scene}<dgm:sp3d/><dgm:txPr/><dgm:style>{line}{fill}{effect}<a:fontRef idx="minor"><a:schemeClr val="{words}"/></a:fontRef></dgm:style></dgm:styleLbl>"#
+                )
+            })
+            .collect();
+        let (id, name, group) = (self.id(), self.name(), self.group());
+        format!(
+            r#"{PROLOG}<dgm:styleDef xmlns:dgm="{DGM_NS}" xmlns:a="{A_NS}" uniqueId="{id}"><dgm:title val="{name}"/><dgm:desc val=""/><dgm:catLst><dgm:cat type="{group}" pri="100"/></dgm:catLst>{scene}{labels}</dgm:styleDef>"#
+        )
+    }
 }
 
 /// The data of a diagram that says nothing yet.
@@ -215,8 +339,8 @@ pub fn new_diagram(
     let parts = [
         ("data", "Data", data(layout)),
         ("layout", "Layout", layout.definition().0.to_owned()),
-        ("quickStyle", "Style", style()),
-        ("colors", "Colors", colors()),
+        ("quickStyle", "Style", OwnStyle::Plain.definition()),
+        ("colors", "Colors", OwnColors::Accent(1).definition()),
         ("drawing", "", String::new()),
     ];
     let mut carried = Carried::default();

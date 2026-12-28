@@ -7,6 +7,7 @@ use zcel_core::shape::text::TextBody;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use zcel_core::diagram::definition::Definition;
 use zcel_core::diagram::{Layout, Outline};
 
 use super::super::super::{escape, shapes, unescape};
@@ -298,6 +299,68 @@ impl Data {
             .holding(self.named("spPr"));
         set_text(&mut point, text, &self.prefix);
         point
+    }
+
+    /// Says of the diagram itself which design it has: `keys` are the
+    /// attributes for its id and its group.
+    pub fn name_design(&mut self, keys: [&str; 2], values: [&str; 2]) -> Option<()> {
+        let set = self.named("prSet");
+        let points = &mut self.root.child_mut("ptLst")?.items;
+        let doc = points.iter_mut().find_map(|i| match i {
+            Item::Element(e) if kind_of(e) == PointKind::Doc => Some(e),
+            _ => None,
+        })?;
+        if doc.child("prSet").is_none() {
+            doc.items.insert(0, Item::Element(set));
+        }
+        let set = doc.child_mut("prSet")?;
+        for (key, value) in keys.into_iter().zip(values) {
+            set.tag.set(key, escape(value));
+        }
+        Some(())
+    }
+
+    /// Has the diagram go from right to left, or not: a setting of its
+    /// outermost shape, beside the others `definition` gives that.
+    pub fn set_way(&mut self, definition: &Definition, right_to_left: bool) -> Option<()> {
+        use zcel_core::diagram::definition::Item as Part;
+        let name = &definition.root.name;
+        let usual = definition.root.items.iter().find_map(|i| match i {
+            Part::Settings(list) => Some(list.as_slice()),
+            _ => None,
+        });
+        let mut vars = self.named("presLayoutVars");
+        for (key, value) in usual.unwrap_or_default() {
+            vars = vars.holding(self.named(key).with("val", escape(value)));
+        }
+        let dir = self.named("dir");
+        let points = &mut self.root.child_mut("ptLst")?.items;
+        let doc = points.iter().filter_map(Item::element);
+        let doc = doc.into_iter().find(|e| kind_of(e) == PointKind::Doc)?;
+        let doc = said(doc, "modelId");
+        let outer = points.iter_mut().find_map(|i| match i {
+            Item::Element(e) if kind_of(e) == PointKind::Pres => {
+                let set = e.child_mut("prSet")?;
+                (said(set, "presName") == *name && said(set, "presAssocID") == doc).then_some(set)
+            }
+            _ => None,
+        })?;
+        if outer.child("presLayoutVars").is_none() {
+            outer.items.insert(0, Item::Element(vars));
+        }
+        let vars = outer.child_mut("presLayoutVars")?;
+        if vars.child("dir").is_none() {
+            // The standard has it before these.
+            let late = ["hierBranch", "animOne", "animLvl", "resizeHandles"];
+            let at = vars.items.iter();
+            let at = at
+                .take_while(|i| i.element().is_none_or(|e| !late.contains(&e.name())))
+                .count();
+            vars.items.insert(at, Item::Element(dir));
+        }
+        let way = if right_to_left { "rev" } else { "norm" };
+        vars.child_mut("dir")?.tag.set("val", way);
+        Some(())
     }
 
     /// Makes the shapes those of `layout`, which `model`, the data as it is

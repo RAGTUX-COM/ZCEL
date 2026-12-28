@@ -1770,15 +1770,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   names; it has none of Excel's own. The text of any diagram is changed in
   a dialog and not in the shapes: a line's formatting is kept but cannot
   be changed, and Tab goes to the next control, Alt+Shift+Right setting a
-  line in. The layout, colours and style of a diagram, and a single shape
-  of it, cannot be changed. zcel lays a changed diagram out by the rules
+  line in. The menu of a diagram gives it other colours, another style and
+  the other way (Excel has them on a SmartArt Design tab, which zcel has
+  not): 14 sets of the theme's colours and four styles of zcel's own,
+  under its own names and not Excel's. The layout of a diagram, and a
+  single shape of it, cannot be changed. zcel lays a changed diagram out by the rules
   in the file, and a few of Excel's layouts come out some hundredths from
   where Excel has them, or more; Excel lays them out its own way at its
-  next change. Of a layout zcel does not follow, retyped text keeps the
-  size the old had, and lines cannot be added, removed or moved. No more
-  than 999 lines are taken. A diagram that is sized is laid out anew when
-  its text is next changed, and not at once as in Excel: until then the
-  shapes keep their size, or shrink together where they no longer fit. Its
+  next change. Of a layout zcel does not follow (a line in the dialog says
+  so), retyped text keeps the size and the shapes the old had until Excel
+  opens the workbook and lays it out; lines cannot be added, removed or
+  moved, nor the diagram given colours, a style or the other way. No more
+  than 999 lines are taken. A diagram that is sized is laid out anew, but
+  not one of a layout zcel does not follow, nor one that columns or rows
+  made wider or narrower stretch: its shapes keep their size until its
+  text is next changed, or shrink together where they no longer fit. Its
   text is made smaller where a stand-in for a font this computer lacks is
   too wide for the words to fit. Excel's "[Text]" in empty shapes is not
   shown. A

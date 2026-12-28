@@ -692,6 +692,7 @@ impl GridState {
         if self.book.drawing_snapshot() == before.0 {
             return;
         }
+        self.lay_out_sized(&before.0);
         self.revision += 1;
         self.push_change(Change {
             drawings: Some(before),

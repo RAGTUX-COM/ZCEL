@@ -16,6 +16,7 @@ mod picture;
 #[cfg(test)]
 mod tests;
 
+use zcel_core::diagram::definition::Definition;
 use zcel_core::diagram::{
     Form, Layout, LayoutError, MOST_POINTS, Model, Outline, lay_out, levelled,
 };
@@ -24,7 +25,7 @@ use zcel_core::shape::ShapeTheme;
 
 use super::*;
 use data::Data;
-pub use own::{OwnLayout, new_diagram};
+pub use own::{OwnColors, OwnLayout, OwnStyle, new_diagram};
 
 /// The relationship types of the parts, by the attribute of the frame's
 /// element that names each; the drawing has none.
@@ -39,6 +40,10 @@ const DRAWING: &str = "/diagramDrawing";
 /// has it for its layout to be one zcel follows. Fonts the machine lacks
 /// move shapes by some hundredths.
 const NEAR: f64 = 0.06;
+/// How far it may be for the diagram to be laid out anew all the same, when
+/// it is sized or given a design. The boxes of some lists are as high as
+/// their text, which is higher in one font than in another.
+const ROUGHLY: f64 = 0.2;
 
 /// What a part another diagram names too counts for, in bytes.
 const SHARED: u64 = 1 << 10;
@@ -182,6 +187,27 @@ struct Setting<'a> {
     theme: &'a ShapeTheme,
 }
 
+impl Setting<'_> {
+    fn lay(
+        &self,
+        model: &Model,
+        definition: &Definition,
+        size: (f64, f64),
+    ) -> Result<Layout, LayoutError> {
+        lay_out(model, definition, size, self.measure, self.theme)
+    }
+
+    /// The size to lay out in what was drawn in `size`: that again, unless
+    /// the diagram was made larger or smaller since.
+    fn now_for(&self, size: (f64, f64)) -> (f64, f64) {
+        let sized = |now: f64, was: f64| !(0.85..1.15).contains(&(now / was));
+        match sized(self.size.0, size.0) || sized(self.size.1, size.1) {
+            true => self.size,
+            false => size,
+        }
+    }
+}
+
 /// The parts of a diagram taken apart.
 struct Opened {
     carried: Carried,
@@ -239,6 +265,120 @@ pub fn with_outline(
     outlined(opened, drawing, outline, setting, false)
 }
 
+/// `drawing`, a SmartArt diagram on `sheet` of `book` that was where `was`
+/// says, laid out anew in the size it now has. `None` when its layout is
+/// not one zcel follows: its shapes stay as they are.
+pub fn resized(
+    book: &Book,
+    sheet: SheetId,
+    drawing: &Drawing,
+    was: &Anchor,
+    measure: &dyn Measure,
+) -> Option<Drawing> {
+    let size = |anchor: &Anchor| {
+        let (_, (w, h)) = place_of(book, sheet, anchor);
+        (w > 0 && h > 0).then_some((w as f64, h as f64))
+    };
+    let (old, new) = (size(was)?, size(&drawing.anchor)?);
+    let setting = Setting {
+        size: old,
+        measure,
+        theme: book.shape_theme(),
+    };
+    let opened = Opened::new(drawing)?;
+    let (xml, drawn) = (opened.text(0), opened.text(4));
+    let model = data::read(&xml)?;
+    let definition = definition::read(&opened.text(1))?;
+    let in_size = about_size_of(&drawn, old, |size| {
+        setting.lay(&model, &definition, size).ok()
+    })?;
+    let size = (in_size.0 * new.0 / old.0, in_size.1 * new.1 / old.1);
+    let data = Data::parse(&xml)?;
+    opened
+        .laid_out(drawing, data, &definition, size, setting)
+        .ok()
+}
+
+/// Whether zcel lays `drawing`, a SmartArt diagram on `sheet` of `book`,
+/// out as its file has it drawn.
+pub fn follows(book: &Book, sheet: SheetId, drawing: &Drawing, measure: &dyn Measure) -> bool {
+    let (_, (w, h)) = place_of(book, sheet, &drawing.anchor);
+    let setting = Setting {
+        size: (w as f64, h as f64),
+        measure,
+        theme: book.shape_theme(),
+    };
+    let size = || {
+        let opened = Opened::new(drawing)?;
+        let model = data::read(&opened.text(0))?;
+        let definition = definition::read(&opened.text(1))?;
+        let lay = |size| setting.lay(&model, &definition, size).ok();
+        size_of(&opened.text(4), setting.size, lay)
+    };
+    size().is_some()
+}
+
+/// What can be changed of a diagram as a whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Design {
+    Colors(OwnColors),
+    Style(OwnStyle),
+    /// Whether what follows is at the left of what goes before.
+    RightToLeft(bool),
+}
+
+/// `drawing`, a SmartArt diagram on `sheet` of `book`, with `design`. What
+/// was done by hand to single shapes stays.
+pub fn with_design(
+    book: &Book,
+    sheet: SheetId,
+    drawing: &Drawing,
+    design: Design,
+    measure: &dyn Measure,
+) -> Result<Drawing, DiagramError> {
+    let (_, (w, h)) = place_of(book, sheet, &drawing.anchor);
+    let setting = Setting {
+        size: (w as f64, h as f64),
+        measure,
+        theme: book.shape_theme(),
+    };
+    let mut opened = Opened::new(drawing).ok_or(DiagramError::Damaged)?;
+    let (xml, drawn) = (opened.text(0), opened.text(4));
+    let model = data::read(&xml).ok_or(DiagramError::Damaged)?;
+    let definition = definition::read(&opened.text(1)).ok_or(DiagramError::Damaged)?;
+    let lay = |size| setting.lay(&model, &definition, size).ok();
+    let size = about_size_of(&drawn, setting.size, lay).ok_or(DiagramError::Layout)?;
+    let mut data = Data::parse(&xml).ok_or(DiagramError::Damaged)?;
+    let done = match design {
+        Design::Colors(colors) => {
+            opened.put(3, colors.definition());
+            opened.carried.parts[opened.at[3]].rels.clear();
+            data.name_design(["csTypeId", "csCatId"], [&colors.id(), &colors.group()])
+        }
+        Design::Style(style) => {
+            opened.put(2, style.definition());
+            opened.carried.parts[opened.at[2]].rels.clear();
+            data.name_design(["qsTypeId", "qsCatId"], [&style.id(), style.group()])
+        }
+        Design::RightToLeft(on) => data.set_way(&definition, on),
+    };
+    done.ok_or(DiagramError::Damaged)?;
+    opened.laid_out(drawing, data, &definition, setting.now_for(size), setting)
+}
+
+/// Whether a diagram goes from right to left.
+pub fn is_right_to_left(diagram: &Diagram) -> bool {
+    let data = diagram.parts.rels.iter().find_map(|rel| match rel.target {
+        CarriedTarget::Part(at) if rel.kind.ends_with(RELS[0].1) => diagram.parts.parts.get(at),
+        _ => None,
+    });
+    let model = data.and_then(|d| data::read(&crate::archive::lenient(d.bytes.to_vec()).0));
+    model.is_some_and(|m| {
+        let mut all = m.settings.values().flatten();
+        all.any(|(key, value)| key == "dir" && value == "rev")
+    })
+}
+
 /// `drawing`, whose parts are `opened`, saying `outline`. One that `is_new`
 /// has no shapes yet to compare a layout with.
 fn outlined(
@@ -265,9 +405,7 @@ fn outlined(
     let after = data::read(&data.to_xml()).ok_or(DiagramError::Damaged)?;
     let definition = definition::read(&opened.text(1)).ok_or(DiagramError::Damaged)?;
 
-    let lay = |model: &Model, size: (f64, f64)| {
-        lay_out(model, &definition, size, setting.measure, setting.theme)
-    };
+    let lay = |model: &Model, size: (f64, f64)| setting.lay(model, &definition, size);
     let mut drawn_in = size_of(&drawn, setting.size, |size| lay(&before, size).ok());
     if is_new {
         drawn_in = Some(setting.size);
@@ -281,30 +419,17 @@ fn outlined(
             drawn_in = Some(setting.size);
         }
     }
-    let follows = drawn_in.is_some();
-    let new = if let Some(size) = drawn_in {
-        // One made larger or smaller since it was drawn is laid out anew.
-        let sized = |now: f64, was: f64| !(0.85..1.15).contains(&(now / was));
-        let is_sized = sized(setting.size.0, size.0) || sized(setting.size.1, size.1);
-        let size = if is_sized { setting.size } else { size };
-        let layout = lay(&after, size).map_err(|e| match e {
-            LayoutError::Empty => DiagramError::Damaged,
-            LayoutError::TooLarge => DiagramError::TooLarge,
-        })?;
-        let ids = data.set_shapes(&layout, &after, &definition.id);
-        let looks = looks::Looks::read(&opened.text(2), &opened.text(3));
-        picture::write(&layout, &after, &data, &ids, &looks).ok_or(DiagramError::TooLarge)?
-    } else if same {
-        picture::retyped(&drawn, &before, &after).ok_or(DiagramError::Layout)?
-    } else {
+    if let Some(size) = drawn_in {
+        let size = setting.now_for(size);
+        return opened.laid_out(drawing, data, &definition, size, setting);
+    }
+    if !same {
         return Err(DiagramError::Layout);
-    };
+    }
+    let new = picture::retyped(&drawn, &before, &after).ok_or(DiagramError::Layout)?;
     let new_data = data.to_xml();
     opened.let_go(&xml, &new_data);
     opened.put(0, new_data);
-    if follows {
-        opened.name_from_data(&new).ok_or(DiagramError::Damaged)?;
-    }
     opened.put(4, new);
     opened
         .finish(drawing, after.outline())
@@ -312,6 +437,34 @@ fn outlined(
 }
 
 impl Opened {
+    /// `drawing` with `data`, laid out in `size`.
+    fn laid_out(
+        mut self,
+        drawing: &Drawing,
+        mut data: Data,
+        definition: &Definition,
+        size: (f64, f64),
+        setting: Setting<'_>,
+    ) -> Result<Drawing, DiagramError> {
+        let model = data::read(&data.to_xml()).ok_or(DiagramError::Damaged)?;
+        let layout = setting.lay(&model, definition, size);
+        let layout = layout.map_err(|e| match e {
+            LayoutError::Empty => DiagramError::Damaged,
+            LayoutError::TooLarge => DiagramError::TooLarge,
+        })?;
+        let ids = data.set_shapes(&layout, &model, &definition.id);
+        let looks = looks::Looks::read(&self.text(2), &self.text(3));
+        let new = picture::write(&layout, &model, &data, &ids, &looks);
+        let new = new.ok_or(DiagramError::TooLarge)?;
+        let new_data = data.to_xml();
+        self.let_go(&self.text(0), &new_data);
+        self.put(0, new_data);
+        self.name_from_data(&new).ok_or(DiagramError::Damaged)?;
+        self.put(4, new);
+        self.finish(drawing, model.outline())
+            .ok_or(DiagramError::Damaged)
+    }
+
     fn put(&mut self, which: usize, xml: String) {
         self.carried.parts[self.at[which]].bytes = xml.into_bytes().into();
     }
@@ -390,7 +543,7 @@ fn size_of(
     let first = size;
     for _ in 0..3 {
         let layout = lay(size)?;
-        if is_near(&layout, &places, size) {
+        if is_near(&layout, &places, size, NEAR) {
             return Some(size);
         }
         // What a layout makes is in the middle, or fills its box.
@@ -417,13 +570,26 @@ fn size_of(
     None
 }
 
-/// Whether the shapes of `layout` are where `places` has them.
-fn is_near(layout: &Layout, places: &[[f64; 4]], (w, h): (f64, f64)) -> bool {
+/// [`size_of`], or `size` where the layout is roughly what `drawn` has.
+fn about_size_of(
+    drawn: &str,
+    size: (f64, f64),
+    lay: impl Fn((f64, f64)) -> Option<Layout>,
+) -> Option<(f64, f64)> {
+    size_of(drawn, size, &lay).or_else(|| {
+        let places = picture::places(drawn)?;
+        is_near(&lay(size)?, &places, size, ROUGHLY).then_some(size)
+    })
+}
+
+/// Whether the shapes of `layout` are where `places` has them, but for a
+/// share `most` of its size.
+fn is_near(layout: &Layout, places: &[[f64; 4]], (w, h): (f64, f64), most: f64) -> bool {
     layout.drawn.len() == places.len()
         && layout.drawn.iter().zip(places).all(|(n, theirs)| {
             let shape = &layout.shapes[*n];
             let far = |i: usize, long: f64| (shape.place[i] - theirs[i]).abs() / long.max(1.);
             let flat = matches!(shape.form, Form::Line { .. });
-            far(0, w).max(far(2, w)) < NEAR && far(1, h).max(far(3, h)) < NEAR || flat
+            far(0, w).max(far(2, w)) < most && far(1, h).max(far(3, h)) < most || flat
         })
 }

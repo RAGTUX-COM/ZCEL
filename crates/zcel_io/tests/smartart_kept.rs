@@ -11,7 +11,10 @@ use zcel_core::{
     Anchor, Book, Carried, CarriedPart, CarriedRel, CarriedTarget, Diagram, Drawing, DrawingKind,
     Marker,
 };
-use zcel_io::diagrams::{OwnLayout, new_diagram, with_outline};
+use zcel_io::diagrams::{
+    Design, DiagramError, OwnColors, OwnLayout, OwnStyle, follows, is_right_to_left, new_diagram,
+    resized, with_design, with_outline,
+};
 
 fn load() -> (Book, Vec<u8>) {
     let file = "tests/fixtures/excel-oracle/smartart.xlsx";
@@ -483,4 +486,207 @@ fn a_retyped_diagram_is_copied_whatever_its_names_are() {
             assert!(xml.contains("xmlns:q=") || !xml.contains("<q:"), "{name}");
         }
     }
+}
+
+/// The places of the shapes of a diagram's drawing part: left, top, width
+/// and height.
+fn places(drawing: &Drawing) -> Vec<[f64; 4]> {
+    let xml = drawn(drawing);
+    let shapes = xml.split("<dsp:spPr>").skip(1);
+    let of = |sp: &str| {
+        let n = |key: &str| {
+            let rest = sp.split(&format!(" {key}=\"")).nth(1).unwrap();
+            rest.split('"').next().unwrap().parse::<f64>().unwrap()
+        };
+        [n("x"), n("y"), n("cx"), n("cy")]
+    };
+    shapes.map(of).collect()
+}
+
+/// `anchor` over twice the columns.
+fn wider(anchor: Anchor) -> Anchor {
+    match anchor {
+        Anchor::TwoCell {
+            from,
+            to,
+            follows,
+            size,
+        } => Anchor::TwoCell {
+            from,
+            to: Marker {
+                col: to.col + (to.col - from.col),
+                ..to
+            },
+            follows,
+            size,
+        },
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_diagram_made_wider_is_laid_out_wider() {
+    let (mut book, bytes) = load();
+    let sheet = book.first_sheet();
+    let fonts = zcel_io::FontBook::system();
+    let all: Vec<Drawing> = book.drawings(sheet).cloned().collect();
+    let mut sized = 0;
+    for was in all {
+        let mut now = was.clone();
+        now.anchor = wider(was.anchor);
+        let new = resized(&book, sheet, &now, &was.anchor, fonts);
+        assert!(new.is_some() || !follows(&book, sheet, &was, fonts));
+        let Some(new) = new else { continue };
+        let reach = |d: &Drawing| places(d).iter().map(|p| p[0] + p[2]).fold(0., f64::max);
+        assert!(reach(&new) > reach(&was) * 1.1, "{}", was.name);
+        assert_eq!(outline(&new), outline(&was));
+        book.set_drawing(sheet, new);
+        sized += 1;
+    }
+    assert!(sized >= 4, "{sized}");
+    let back = read(&saved(&book, &bytes), "xlsx");
+    assert_eq!(kinds(&back, back.first_sheet()), kinds(&book, sheet));
+}
+
+#[test]
+fn a_design_changes_the_look_and_not_the_words() {
+    let (mut book, bytes) = load();
+    let sheet = book.first_sheet();
+    let fonts = zcel_io::FontBook::system();
+    let all: Vec<Drawing> = book.drawings(sheet).cloned().collect();
+    let mut changed = 0;
+    for was in all {
+        let give = |on: &Drawing, design| with_design(&book, sheet, on, design, fonts);
+        let new = match give(&was, Design::Colors(OwnColors::Outline(3))) {
+            Ok(new) => new,
+            Err(e) => {
+                assert_eq!(e, DiagramError::Layout);
+                assert!(!follows(&book, sheet, &was, fonts), "{}", was.name);
+                continue;
+            }
+        };
+        assert!(drawn(&new).contains("accent3"), "{}", was.name);
+        assert!(data(&new).contains("urn:zcel.org/diagram/colors/accent3outline"));
+        let new = give(&new, Design::Style(OwnStyle::Strong)).unwrap();
+        assert!(drawn(&new).contains("fillRef idx=\"3\""), "{}", was.name);
+        assert!(data(&new).contains("qsTypeId=\"urn:zcel.org/diagram/style/strong\""));
+        assert_eq!(outline(&new), outline(&was));
+        for (old, now) in places(&was).iter().zip(places(&new)) {
+            let near = old.iter().zip(now).all(|(a, b)| (a - b).abs() < 500_000.);
+            assert!(near, "{}: {old:?} {now:?}", was.name);
+        }
+        book.set_drawing(sheet, new);
+        changed += 1;
+    }
+    assert!(changed >= 4, "{changed}");
+    let back = read(&saved(&book, &bytes), "xlsx");
+    assert_eq!(kinds(&back, back.first_sheet()), kinds(&book, sheet));
+}
+
+/// Every layout of zcel's own goes the other way and back, and says so in
+/// the data as the standard has it.
+#[test]
+fn a_diagram_goes_from_right_to_left_and_back() {
+    let book = Book::new();
+    let sheet = book.first_sheet();
+    let fonts = zcel_io::FontBook::system();
+    let like = load().0;
+    // Wide enough for two beside each other.
+    let anchor = like.drawings(like.first_sheet()).next().unwrap().anchor;
+    let anchor = wider(anchor);
+    let line = |level, text: &str| Entry {
+        level,
+        text: text.to_owned(),
+        ..Default::default()
+    };
+    let lines = vec![
+        line(0, "One"),
+        line(1, "Under it"),
+        line(1, "Beside that"),
+        line(0, "Two"),
+        line(0, "Three"),
+    ];
+    for layout in OwnLayout::ALL {
+        let named = ("Diagram 1".to_owned(), anchor);
+        let was = new_diagram(&book, sheet, layout, &lines, named, fonts).unwrap();
+        let turn = |on: &Drawing, back| {
+            with_design(&book, sheet, on, Design::RightToLeft(back), fonts).unwrap()
+        };
+        let there = turn(&was, true);
+        let (DrawingKind::Diagram(a), DrawingKind::Diagram(b)) = (&was.kind, &there.kind) else {
+            panic!("no diagrams");
+        };
+        assert!(!is_right_to_left(a) && is_right_to_left(b), "{layout:?}");
+        assert!(
+            data(&there).contains("<dgm:dir val=\"rev\"/>"),
+            "{layout:?}"
+        );
+        assert_ne!(drawn(&was), drawn(&there), "{layout:?}");
+        assert_eq!(drawn(&was), drawn(&turn(&there, false)), "{layout:?}");
+    }
+}
+
+/// The fixture's diagrams with a design each, and made wider, for Excel to
+/// say what it reads.
+#[test]
+#[ignore = "writes files for Excel"]
+fn write_designs_for_excel() {
+    let out = std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR");
+    let fonts = zcel_io::FontBook::system();
+    let designs = [
+        ("colors", Design::Colors(OwnColors::Colorful)),
+        ("style", Design::Style(OwnStyle::Strong)),
+        ("back", Design::RightToLeft(true)),
+    ];
+    for (name, design) in designs
+        .into_iter()
+        .map(|(n, d)| (n, Some(d)))
+        .chain([("wider", None)])
+    {
+        let (mut book, bytes) = load();
+        let sheet = book.first_sheet();
+        let all: Vec<Drawing> = book.drawings(sheet).cloned().collect();
+        for was in all {
+            let new = match design {
+                Some(design) => with_design(&book, sheet, &was, design, fonts).ok(),
+                None => {
+                    let mut now = was.clone();
+                    now.anchor = wider(was.anchor);
+                    resized(&book, sheet, &now, &was.anchor, fonts)
+                }
+            };
+            match new {
+                Some(new) => assert!(book.set_drawing(sheet, new)),
+                None => println!("{name}: {} is not followed", was.name),
+            }
+        }
+        let to = Path::new(&out).join(format!("design-{name}.xlsx"));
+        std::fs::write(to, saved(&book, &bytes)).unwrap();
+    }
+    // zcel's own layouts, the other way, and where it has their shapes.
+    let (mut book, _) = load();
+    let sheet = book.first_sheet();
+    let anchor = wider(book.drawings(sheet).next().unwrap().anchor);
+    let ids: Vec<_> = book.drawings(sheet).map(|d| d.id).collect();
+    for id in ids {
+        book.remove_drawing(sheet, id);
+    }
+    let lines = ["One", "Two", "Three"].map(|text| Entry {
+        text: text.to_owned(),
+        ..Default::default()
+    });
+    for layout in OwnLayout::ALL {
+        let named = (layout.name().to_owned(), anchor);
+        let new = new_diagram(&book, sheet, layout, &lines.to_vec(), named, fonts).unwrap();
+        let back = with_design(&book, sheet, &new, Design::RightToLeft(true), fonts).unwrap();
+        let first: Vec<_> = places(&back)
+            .iter()
+            .take(3)
+            .map(|p| p.map(|v| v / 12_700.))
+            .collect();
+        println!("own {} {first:.1?}", layout.name());
+        book.paste_drawing(sheet, back);
+    }
+    let to = Path::new(&out).join("design-own.xlsx");
+    zcel_io::save(&book, sheet, &to).unwrap();
 }
