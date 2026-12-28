@@ -322,13 +322,6 @@ impl Eval<'_> {
     pub(super) fn matrix(&self, name: &str, args: &[Arg]) -> Result<Value> {
         match name {
             "MMULT" => {
-                // Matrices that do not go together make no circle in Excel,
-                // though an error in them is still the result.
-                if self.cells.watch().is_some()
-                    && self.area(&args[0])?.cols() != self.area(&args[1])?.rows()
-                {
-                    return Err(CellError::Value);
-                }
                 let (a, b) = (self.matrix_of(&args[0])?, self.matrix_of(&args[1])?);
                 works(a.rows * a.cols * b.cols / 4)?;
                 a.multiply(&b).ok_or(CellError::Value)?.into_value()

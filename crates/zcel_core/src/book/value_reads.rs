@@ -572,36 +572,31 @@ mod tests {
             "=ROW(A1)+A1",
             "=SUM(OFFSET(A1,0,0,3,1))",
             "=FILTER(A1:A3,B1:B3>-1,7)",
-            "=MMULT(A1:B2,D1:E2)",
         ] {
             let (book, s) = with(&[("A1", formula)]);
             assert_eq!(book.circular_references(), [(s, at("A1"))], "{formula}");
         }
     }
 
-    /// As Excel has it: rows none of which are kept are not looked at, nor
-    /// are matrices whose shapes do not go together.
+    /// As Excel 365 has it (over COM, 2026-12-27): rows none of which are
+    /// kept are not looked at, nor what comes after a cell of a matrix that
+    /// is no number.
     #[test]
-    fn an_area_that_is_not_come_to_makes_no_circle() {
-        for (formula, shown) in [
-            ("=FILTER(A1:A3,B1:B3>1/0)", "#DIV/0!"),
-            ("=FILTER(A1:A3,B1:B3>1,7)", "7"),
-            ("=MMULT(A1:B2,D1:D1)", "#VALUE!"),
+    fn cells_that_are_not_come_to_make_no_circle() {
+        for (cells, formula, shown) in [
+            (vec![], "=FILTER(E1:E3,H1:H3>1/0)", "#DIV/0!"),
+            (vec![], "=FILTER(E1:E3,H1:H3>1,7)", "7"),
+            (vec![("D1", "=NA()")], "=MMULT(D1:E2,H1:H1)", "#N/A"),
+            (vec![("D1", "x")], "=MMULT(D1:E2,H1:H1)", "#VALUE!"),
         ] {
-            let (book, s) = with(&[("A1", formula)]);
+            let (book, s) = with(&[cells, vec![("E1", formula)]].concat());
             assert_eq!(book.circular_references(), [], "{formula}");
-            assert_eq!(
-                book.display(s, at("A1")).as_deref(),
-                Some(shown),
-                "{formula}"
-            );
+            let is = book.display(s, at("E1"));
+            assert_eq!(is.as_deref(), Some(shown), "{formula}");
         }
-    }
-
-    #[test]
-    fn an_error_in_matrices_goes_before_their_shapes() {
-        let (book, s) = with(&[("A1", "=NA()"), ("E1", "=MMULT(A1:B2,A1:C3)")]);
-        assert_eq!(book.display(s, at("E1")).as_deref(), Some("#N/A"));
+        let cells = [("D1", "1"), ("D2", "2"), ("E2", "=NA()"), ("H1", "4")];
+        let (book, s) = with(&[&cells[..], &[("E1", "=MMULT(D1:E2,H1:H1)")]].concat());
+        assert_eq!(book.circular_references(), [(s, at("E1"))]);
     }
 
     /// A column that sums itself by a key, row upon row, has every row

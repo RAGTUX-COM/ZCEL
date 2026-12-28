@@ -954,7 +954,9 @@ ordinary code changes meet the optimised build before a tag.
   over most of a sheet, iterative calculation asked to go round billions of
   times, data tables of slow formulas, and functions given enormous counts.
   A formula now has a limit to the time and memory it takes, as a whole
-  calculation has, and one that goes past it is `#NUM!`.
+  calculation has. One that goes past it keeps the value it had, or the one
+  the file has for it, and the status bar says how many formulas are not
+  finished; F9 calculates them with far more time.
 - A link to a workbook whose path names no drive (`/Reports/Sales.xlsx`)
   is taken to be on the drive zcel was started from, and asked about
   before it is read when that drive is another computer's.
@@ -1025,6 +1027,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Sorting, clearing or writing again a long list with thousands of lookups
+  over it no longer takes tens of gigabytes of memory: 200,000 rows by 10
+  beside 20,000 VLOOKUPs take some seconds and under 1 GB.
+- A LAMBDA may call itself 5,000 deep, about as deep as in Excel, not 200.
 - Defined names that use one another more than 32 deep give their value,
   up to 2,048 of them, and names that each use the one before twice no
   longer take twice as long with each.
