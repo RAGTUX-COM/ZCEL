@@ -155,6 +155,18 @@ fn check_frequency(frequency: f64) -> Result<i64> {
     }
 }
 
+/// What counts for the formula for each coupon of a bond.
+const STEP: u64 = 64;
+
+/// Counts a sum over `n` coupons, unless it is more than the formula may
+/// take.
+fn each_coupon(n: f64) -> Result<()> {
+    match super::spend(STEP * n as u64) {
+        true => Ok(()),
+        false => Err(CellError::Num),
+    }
+}
+
 /// A bond's price for a yield, from Excel's PRICE formula.
 fn bond_price(
     settlement: f64,
@@ -177,6 +189,7 @@ fn bond_price(
         return Ok((redemption + coupon) / (1. + t * yld / f) - a / e * coupon);
     }
     let base = 1. + yld / f;
+    each_coupon(n)?;
     let mut price = redemption / base.powf(n - 1. + dsc / e);
     for k in 1..=n as i64 {
         price += coupon / base.powf(k as f64 - 1. + dsc / e);
@@ -200,6 +213,9 @@ fn coupon_count(settlement: f64, maturity: f64, frequency: i64) -> Option<f64> {
     let mut count = 0.;
     while next <= maturity + 0.5 {
         count += 1.;
+        if !super::spend(STEP) {
+            return None;
+        }
         if next >= maturity - 0.5 {
             break;
         }
@@ -333,6 +349,7 @@ fn coupons_after_first(first: f64, maturity: f64, frequency: i64) -> Result<Opti
     let m = serial_to_datetime(maturity).ok_or(CellError::Num)?;
     let end_of_month = month_end(&m);
     for k in 1..=4000 {
+        each_coupon(1.)?;
         let date = add_months(&m, -(12 / frequency) * k, end_of_month);
         if date == first {
             return Ok(Some(k as f64));
@@ -382,6 +399,7 @@ fn odd_first_terms(
         }
     }
     let periods = quasi.len() - 1;
+    each_coupon(2. * periods as f64)?;
     if periods == 1 {
         let e = length(quasi[1], quasi[0]);
         return Ok(Some((
@@ -455,6 +473,7 @@ fn odd_first_price(
     let f = frequency as f64;
     let coupon = 100. * rate / f;
     let base = 1. + yld / f;
+    each_coupon(n)?;
     let mut pv = redemption / base.powf(n + t);
     for k in 1..=n as i64 {
         pv += coupon / base.powf(k as f64 + t);
@@ -487,6 +506,7 @@ fn odd_last_sums(
     }
     let (mut dc, mut accrued, mut remaining) = (0., 0., 0.);
     let mut start = last;
+    each_coupon(2. * count as f64)?;
     for k in 0..count {
         let end = shift(start, step, false)?;
         let stop = end.min(maturity);
@@ -576,6 +596,9 @@ impl Eval<'_> {
                 let payment = super::financial::pmt(rate, nper, pv, 0., due);
                 let mut total = 0.;
                 for per in start as i64..=end as i64 {
+                    if !super::spend(64) {
+                        return Err(CellError::Num);
+                    }
                     let interest = super::financial::ipmt(rate, per as f64, nper, pv, 0., due);
                     total += if name == "CUMIPMT" {
                         interest
@@ -633,6 +656,9 @@ impl Eval<'_> {
                 let first = start.floor() as i64;
                 let last = end.ceil() as i64;
                 for p in 0..last {
+                    if !super::spend(8) {
+                        return Err(CellError::Num);
+                    }
                     let ddb = (book * rate).min((book - salvage).max(0.));
                     let dep = if no_switch {
                         ddb
@@ -798,6 +824,7 @@ impl Eval<'_> {
                 let dsc = e - days_between(pcd, settlement, basis);
                 let n = coupon_count(settlement, maturity, frequency).ok_or(CellError::Num)?;
                 let base = 1. + yld / f;
+                each_coupon(n)?;
                 let (mut weighted, mut total) = (0., 0.);
                 for k in 1..=n as i64 {
                     let t = k as f64 - 1. + dsc / e;
@@ -830,6 +857,7 @@ impl Eval<'_> {
                 let mut sum = 0.;
                 let mut k = 0;
                 loop {
+                    each_coupon(1.)?;
                     let end = add_months(&first, -step * k, false);
                     let start = add_months(&first, -step * (k + 1), false);
                     if end <= issue {

@@ -20,7 +20,7 @@ use super::criteria::{
 use super::ets::EtsCache;
 use super::fold::{FoldedText, cmp_text, fold_hash, with_folded};
 use super::groupby::GroupCache;
-use super::{CellSource, compare_numbers};
+use super::{CellSource, compare_numbers, is_out};
 use crate::{CellRange, CellRef, CellValue, SheetId};
 
 /// Ranges with fewer cells than this are searched cell by cell: an index
@@ -204,6 +204,11 @@ impl LookupCache {
         // Threads that ask at the same moment each build one; the last
         // stored is kept, and all of them are right.
         let built = build().filter(|i| i.len() <= MAX_POSITIONS).map(Arc::new);
+        // A formula that has had its room is given no more cells, and what
+        // it makes of none is not to be kept for others.
+        if is_out() {
+            return None;
+        }
         let mut entries = self.lock();
         let len = built.as_ref().map_or(0, |i| i.len());
         let entry = entries.find(sheet, range)?;

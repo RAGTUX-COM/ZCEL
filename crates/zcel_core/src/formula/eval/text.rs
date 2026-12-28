@@ -236,6 +236,7 @@ impl Eval<'_> {
             "ARRAYTOTEXT" => {
                 let strict = self.opt_number(args, 1, 0.)? == 1.;
                 let area = self.area(&args[0])?;
+                area.read_whole(false)?;
                 let mut out = String::new();
                 if strict {
                     out.push('{');
@@ -250,9 +251,16 @@ impl Eval<'_> {
                         }
                         out.push_str(&value_text(&self.area_get(&area, r, c), strict));
                     }
+                    // Four bytes a character at most.
+                    if out.len() > 4 * super::MAX_TEXT {
+                        return Err(CellError::Calc);
+                    }
                 }
                 if strict {
                     out.push('}');
+                }
+                if out.chars().count() > super::MAX_TEXT {
+                    return Err(CellError::Calc);
                 }
                 Value::Text(out)
             }

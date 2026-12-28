@@ -7509,7 +7509,7 @@ and every chart element Excel can add can be added.
   and the layouts of columns, lines and pies are written as in Excel's
   own charts (`make-chart-elements.ps1`), and Excel 365 opens
   `chart-elements-changed` (`write_files_for_excel`) without repair.
-  Left: the Format pane, data callouts, and in some layouts the label of
+  Left: the Format pane, and in some layouts the label of
   the last point and a hidden axis line (`docs/limitations.md`).
 - **L** ~~Waterfall, funnel, histogram, Pareto, box and whisker: the
   `chartex` parts read and written, each kind laid out (bins, totals,
@@ -7645,12 +7645,12 @@ and every chart element Excel can add can be added.
   `='My Data'!$B:$B` as Excel's does, and the dialog comes back on the
   chart's sheet. `a_range_is_picked_on_another_sheet_and_as_whole_lines`
   holds it.
-- **L** Parts of a chart selected and formatted as in Excel: a click on
+- **L** ~~Parts of a chart selected and formatted as in Excel: a click on
   the selected chart picks the part under it, the Chart Elements box of
   the Format tab lists them, and Shape Fill, Shape Outline and Home's
   font commands format the one selected. Done when each format is
   written into that part of the chart's file as Excel writes it and
-  Excel reads it back. Done 2026-12-25 but for what is left below: every part
+  Excel reads it back.~~ Done 2026-12-27, the first of it 2026-12-25: every part
   a chart is drawn with has an identity and Excel's name for it
   (`chart/parts.rs`: `Part`, `Parts`; the names were read from Excel's
   own Chart Elements box by `tools/oracle/windows/chart-part-names.ps1`),
@@ -7749,9 +7749,35 @@ and every chart element Excel can add can be added.
   open first, as from Excel's Format Selection; the Size launcher selects
   the chart area; overlay of a title is not in the pane, because it is not
   in Excel's (Add Chart Element has it); a bound's Auto button is a check
-  box. Left: what `docs/limitations.md` says the pane shows and leaves off,
-  of which effects, transparency, the angle and explosion of a pie, the
-  markers of a line and labels that say something of their own matter most.
+  box.
+  What the pane had off, 2026-12-27: markers (kind, size, fill, border), the
+  angle and explosion of a pie, transparency, gradients, labels with words
+  of their own and from cells, turned text, the type of a category axis,
+  shadows and glows, and Data Callout in Add Chart Element.
+  `zcel_io/tests/chart_part_looks.rs` holds 40 looks against charts Excel
+  set them on (`chart-part-looks.xlsx`, `make-chart-part-looks.ps1`): drawn
+  alike, written alike and read back alike. Excel 365, hidden, opened the
+  file zcel wrote (`ZCEL_ORACLE_DIR`, then `-Check`) and read all 40 as of
+  its own.
+  New in the model: `chart/dates.rs` (an axis of dates has a place for each
+  day, month or year), `LabelPiece`, `Cast`, `Fade`, `MarkerEdit`. Before
+  that the work on dragging, the remaining formats and the pane was
+  reviewed; what was found is held by `zcel_io/tests/chart_part_kept.rs`
+  (labels of their own following the others, a format changed twice between
+  saves, numbers of a crafted file past any chart). Decisions, all
+  reversible: the explosion set on a pie takes the place of those of its
+  slices; the words of a label and the range of labels are typed in the
+  pane, since zcel does not edit text on the chart; an axis left to the
+  data is one of dates when its cells are; the places are months
+  when no two dates are nearer than 28 days, and years from 365. Left: what
+  `docs/limitations.md` says the pane leaves off, of which soft edges, inner shadows, pictures and
+  patterns, and the units of an axis of dates matter most.
+  Axes of dates were compared with 150 charts Excel 365 drew, 2026-12-27:
+  `zcel_io/tests/chart_dates.rs` holds the labels and columns of 23 of them
+  (`make-chart-dates.ps1`). How Excel picks labels was worked out from
+  sweeps of lengths, widths, fonts and formats and is written down at
+  `Dates::marked`. Left of it: dates under a data table and in 3-D, labels
+  on more lines, and Axis position.
 - **M** ~~What the second review of the charts found and left: claimed
   points, integer overflow, secondary axes, 100% stacked axes, very many
   pieces in piles.~~ Done 2026-12-25, each after a probe of Excel 365.
@@ -9098,19 +9124,18 @@ Lanes that can run at once:
 Exit: no everyday entry, sort, save or print gives something else than
 Excel does without saying so.
 
-- **M** A1. Recalculation without a list of every edge. Excel sorts
-  200,000 rows beside 20,000 VLOOKUPs over them in 9.8 s and 343 MB. zcel
-  takes memory until it is stopped (47 GB seen), because
-  `recalculate_once` stores for each changed cell all the formulas that
-  read it. Needs: changed cells taken together as ranges, so that a
-  formula waits once for the block of changed constants it reads and
-  edges are kept between formulas only; the order of evaluation and the
-  finding of cycles stay. Test: the existing tests of `calc.rs`, results
-  equal to the old walk's over random books, and a new case in
-  `zcel_io/benches/workload.rs` (clear and sort 200,000 by 10 beside
-  20,000 lookups) under 1 GB and in time that does not grow with
-  changed cells times formulas. Files: `zcel_core/src/book/calc.rs`,
-  `book/deps.rs`.
+- **M** ~~A1. Recalculation without a list of every edge.~~ Done
+  2026-12-27. Many changed cells without a formula are taken together and
+  each formula is asked once whether it reads any of them; edges are kept
+  between formulas, and past 8 million of them a formula waits for one cell
+  at a time. 200,000 rows by 10 beside 20,000 VLOOKUPs are cleared in 2 s
+  and sorted in 4 s with 757 MB at most (`sorted_list` in
+  `zcel_io/benches/workload.rs`, timed by `perf_check`; the example
+  `heap_probe` fails at 1 GB). What a calculation may take is bounded
+  (`book/budget.rs`), and a formula it does not finish keeps its value
+  (`book/unfinished.rs`). Left: a calculation cannot be stopped, and runs
+  where the window is drawn; the status bar does not say which formulas are
+  not finished.
 - **S** A2. Cells formatted as Text keep what is typed and pasted. Excel
   keeps `007`, `1-2`, `1/2`, `TRUE`, `=1+1` and a 19-digit number as text
   in a cell with the format `@`. zcel makes them 7, a date and so on; a

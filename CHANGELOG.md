@@ -161,6 +161,26 @@ ordinary code changes meet the optimised build before a tag.
   the chart, and the legend and the plot area are sized by their handles.
   Each drag is one undo step, saved as Excel saves it, and places set in
   Excel are drawn.
+- The Format pane sets more of a chart's parts, each as one undo step and
+  saved as Excel saves it: the markers of a line (their kind, size, fill
+  and border), the angle of a pie's first slice and how far its slices or
+  one of them are pulled out, the transparency of fills and lines, and
+  gradient fills with their stops. Pies and doughnuts are now drawn with
+  their slices pulled out, the markers X, star, plus, dot and dash are
+  drawn as themselves, and a rectangular gradient is drawn as one.
+- Data labels can say words of their own, or the text of cells (Value From
+  Cells), and Add Chart Element has Data Callout, labels in boxes that
+  point at what they are of.
+- The text of titles, axes and data labels is turned in the Format pane
+  (Alignment), and the labels of an axis Excel has turned are drawn so.
+- A category axis can be one of dates or of words (Axis Type). Dates are
+  drawn as far apart as they are, with room for the days between, as Excel
+  draws them. The axis has the labels Excel gives it, by the day, week,
+  month or year, turned where there is no room for them level; it follows
+  the bounds, the units, the base unit and the number format a file sets,
+  and a trendline over dates is fitted by the days.
+- A chart's area, plot area, legend, series and points take a shadow and a
+  glow from the Effects page of the Format pane.
 - The selected part of a chart can be formatted. Shape Fill and Shape
   Outline on the Chart Format tab give it a colour, no fill or no outline,
   a line weight and dashes; Bold, Italic, Underline, the font, its size and
@@ -998,6 +1018,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Security
 
+- A workbook of a few kilobytes could make zcel hang, use all the memory
+  there is or end, by what its formulas say: defined names or LAMBDAs that
+  each use the one before twice, arrays made inside arrays, text doubled
+  over and over, columns of running totals tens of thousands long, spills
+  over most of a sheet, iterative calculation asked to go round billions of
+  times, data tables of slow formulas, and functions given enormous counts.
+  A formula now has a limit to the time and memory it takes, as a whole
+  calculation has. One that goes past it keeps the value it had, or the one
+  the file has for it, and the status bar says how many formulas are not
+  finished; F9 calculates them with far more time.
 - A link to a workbook whose path names no drive (`/Reports/Sales.xlsx`)
   is taken to be on the drive zcel was started from, and asked about
   before it is read when that drive is another computer's.
@@ -1076,6 +1106,46 @@ ordinary code changes meet the optimised build before a tag.
   it was calculated again.
 - Show Formulas shows formulas in the formula language, as the formula bar
   does.
+- A fill, an outline, a shadow or a glow set on a series of a chart reaches
+  its points that have a look of their own, as in Excel: an outline set on
+  a pie of Excel's goes round every slice, where it changed nothing. What
+  the data labels of a series are given reaches one with a look of its own.
+- Taking the fill off a bar with an outline of its own keeps the outline
+  and the rest of the chart's looks in the file, and Automatic takes the
+  place of a gradient, of no fill and of a transparent one there too.
+- Labels that say the text of cells typed without their sheet follow the
+  cells in Excel as well. They are saved for the points the series has
+  now, also when its range was changed in the same go.
+- Charts with a look for each of thousands of points or labels are saved
+  many times faster after a change to them.
+- Parts of a chart changed twice keep what the first change set. A data
+  label in a look of its own now says what the rest of its series is told
+  to say, a number format picked for data labels is saved, and a trendline
+  whose label gets another number format keeps the label's look and place.
+  A trendline whose equation is turned off no longer leaves a label behind
+  in the file, where Excel does not expect one.
+- Gridlines, drop lines and the other lines of a chart given no line stay
+  without one when the workbook is opened again.
+- A chart title whose text says nothing of its look takes a format set on
+  it whatever its paragraph says.
+- A chart whose file holds a line, a place or an angle far beyond what
+  Excel sets opens at once, and no longer stops zcel.
+- Sorting, clearing or writing again a long list with thousands of lookups
+  over it no longer takes tens of gigabytes of memory: 200,000 rows by 10
+  beside 20,000 VLOOKUPs take some seconds and under 1 GB.
+- A LAMBDA may call itself 5,000 deep, about as deep as in Excel, not 200.
+- Defined names that use one another more than 32 deep give their value,
+  up to 2,048 of them, and names that each use the one before twice no
+  longer take twice as long with each.
+- Text too long for a cell is what Excel makes it: `&` ends at 32,767
+  characters, SUBSTITUTE and REPLACE give `#VALUE!`, CONCAT, TEXTJOIN and
+  ARRAYTOTEXT `#CALC!`.
+- BINOM.INV, BINOM.DIST.RANGE, NEGBINOM.DIST and HYPGEOM.DIST answer at
+  once for millions of trials, FREQUENCY and MODE for a million values, and
+  counts of 2,147,483,648 or more are `#NUM!` as in Excel.
+- Long columns of formulas that read cells by INDIRECT or OFFSET, and long
+  columns of running totals, calculate many times faster and in far less
+  memory.
 - Excel showed the form controls and embedded objects of a copied sheet
   twice when the sheet had notes and had been saved before.
 - Copy, Cut and Duplicate with only form controls, embedded objects or

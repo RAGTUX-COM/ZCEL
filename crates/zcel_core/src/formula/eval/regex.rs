@@ -5,8 +5,66 @@
 use regex::{Captures, Regex};
 
 use super::array::Array;
-use super::{Arg, Eval, Result, Value};
+use super::{Arg, Eval, MAX_TEXT, Result, Value, is_out, spend};
 use crate::CellError;
+
+/// The longest text REGEXREPLACE makes: twice what a cell holds, though
+/// no cell shows it. A longer one is `#CALC!`.
+const MOST_REPLACED: usize = 2 * MAX_TEXT;
+
+/// A regular expression ready to use.
+pub(super) struct Compiled {
+    source: String,
+    regex: Regex,
+    /// About how many states it has.
+    size: u64,
+}
+
+/// About how many states a pattern compiles to: one for each character,
+/// more for a class of them, times the repeats asked for by `{n}`. A few
+/// letters can ask for millions.
+fn size_of_pattern(pattern: &str) -> u64 {
+    // The size so far of each open group, and of its last part.
+    let mut open: Vec<(u64, u64)> = vec![(0, 0)];
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        let depth = open.len();
+        let last = open.last_mut().expect("the whole pattern is never closed");
+        let part = match c {
+            '(' => {
+                open.push((0, 0));
+                continue;
+            }
+            ')' if depth > 1 => {
+                let (size, _) = open.pop().unwrap_or_default();
+                let last = open.last_mut().expect("more than one was open");
+                *last = (last.0.saturating_add(size), size);
+                continue;
+            }
+            '{' => {
+                let counts: String = std::iter::from_fn(|| chars.next_if(|c| *c != '}')).collect();
+                let most = counts
+                    .split(',')
+                    .filter_map(|n| n.trim().parse::<u64>().ok())
+                    .max()
+                    .unwrap_or(1)
+                    .max(1);
+                let repeated = last.1.saturating_mul(most);
+                *last = (last.0.saturating_add(repeated - last.1), repeated);
+                continue;
+            }
+            '\\' => match chars.next() {
+                Some('w' | 'W' | 'd' | 'D' | 's' | 'S' | 'p' | 'P' | 'b' | 'B') => 64,
+                _ => 1,
+            },
+            '.' | '[' => 16,
+            _ => 1,
+        };
+        *last = (last.0.saturating_add(part), part);
+    }
+    open.iter()
+        .fold(0, |all, (size, _)| all.saturating_add(*size))
+}
 
 /// Every match in order, the way Perl and Excel find them: after a match
 /// the search goes on from its end, so an empty match right after a
@@ -15,7 +73,8 @@ use crate::CellError;
 fn all_matches<'t>(re: &Regex, text: &'t str) -> Vec<Captures<'t>> {
     let mut out = Vec::new();
     let mut pos = 0;
-    while pos <= text.len() {
+    // Finding each may mean going through all of the text that is left.
+    while pos <= text.len() && spend(64 + (text.len() - pos) as u64 / 16) {
         let Some(caps) = re.captures_at(text, pos) else {
             break;
         };
@@ -35,21 +94,56 @@ fn all_matches<'t>(re: &Regex, text: &'t str) -> Vec<Captures<'t>> {
     out
 }
 
-/// `text` with each of `matches` replaced by `replacement` expanded.
-fn replace_matches(text: &str, matches: &[&Captures<'_>], replacement: &str) -> String {
+/// `text` with each of `matches` replaced by `replacement` expanded;
+/// `#CALC!` when that is too long.
+fn replace_matches(text: &str, matches: &[&Captures<'_>], replacement: &str) -> Result<String> {
+    // Of up to four bytes a character.
+    let most = 4 * MOST_REPLACED;
+    let groups = replacement.matches('$').count();
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
     for caps in matches {
         let whole = caps.get(0).expect("group 0 always matches");
         out.push_str(&text[copied..whole.start()]);
+        // Each `$1` is replaced by no more than the whole match.
+        if out.len() + groups * whole.len() > most.max(replacement.len()) * 4 {
+            return Err(CellError::Calc);
+        }
         caps.expand(replacement, &mut out);
         copied = whole.end();
+        if out.len() > most {
+            return Err(CellError::Calc);
+        }
     }
     out.push_str(&text[copied..]);
-    out
+    if out.chars().count() > MOST_REPLACED {
+        return Err(CellError::Calc);
+    }
+    Ok(out)
 }
 
 impl Eval<'_> {
+    /// The regular expression written `source`, which is most often the
+    /// one used last.
+    fn compiled(&self, source: String) -> Result<(Regex, u64)> {
+        let mut last = self.regex.borrow_mut();
+        if let Some(c) = last.as_ref().filter(|c| c.source == source) {
+            return Ok((c.regex.clone(), c.size));
+        }
+        let size = size_of_pattern(&source);
+        // The library gives up on one that takes more than 10 MB.
+        if !spend(10_000 + 200 * size.min(100_000)) {
+            return Err(CellError::Num);
+        }
+        let regex = Regex::new(&source).map_err(|_| CellError::Value)?;
+        *last = Some(Compiled {
+            source,
+            regex: regex.clone(),
+            size,
+        });
+        Ok((regex, size))
+    }
+
     pub(super) fn regex(&self, name: &str, args: &[Arg]) -> Result<Value> {
         let text = self.arg_scalar(&args[0]).to_text()?;
         let pattern = self.arg_scalar(&args[1]).to_text()?;
@@ -68,7 +162,11 @@ impl Eval<'_> {
         } else {
             pattern
         };
-        let re = Regex::new(&source).map_err(|_| CellError::Value)?;
+        let (re, size) = self.compiled(source)?;
+        spend(text.len() as u64 * (1 + size));
+        if is_out() {
+            return Err(CellError::Num);
+        }
         Ok(match name {
             "REGEXTEST" => Value::Bool(re.is_match(&text)),
             "REGEXEXTRACT" => {
@@ -119,7 +217,7 @@ impl Eval<'_> {
                 let matches = all_matches(&re, &text);
                 if occurrence == 0. {
                     let all: Vec<&Captures> = matches.iter().collect();
-                    return Ok(Value::Text(replace_matches(&text, &all, &replacement)));
+                    return replace_matches(&text, &all, &replacement).map(Value::Text);
                 }
                 // Only the nth match (from the end when negative).
                 let index = if occurrence > 0. {
@@ -132,7 +230,7 @@ impl Eval<'_> {
                     matches.len() - back
                 };
                 match matches.get(index) {
-                    Some(caps) => Value::Text(replace_matches(&text, &[caps], &replacement)),
+                    Some(caps) => Value::Text(replace_matches(&text, &[caps], &replacement)?),
                     None => Value::Text(text),
                 }
             }

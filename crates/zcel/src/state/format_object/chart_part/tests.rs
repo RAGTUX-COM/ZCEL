@@ -375,14 +375,17 @@ fn the_options_of_data_labels() {
     assert_eq!(labels.separator.as_deref(), Some("; "));
     assert_eq!(labels.position, Some(LabelPos::InsideEnd));
     assert_eq!(labels.format.as_deref(), Some("0.0"));
-    // A single one shows what all say, and cannot say another thing.
+    // A single one shows what all say, and takes words of its own.
     p.on(P::DataLabel {
         series: 0,
         point: 1,
     });
     assert_eq!(p.s.format_title(), "Format Data Label");
     let sections = p.sections(FormatPage::Options);
-    assert!(sections.iter().flat_map(|s| &s.rows).all(|r| !r.enabled));
+    // Of one alone, what it says.
+    let set = sections.iter().flat_map(|s| &s.rows).filter(|r| r.enabled);
+    let set: Vec<What> = set.map(|r| r.what).collect();
+    assert_eq!(set, [What::Chart(ChartWhat::LabelText)]);
     p.on(P::DataLabels(0));
     // Labels that say nothing are none.
     p.put(ChartWhat::SaysSeries, Value::On(false));
@@ -461,4 +464,216 @@ fn a_chart_of_the_kinds_of_2016_shows_what_it_cannot_set() {
         let rows = sections.iter().flat_map(|s| &s.rows);
         assert!(rows.clone().all(|r| !r.enabled), "{page:?}");
     }
+}
+
+#[test]
+fn the_markers_of_a_line_are_set() {
+    let mut pane = Pane::new(ChartType::Line);
+    pane.on(P::Series(0));
+    let of = |what| What::Chart(what);
+    let page = FormatPage::FillLine;
+    let titles: Vec<_> = pane.sections(page).iter().map(|s| s.title).collect();
+    assert_eq!(titles, ["Line", "Marker Options"]);
+    let c = pane.put(ChartWhat::Markers, Value::Choice(2));
+    assert_eq!(c.markers_of(0).unwrap().0, Symbol::Circle);
+    let titles: Vec<_> = pane.sections(page).iter().map(|s| s.title).collect();
+    assert_eq!(
+        titles,
+        ["Line", "Marker Options", "Marker Fill", "Marker Border"]
+    );
+    assert_eq!(amount(&pane.row(page, of(ChartWhat::MarkerSize))), 5.);
+    let c = pane.put(ChartWhat::MarkerSize, Value::Number(12.));
+    assert_eq!(c.markers_of(0).unwrap().1, 16.);
+    // One of lines alone has no fill, in the same step.
+    let x = MARKERS.iter().position(|m| m.1 == Symbol::X).unwrap();
+    let c = pane.put(ChartWhat::MarkerKind, Value::Choice(x));
+    let (symbol, _, surface) = c.markers_of(0).unwrap();
+    assert_eq!((symbol, surface.fill), (Symbol::X, Paint::None));
+    pane.put(ChartWhat::MarkerKind, Value::Choice(0));
+    pane.put(
+        ChartWhat::MarkerFillColor,
+        Value::Color(ShapeColor::rgb(0xFF0000)),
+    );
+    let c = pane.put(ChartWhat::MarkerFillClear, Value::Number(40.));
+    let Paint::Solid(shade) = c.markers_of(0).unwrap().2.fill else {
+        panic!("a colour");
+    };
+    assert_eq!((shade.rgb, (shade.alpha * 100.).round()), (0xFF0000, 60.));
+    pane.put(ChartWhat::MarkerWeight, Value::Number(3.));
+    pane.put(
+        ChartWhat::MarkerLineColor,
+        Value::Color(ShapeColor::theme(5)),
+    );
+    let c = pane.put(ChartWhat::MarkerLine, Value::Choice(0));
+    assert_eq!(c.markers_of(0).unwrap().2.line, None);
+    let c = pane.put(ChartWhat::Markers, Value::Choice(1));
+    assert_eq!(c.markers_of(0), None);
+}
+
+#[test]
+fn a_pie_is_turned_and_its_slices_are_pulled_out() {
+    let mut pane = Pane::new(ChartType::Pie);
+    pane.on(P::Series(0));
+    let c = pane.put(ChartWhat::FirstAngle, Value::Number(90.));
+    assert!(matches!(c.plots[0].kind, PlotKind::Pie { first_angle, .. } if first_angle == 90.));
+    pane.put(ChartWhat::Explosion, Value::Number(25.));
+    pane.on(P::Point {
+        series: 0,
+        point: 1,
+    });
+    assert_eq!(pane.option(ChartWhat::Explosion).label, "Point Explosion");
+    let c = pane.put(ChartWhat::Explosion, Value::Number(60.));
+    let detail = &c.plots[0].series[0].detail;
+    assert_eq!([0, 1, 2].map(|p| detail.pulled(p)), [25, 60, 25]);
+    pane.on(P::Series(0));
+    let c = pane.put(ChartWhat::Explosion, Value::Number(0.));
+    let detail = &c.plots[0].series[0].detail;
+    assert_eq!([0, 1, 2].map(|p| detail.pulled(p)), [0; 3]);
+}
+
+#[test]
+fn a_colour_is_seen_through_and_keeps_that_with_another() {
+    let mut pane = Pane::new(ChartType::Column);
+    let seen = |c: &Chart| {
+        let Paint::Solid(shade) = c.part_surface(P::Series(0)).unwrap().fill else {
+            panic!("a colour");
+        };
+        (shade.rgb, (shade.alpha * 100.).round())
+    };
+    pane.on(P::Series(0));
+    let own = seen(&pane.chart()).0;
+    let c = pane.set(What::Transparency(Part::Fill), Value::Number(40.));
+    assert_eq!(seen(&c), (own, 60.));
+    let red = Value::Color(ShapeColor::rgb(0xFF0000));
+    let c = pane.set(What::Color(Part::Fill), red);
+    assert_eq!(seen(&c), (0xFF0000, 60.));
+    let row = pane.row(FormatPage::FillLine, What::Transparency(Part::Fill));
+    assert!(row.enabled);
+    assert_eq!(amount(&row), 40.);
+    let c = pane.set(What::Transparency(Part::Fill), Value::Number(0.));
+    assert_eq!(seen(&c), (0xFF0000, 100.));
+}
+
+#[test]
+fn a_part_is_filled_with_a_gradient() {
+    let mut pane = Pane::new(ChartType::Column);
+    let page = FormatPage::FillLine;
+    for part in [P::Series(0), P::PlotArea] {
+        pane.on(part);
+        let c = pane.set(What::Paint(Part::Fill), Value::Choice(2));
+        assert!(matches!(
+            c.part_surface(part).unwrap().fill,
+            Paint::Linear { .. }
+        ));
+        let direction = pane.row(page, What::GradientDirection(Part::Fill));
+        assert_eq!(choice(&direction), Some(1));
+        let to = Value::Choice(0);
+        let c = pane.set(What::GradientDirection(Part::Fill), to);
+        assert!(matches!(
+            c.part_surface(part).unwrap().fill,
+            Paint::Linear { angle, .. } if angle == 45.
+        ));
+        let red = Value::Color(ShapeColor::rgb(0xFF0000));
+        let c = pane.set(What::StopColor(Part::Fill), red);
+        let Paint::Linear { stops, .. } = c.part_surface(part).unwrap().fill else {
+            panic!("a gradient");
+        };
+        assert_eq!(stops[0].1.rgb, 0xFF0000);
+        let c = pane.set(What::Paint(Part::Fill), Value::Choice(1));
+        assert!(matches!(
+            c.part_surface(part).unwrap().fill,
+            Paint::Solid(_)
+        ));
+    }
+}
+
+#[test]
+fn labels_say_words_of_their_own_and_what_cells_do() {
+    let mut pane = Pane::new(ChartType::Column);
+    pane.change(|c| {
+        c.plots[0].series[0].detail.labels = Some(DataLabels {
+            value: true,
+            ..DataLabels::default()
+        })
+    });
+    let says = |pane: &Pane, point| {
+        let data = pane.s.book.chart_data(pane.s.sheet(), &pane.chart());
+        pane.chart().label_says(&data, 0, point).unwrap()
+    };
+    let one = P::DataLabel {
+        series: 0,
+        point: 1,
+    };
+    pane.on(one);
+    let text = pane.option(ChartWhat::LabelText);
+    assert!(text.enabled);
+    assert_eq!(text.control, Control::Edit("30".to_owned()));
+    assert!(!pane.option(ChartWhat::ResetText).enabled);
+    pane.put(ChartWhat::LabelText, Value::Text("Peak".to_owned()));
+    assert_eq!([0, 1, 2].map(|p| says(&pane, p)), ["10", "Peak", "50"]);
+    pane.put(ChartWhat::ResetText, Value::Press);
+    assert_eq!(says(&pane, 1), "30");
+
+    pane.on(P::DataLabels(0));
+    assert!(!pane.option(ChartWhat::SaysCells).enabled);
+    let cells = Value::Text("=$A$2:$A$4".to_owned());
+    pane.put(ChartWhat::LabelCells, cells);
+    // With its sheet, without which Excel's labels do not follow the cells.
+    let series = pane.chart().plots[0].series[0].clone();
+    let read = series.labels().unwrap().cells.clone().unwrap();
+    assert_eq!(read.formula.as_deref(), Some("Sheet1!$A$2:$A$4"));
+    pane.put(ChartWhat::SaysValue, Value::On(false));
+    assert_eq!([0, 1, 2].map(|p| says(&pane, p)), ["Jan", "Feb", "Mar"]);
+    // They follow the cells.
+    pane.s.set_cell(CellRef::new(2, 0), "Spring").unwrap();
+    assert_eq!(says(&pane, 1), "Spring");
+    let none = Value::Text("no cells".to_owned());
+    let what = What::Chart(ChartWhat::LabelCells);
+    assert!(!pane.s.set_format(&mut pane.memory, what, none));
+}
+
+#[test]
+fn text_is_turned() {
+    let mut pane = Pane::new(ChartType::Column);
+    pane.on(P::Axis(0));
+    let what = What::Chart(ChartWhat::TextAngle);
+    assert_eq!(amount(&pane.row(FormatPage::Size, what)), 0.);
+    let c = pane.set(what, Value::Number(-45.));
+    assert_eq!(c.part_text(P::Axis(0)).unwrap().turn, Some(-45.));
+    let way = What::Chart(ChartWhat::TextWay);
+    assert_eq!(choice(&pane.row(FormatPage::Size, way)), None);
+    pane.set(way, Value::Choice(1));
+    assert_eq!(amount(&pane.row(FormatPage::Size, what)), 90.);
+    pane.on(P::Legend);
+    let legend = pane.sections(FormatPage::Size);
+    let mut rows = legend.iter().flat_map(|s| &s.rows);
+    assert!(rows.all(|r| r.what != what || !r.enabled));
+}
+
+#[test]
+fn a_part_casts_a_shadow_and_glows() {
+    let mut pane = Pane::new(ChartType::Column);
+    let page = FormatPage::Effects;
+    let preset = What::EffectPreset(EffectKind::Shadow);
+    for part in [P::Series(0), P::ChartArea] {
+        pane.on(part);
+        assert_eq!(choice(&pane.row(page, preset)), Some(0));
+        let c = pane.set(preset, Value::Choice(1));
+        assert!(c.part_surface(part).unwrap().shadow.is_some());
+        assert_eq!(choice(&pane.row(page, preset)), Some(1));
+        let blur = What::Effect(EffectKind::Shadow, EffectPart::Blur);
+        pane.set(blur, Value::Number(12.));
+        assert_eq!(amount(&pane.row(page, blur)), 12.);
+        let red = Value::Color(ShapeColor::rgb(0xFF0000));
+        let c = pane.set(What::EffectColor(EffectKind::Glow), red);
+        let surface = c.part_surface(part).unwrap();
+        assert_eq!(surface.glow.unwrap().shade.rgb, 0xFF0000);
+        assert!(surface.shadow.is_some());
+        let c = pane.set(preset, Value::Choice(0));
+        assert!(c.part_surface(part).unwrap().shadow.is_none());
+        let soft = What::EffectPreset(EffectKind::SoftEdges);
+        assert!(!pane.row(page, soft).enabled);
+    }
+    pane.on(P::Title);
+    assert!(!pane.row(page, preset).enabled);
 }

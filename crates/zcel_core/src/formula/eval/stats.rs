@@ -2,9 +2,28 @@
 //! SMALL, RANK, PERCENTILE, QUARTILE), MODE, SUMSQ, and the A variants of
 //! AVERAGE, MAX and MIN that count text and booleans in ranges.
 
+use std::collections::HashMap;
+
 use super::array::Array;
-use super::{Arg, Eval, Result, Value};
+use super::{Arg, Eval, Result, Value, spend};
 use crate::{CellError, CellValue};
+
+/// Each number of `all` once, in the order they first come, with how
+/// often it is there.
+fn counted(all: &[f64]) -> Vec<(f64, usize)> {
+    let mut places: HashMap<u64, usize> = HashMap::new();
+    let mut out: Vec<(f64, usize)> = Vec::new();
+    spend(all.len() as u64 * 32);
+    for &x in all {
+        // 0 and -0 are the same number.
+        let place = *places.entry((x + 0.).to_bits()).or_insert(out.len());
+        match out.get_mut(place) {
+            Some((_, count)) => *count += 1,
+            None => out.push((x, 1)),
+        }
+    }
+    out
+}
 
 /// The `k`-th fraction of the way through sorted `values`, interpolating
 /// between neighbours: `PERCENTILE.INC` (`exclusive == false`) puts the
@@ -146,6 +165,7 @@ impl Eval<'_> {
     fn sorted_numbers(&self, args: &[Arg]) -> Result<Vec<f64>> {
         let mut all = Vec::new();
         self.numbers(args, |n| all.push(n))?;
+        spend(all.len() as u64 * 16);
         all.sort_unstable_by(f64::total_cmp);
         Ok(all)
     }
@@ -156,6 +176,7 @@ impl Eval<'_> {
             let num = |i: usize| self.arg_scalar(&args[i]).to_number();
             let (x, n, m) = (num(0)?, num(1)?, num(2)?);
             let area = self.area(&args[3])?;
+            area.read_whole(false)?;
             let mut sum = 0.;
             for i in 0..area.rows() * area.cols() {
                 let (r, c) = (i / area.cols(), i % area.cols());
@@ -169,9 +190,10 @@ impl Eval<'_> {
             return Ok(Value::number(sum));
         }
         let (x, y) = (self.area(&args[0])?, self.area(&args[1])?);
-        if x.rows() * x.cols() != y.rows() * y.cols() {
+        if x.cells() != y.cells() {
             return Err(CellError::NA);
         }
+        x.read_whole(false)?;
         let mut sum = 0.;
         for i in 0..x.rows() * x.cols() {
             let at =
@@ -248,13 +270,9 @@ impl Eval<'_> {
                 self.numbers(args, |n| all.push(n))?;
                 // The most frequent value; of equally frequent ones, the first.
                 let mut best: Option<(usize, f64)> = None;
-                for (i, x) in all.iter().enumerate() {
-                    if all[..i].contains(x) {
-                        continue;
-                    }
-                    let count = all[i..].iter().filter(|y| *y == x).count();
+                for (x, count) in counted(&all) {
                     if count > 1 && best.is_none_or(|(c, _)| count > c) {
-                        best = Some((count, *x));
+                        best = Some((count, x));
                     }
                 }
                 best.ok_or(CellError::NA)?.1
@@ -416,10 +434,8 @@ impl Eval<'_> {
                 let mut previous = f64::NEG_INFINITY;
                 for &i in &order {
                     let upper = bins[i];
-                    counts[i] = data
-                        .iter()
-                        .filter(|d| **d > previous && **d <= upper)
-                        .count() as f64;
+                    let through = |most: f64| data.partition_point(|d| *d <= most);
+                    counts[i] = (through(upper) - through(previous)) as f64;
                     previous = upper;
                 }
                 counts[bins.len()] = data.iter().filter(|d| **d > previous).count() as f64;
@@ -433,17 +449,13 @@ impl Eval<'_> {
                 self.numbers(args, |n| all.push(n))?;
                 let mut modes: Vec<f64> = Vec::new();
                 let mut best = 1usize;
-                for (i, x) in all.iter().enumerate() {
-                    if all[..i].contains(x) {
-                        continue;
-                    }
-                    let count = all[i..].iter().filter(|y| *y == x).count();
+                for (x, count) in counted(&all) {
                     match count.cmp(&best) {
                         std::cmp::Ordering::Greater => {
                             best = count;
-                            modes = vec![*x];
+                            modes = vec![x];
                         }
-                        std::cmp::Ordering::Equal if count > 1 => modes.push(*x),
+                        std::cmp::Ordering::Equal if count > 1 => modes.push(x),
                         _ => {}
                     }
                 }
