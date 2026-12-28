@@ -1,6 +1,8 @@
 //! Mark as Final (File > Info): asks, marks the workbook and saves it.
 //! While it is marked, a bar above the sheet says so and Edit Anyway
-//! takes the mark off; what refuses changes is `state/final_mark.rs`.
+//! takes the mark off; what refuses changes is `state/final_mark.rs`. A
+//! workbook whose file is digitally signed has the bar too, and is asked
+//! about before its signatures go, by Edit Anyway or by a save.
 
 use gpui::accesskit::Role;
 use gpui::{Context, Div, PromptLevel, Window, actions, div, prelude::*, px};
@@ -8,6 +10,7 @@ use gpui::{Context, Div, PromptLevel, Window, actions, div, prelude::*, px};
 use super::a11y_shell::Access;
 use super::tokens::{self, TokenStyle};
 use super::{Workbook, colors, dialog};
+use crate::state::GridState;
 
 actions!(zcel, [MarkAsFinal]);
 
@@ -30,7 +33,7 @@ impl Workbook {
             return;
         }
         if self.state.is_final() {
-            self.edit_anyway(cx);
+            self.edit_anyway(window, cx);
             return;
         }
         let answer = window.prompt(
@@ -76,9 +79,29 @@ impl Workbook {
         self.state.is_final() && self.path.is_some() && !self.is_dirty()
     }
 
-    /// Edit Anyway: the mark comes off.
-    fn edit_anyway(&mut self, cx: &mut Context<Self>) {
-        self.apply(cx, |s| s.set_final(false));
+    /// Edit Anyway: the mark comes off, and the signatures once the person
+    /// agrees.
+    fn edit_anyway(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.state.is_signed() {
+            self.apply(cx, |s| s.set_final(false));
+            return;
+        }
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            "Editing will remove the signatures in this workbook. Do you want to continue?",
+            Some(
+                "A signature is over the file as it was signed. The file itself keeps its \
+                 signatures until the workbook is saved over it.",
+            ),
+            &["Yes", "No"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if matches!(answer.await, Ok(0)) {
+                let _ = this.update(cx, |wb, cx| wb.apply(cx, GridState::unsign));
+            }
+        })
+        .detach();
     }
 
     /// The bar that says the workbook is final, until it is closed.
@@ -86,15 +109,26 @@ impl Workbook {
         if !self.state.is_final() || self.final_bar_closed {
             return None;
         }
-        let edit = dialog::button("Edit Anyway", cx, |this, _, cx| this.edit_anyway(cx));
+        let edit = dialog::button("Edit Anyway", cx, |this, window, cx| {
+            this.edit_anyway(window, cx);
+        });
         let close = dialog::button("Close", cx, |this, _, cx| {
             this.final_bar_closed = true;
             cx.notify();
         });
-        const TITLE: &str = "Marked as Final";
-        const TEXT: &str = "An author has marked this workbook as final to discourage editing.";
+        let (title, text) = match self.state.is_signed() {
+            true => (
+                "Signed",
+                "This workbook is digitally signed, and saving it removes the signatures. zcel \
+                 does not check them.",
+            ),
+            false => (
+                "Marked as Final",
+                "An author has marked this workbook as final to discourage editing.",
+            ),
+        };
         Some(
-            Access::new(Role::Alert, format!("{TITLE}. {TEXT}"))
+            Access::new(Role::Alert, format!("{title}. {text}"))
                 .apply(div().id("final-bar"))
                 .h(px(BAR_H))
                 .flex()
@@ -107,8 +141,8 @@ impl Workbook {
                 .border_color(colors::stroke1())
                 .type_body()
                 .text_color(colors::fg1())
-                .child(div().flex_none().semibold().child(TITLE))
-                .child(div().min_w_0().truncate().child(TEXT))
+                .child(div().flex_none().semibold().child(title))
+                .child(div().min_w_0().truncate().child(text))
                 .child(edit.h(px(BAR_BUTTON_H)).flex_none())
                 .child(div().flex_1())
                 .child(close.h(px(BAR_BUTTON_H)).flex_none()),
@@ -180,8 +214,8 @@ mod tests {
             assert!(!wb.control_enabled(crate::workbook::shell_keys::Control::Save));
         });
         assert_eq!(wb.read_with(vcx, |wb, _| shown(wb)), before);
-        wb.update(vcx, |wb, cx| {
-            wb.edit_anyway(cx);
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.edit_anyway(window, cx);
             assert!(!wb.final_and_saved());
             wb.update(cx, crate::state::GridState::calculate_now);
         });
@@ -205,6 +239,169 @@ mod tests {
         vcx.simulate_new_path_selection(|_| None);
         vcx.run_until_parked();
         assert!(!wb.read_with(vcx, |wb, _| wb.state.is_final()));
+    }
+
+    fn signed_book() -> Book {
+        let mut book = Book::new();
+        book.set_input(book.first_sheet(), CellRef::new(0, 0), "1")
+            .unwrap();
+        book.set_signed(true);
+        book
+    }
+
+    #[gpui::test]
+    fn signatures_go_only_when_someone_agrees(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let file = std::path::PathBuf::from("signed.xlsx");
+        let (wb, vcx) =
+            cx.add_window_view(|_, cx| Workbook::new(signed_book(), Some(file), None, cx));
+        vcx.update(|window, cx| {
+            let focus = wb.read(cx).focus.clone();
+            window.focus(&focus, cx);
+        });
+        vcx.run_until_parked();
+        assert!(said().iter().any(|s| s.starts_with("Signed. ")));
+        let is_signed =
+            |vcx: &gpui::VisualTestContext| wb.read_with(vcx, |wb, _| wb.state.is_signed());
+        for (answer, signed) in [("No", true), ("Yes", false)] {
+            vcx.dispatch_action(MarkAsFinal);
+            vcx.run_until_parked();
+            assert!(vcx.has_pending_prompt() && is_signed(vcx));
+            vcx.simulate_prompt_answer(answer);
+            vcx.run_until_parked();
+            assert_eq!(is_signed(vcx), signed);
+        }
+        assert!(!said().iter().any(|s| s.starts_with("Signed. ")));
+        vcx.simulate_input("5");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let first = CellRef::new(0, 0);
+        let input = wb.read_with(vcx, |wb, _| wb.state.input(first).map(|i| i.to_string()));
+        assert_eq!(input.as_deref(), Some("5"));
+    }
+
+    /// Save As asks before it writes a file without them.
+    #[gpui::test]
+    fn a_save_of_a_signed_workbook_asks_first(cx: &mut TestAppContext) {
+        let folder = crate::test_folder::Folder::new("signed");
+        let file = folder.join("Copy.xlsx");
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(signed_book(), None, None, cx));
+        for (answer, saved) in [("No", false), ("Yes", true)] {
+            let task = wb.update_in(vcx, |wb, window, cx| wb.save_to(file.clone(), window, cx));
+            vcx.run_until_parked();
+            assert!(vcx.has_pending_prompt());
+            vcx.simulate_prompt_answer(answer);
+            vcx.run_until_parked();
+            assert_eq!(gpui::block_on(task), saved);
+            assert_eq!(file.exists(), saved);
+            assert_eq!(wb.read_with(vcx, |wb, _| wb.state.is_signed()), !saved);
+        }
+    }
+
+    /// The parts of a package.
+    fn parts(path: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let count = zip.len();
+        let part = |i| {
+            let mut file = zip.by_index(i).unwrap();
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut file, &mut bytes).unwrap();
+            (file.name().unwrap().into_owned(), bytes)
+        };
+        (0..count).map(part).collect()
+    }
+
+    /// A workbook at `path` whose file claims a signature.
+    fn sign(path: &std::path::Path) {
+        const KIND: &str =
+            "http://schemas.openxmlformats.org/package/2006/relationships/digital-signature";
+        let book = Book::new();
+        zcel_io::save(&book, book.first_sheet(), path).unwrap();
+        let mut all = parts(path);
+        for (name, bytes) in &mut all {
+            if name == "_rels/.rels" {
+                let text = String::from_utf8(bytes.clone()).unwrap();
+                let origin = format!(
+                    r#"<Relationship Id="rIdSig" Type="{KIND}/origin" Target="_xmlsignatures/origin.sigs"/></Relationships>"#
+                );
+                *bytes = text.replace("</Relationships>", &origin).into_bytes();
+            }
+        }
+        let rels = format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{KIND}/signature" Target="sig1.xml"/></Relationships>"#
+        );
+        for (name, text) in [
+            ("origin.sigs", ""),
+            ("_rels/origin.sigs.rels", &*rels),
+            ("sig1.xml", "<Signature/>"),
+        ] {
+            all.push((format!("_xmlsignatures/{name}"), text.as_bytes().to_vec()));
+        }
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (name, bytes) in all {
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file(name, options).unwrap();
+            std::io::Write::write_all(&mut zip, &bytes).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    /// The bar of the file before, closed, does not keep the next one's
+    /// away: nothing else says that it is signed.
+    #[gpui::test]
+    fn a_signed_file_says_so_in_a_window_whose_bar_was_closed(cx: &mut TestAppContext) {
+        let folder = crate::test_folder::Folder::new("signed-bar");
+        let file = folder.join("Signed.xlsx");
+        sign(&file);
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.final_bar_closed = true;
+            wb.load_in_place(file.clone(), window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.state.is_signed()));
+        assert!(said().iter().any(|s| s.starts_with("Signed. ")));
+    }
+
+    /// A password is a change to save, which would take the signatures.
+    #[gpui::test]
+    fn a_signed_workbook_is_given_no_password(cx: &mut TestAppContext) {
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(signed_book(), None, None, cx));
+        wb.update(vcx, |wb, cx| {
+            assert!(
+                wb.set_password(zcel_io::Password::new("k".to_owned()), cx)
+                    .is_err()
+            );
+            assert!(!wb.is_encrypted() && !wb.is_dirty());
+        });
+    }
+
+    /// Changes recovered belong to a file that is still signed, which a
+    /// save over it asks about.
+    #[gpui::test]
+    fn recovered_changes_to_a_signed_file_ask_before_they_are_saved(cx: &mut TestAppContext) {
+        let folder = crate::test_folder::Folder::new("signed-recovered");
+        let (file, copy) = (folder.join("Signed.xlsx"), folder.join("copy.xlsx"));
+        sign(&file);
+        let before = std::fs::read(&file).unwrap();
+        let book = Book::new();
+        zcel_io::save(&book, book.first_sheet(), &copy).unwrap();
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.restoring = Some((Some(file.clone()), copy.clone()));
+            wb.load_in_place(copy.clone(), window, cx);
+        });
+        vcx.run_until_parked();
+        for (answer, saved) in [("No", false), ("Yes", true)] {
+            let task = wb.update_in(vcx, |wb, window, cx| wb.save(false, window, cx));
+            vcx.run_until_parked();
+            assert!(vcx.has_pending_prompt(), "{answer}");
+            vcx.simulate_prompt_answer(answer);
+            vcx.run_until_parked();
+            assert_eq!(gpui::block_on(task), saved);
+            assert_eq!(std::fs::read(&file).unwrap() == before, !saved);
+        }
+        assert!(!wb.read_with(vcx, |wb, _| wb.state.is_signed()));
     }
 
     /// Whatever the ribbon runs, its menus and the default button of the

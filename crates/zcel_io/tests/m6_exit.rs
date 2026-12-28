@@ -65,6 +65,7 @@ fn beyond_the_grid(book: &Book) -> Vec<String> {
                     let bytes = o.picture.as_ref().map_or(0, |p| p.bytes.len());
                     format!("embedded {bytes} bytes")
                 }
+                DrawingKind::Signature(line) => format!("signature line {line:?}"),
                 DrawingKind::Other(what) => format!("other {what}"),
             };
             out.push(format!(

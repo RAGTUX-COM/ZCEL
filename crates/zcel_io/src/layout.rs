@@ -469,6 +469,7 @@ fn sheet_layout(
                         layout.background = relationship(&attrs);
                     }
                     read_filter(e.local_name().as_ref(), &attrs, &mut layout, &mut column);
+                    read_tools(e.local_name().as_ref(), &attrs, &mut layout);
                     if empty {
                         end_filter(e.local_name().as_ref(), &mut layout, &mut column);
                     }
@@ -567,30 +568,8 @@ fn sheet_layout(
                         .get("filterMode")
                         .is_some_and(|v| v == "1" || v == "true");
                 }
-                "dataConsolidate" => {
-                    layout.consolidation = Some(crate::consolidate::settings(&attributes(&e)));
-                }
-                "scenarios" => {
-                    layout.scenarios = Some(crate::scenarios::list(&attributes(&e)));
-                }
-                "scenario" => {
-                    if let Some(s) = &mut layout.scenarios {
-                        s.list.push(crate::scenarios::scenario(&attributes(&e)));
-                    }
-                }
-                "inputCells" => {
-                    let scenario = layout.scenarios.as_mut().and_then(|s| s.list.last_mut());
-                    if let Some(scenario) = scenario {
-                        scenario
-                            .cells
-                            .extend(crate::scenarios::cell(&attributes(&e)));
-                    }
-                }
-                "dataRef" => {
-                    layout.consolidation = layout.consolidation.take().and_then(|mut c| {
-                        c.sources.push(crate::consolidate::source(&attributes(&e))?);
-                        Some(c)
-                    });
+                tag @ ("dataConsolidate" | "scenarios" | "scenario" | "inputCells" | "dataRef") => {
+                    read_tools(tag, &attributes(&e), &mut layout);
                 }
                 "outlinePr" => {
                     let attrs = attributes(&e);
@@ -746,6 +725,36 @@ fn date_group(attrs: &HashMap<String, String>) -> Option<DateGroup> {
         .map(|part| attrs.get(*part)?.parse().ok())
         .collect::<Option<Vec<u32>>>()?;
     Some(DateGroup::new(attrs.get("year")?.parse().ok()?, within))
+}
+
+/// Takes in an element of `<dataConsolidate>` or `<scenarios>`.
+fn read_tools(tag: &str, attrs: &HashMap<String, String>, layout: &mut SheetLayout) {
+    match tag {
+        "dataConsolidate" => {
+            layout.consolidation = Some(crate::consolidate::settings(attrs));
+        }
+        "scenarios" => {
+            layout.scenarios = Some(crate::scenarios::list(attrs));
+        }
+        "scenario" => {
+            if let Some(s) = &mut layout.scenarios {
+                s.list.push(crate::scenarios::scenario(attrs));
+            }
+        }
+        "inputCells" => {
+            let scenario = layout.scenarios.as_mut().and_then(|s| s.list.last_mut());
+            if let Some(scenario) = scenario {
+                scenario.cells.extend(crate::scenarios::cell(attrs));
+            }
+        }
+        "dataRef" => {
+            layout.consolidation = layout.consolidation.take().and_then(|mut c| {
+                c.sources.push(crate::consolidate::source(attrs)?);
+                Some(c)
+            });
+        }
+        _ => {}
+    }
 }
 
 /// Takes in an element of `<autoFilter>` or `<sortState>`.

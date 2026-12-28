@@ -195,3 +195,57 @@ fn a_shape_of_a_file_goes_to_another_book_whole(cx: &mut TestAppContext) {
     };
     assert_eq!(kind(&shape.kind), kind(&object));
 }
+
+/// A signature line is not copied, and with one selected the cells under
+/// it are not taken in its place.
+#[gpui::test]
+fn what_cannot_be_copied_is_said_and_no_cells_are_taken(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    let at = |s: &str| s.parse::<zcel_core::CellRef>().unwrap();
+    wb.update(vcx, |wb, cx| {
+        wb.apply(cx, |s| {
+            for (cell, text) in [("A1", "1"), ("A2", "2")] {
+                s.select(at(cell), false);
+                s.type_text(text);
+                s.commit();
+            }
+            s.select(at("A2"), false);
+            s.insert_signature_line(zcel_core::signature::SignatureSetup::default());
+        });
+    });
+    for cut in [false, true] {
+        wb.update(vcx, |wb, _| wb.notice = None);
+        if cut {
+            vcx.dispatch_action(Cut);
+        } else {
+            vcx.dispatch_action(Copy);
+        }
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| {
+            assert!(
+                wb.state.clip().is_none(),
+                "the cells are not what is selected"
+            );
+            assert_eq!(wb.notice.as_ref().map(|n| &*n.text), Some(NO_COPY));
+        });
+    }
+    wb.update(vcx, |wb, _| wb.notice = None);
+    vcx.dispatch_action(FillDown);
+    wb.read_with(vcx, |wb, _| {
+        assert_eq!(wb.state.input(at("A2")).as_deref(), Some("2"));
+        assert_eq!(wb.notice.as_ref().map(|n| &*n.text), Some(NO_COPY));
+    });
+    // With a picture beside it, that is cut and the line stays, and is
+    // said to.
+    wb.update(vcx, |wb, _| {
+        wb.state.insert_picture(dot(), None);
+        let all: Vec<_> = wb.state.drawings().map(|d| d.id).collect();
+        assert_eq!(all.len(), 2);
+        wb.state.select_drawings(&all);
+    });
+    vcx.dispatch_action(Cut);
+    assert_eq!(names(&wb, vcx), ["Picture 1"]);
+    wb.read_with(vcx, |wb, _| {
+        assert_eq!(wb.notice.as_ref().map(|n| &*n.text), Some(LEFT));
+    });
+}

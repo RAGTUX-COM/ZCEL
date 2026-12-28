@@ -2,11 +2,13 @@
 //! (`tools/oracle/windows/make-form-controls.ps1`): read with their state,
 //! worked, moved, deleted and copied, and saved with all of it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use zcel_core::control::{Checked, Control, ControlKind, Picks};
-use zcel_core::{Anchor, Book, CellRef, DrawingId, DrawingKind, Follows, Pick, SheetId, Work};
+use zcel_core::{
+    Anchor, Book, CellRef, DrawingId, DrawingKind, Follows, Note, Pick, SheetId, Work,
+};
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/excel-oracle/form-controls.xlsx")
@@ -357,4 +359,36 @@ fn lists_of_any_length_are_kept_up_to_what_a_list_offers() {
     assert_eq!(lists.len(), 25);
     assert_eq!(lists[0], 32_767);
     assert!(lists.iter().sum::<usize>() <= 8 * 32_767, "{lists:?}");
+}
+
+/// Excel shows a control or an object twice whose shape has a number
+/// another sheet's could have (seen with Excel 365 on the two files saved
+/// here): each sheet has blocks of numbers of its own. The notes of a
+/// copied sheet are written first, in a block that may not be.
+#[test]
+fn a_copied_sheet_with_notes_numbers_its_shapes_apart() {
+    let objects = fixture().join("../../metafiles/objects.xlsx");
+    for (from, name) in [(fixture(), "controls"), (objects, "objects")] {
+        let mut book = zcel_io::load(&from).unwrap().book;
+        let sheet = book.first_sheet();
+        let note = Note {
+            text: "one".to_owned(),
+            ..Note::default()
+        };
+        book.set_note(sheet, CellRef::new(1, 1), Some(note));
+        let (mut book, from) = saved(&book, &from, &format!("{name}-note.xlsx"));
+        book.duplicate_sheet(sheet).unwrap();
+        let (_, path) = saved(&book, &from, &format!("{name}-note-copied.xlsx"));
+        let blocks = ["1", "2"].map(|n| {
+            let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+            let mut part = zip.by_name(&format!("xl/worksheets/sheet{n}.xml")).unwrap();
+            let mut xml = String::new();
+            std::io::Read::read_to_string(&mut part, &mut xml).unwrap();
+            let number = |rest: &str| rest.split('"').next()?.parse::<u32>().ok();
+            let all = xml.split("shapeId=\"").skip(1).filter_map(number);
+            all.map(|n| n / 1024).collect::<BTreeSet<_>>()
+        });
+        assert!(blocks.iter().all(|b| !b.is_empty()), "{name}");
+        assert!(blocks[0].is_disjoint(&blocks[1]), "{name}: {blocks:?}");
+    }
 }

@@ -225,7 +225,7 @@ fn needs_text(drawing: &Drawing) -> bool {
     let chart = xml.contains("/chart");
     let holds = chart || xml.contains(":pic>") || xml.contains("<pic>");
     match &drawing.kind {
-        DrawingKind::Picture(_) | DrawingKind::Chart(_) => true,
+        DrawingKind::Picture(_) | DrawingKind::Chart(_) | DrawingKind::Signature(_) => true,
         DrawingKind::Shape(object) => matches!(object.kind, ObjectKind::Group { .. }) && holds,
         DrawingKind::Control(_)
         | DrawingKind::Slicer(_)

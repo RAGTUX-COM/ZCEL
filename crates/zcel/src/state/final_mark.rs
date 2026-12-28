@@ -5,6 +5,9 @@
 //! asks [`GridState::refuse_final`] first, how a sheet is shown (its
 //! gridlines, headings, formulas and view) among it. Selecting, copying,
 //! finding, zooming and freezing panes work, as in Excel.
+//!
+//! A workbook whose file is digitally signed is read the same way until
+//! someone lets go of the signatures, which no file zcel writes can have.
 
 use zcel_core::DocProperties;
 
@@ -12,13 +15,39 @@ use super::{Change, GridState, SizeStep};
 
 pub const FINAL: &str = "This workbook is marked as final, so it can\u{2019}t be changed. Choose \
                          Edit Anyway in the bar above the sheet to change it.";
+pub const SIGNED: &str = "This workbook is digitally signed, so it can\u{2019}t be changed. \
+                          Choose Edit Anyway in the bar above the sheet to remove the \
+                          signatures and change it.";
 /// What Excel sets the status property to along with the mark.
 const FINAL_STATUS: &str = "Final";
 
 impl GridState {
-    /// Whether the workbook is marked as final.
+    /// Whether the workbook is one to read: marked as final, or signed.
     pub fn is_final(&self) -> bool {
-        self.book.properties().is_final
+        self.book.properties().is_final || self.is_signed()
+    }
+
+    /// Whether its file carries digital signatures nobody has let go of.
+    pub fn is_signed(&self) -> bool {
+        self.book.is_signed()
+    }
+
+    /// Lets go of the signatures: whoever asked was told that no file
+    /// written from here on has them. The mark comes off too, which is a
+    /// step of its own; the signatures cannot be brought back.
+    pub fn unsign(&mut self) {
+        self.book.set_signed(false);
+        if self.is_final() {
+            self.set_final(false);
+        }
+    }
+
+    /// Why the workbook may not be changed, if it may not.
+    pub(super) fn final_reason(&self) -> Option<&'static str> {
+        match self.is_signed() {
+            true => Some(SIGNED),
+            false => self.is_final().then_some(FINAL),
+        }
     }
 
     /// Marks the workbook as final, or takes the mark off, with the
@@ -39,15 +68,17 @@ impl GridState {
     pub(super) fn final_refusal(&self, change: &Change) -> Option<&'static str> {
         let marks = change.properties.as_ref().is_some_and(|was| !was.is_final);
         let panes = matches!(change.size, Some(SizeStep::Frozen(_)));
-        (self.is_final() && !marks && !panes).then_some(FINAL)
+        self.final_reason()
+            .filter(|_| (!marks || self.is_signed()) && !panes)
     }
 
     /// Whether the workbook is marked as final; refuses if so.
     pub(super) fn refuse_final(&mut self) -> bool {
-        if self.is_final() {
-            self.refuse(FINAL);
+        let reason = self.final_reason();
+        if let Some(reason) = reason {
+            self.refuse(reason);
         }
-        self.is_final()
+        reason.is_some()
     }
 }
 
@@ -155,6 +186,31 @@ mod tests {
         s.undo();
         s.undo();
         assert!(s.is_final());
+    }
+
+    #[test]
+    fn a_signed_workbook_is_not_changed_until_the_signatures_go() {
+        let mut book = Book::new();
+        book.set_signed(true);
+        let mut s = GridState::new(book);
+        let first = zcel_core::CellRef::new(0, 0);
+        s.type_text("2");
+        assert!(s.editor().is_none());
+        assert_eq!(s.take_refusal().as_deref(), Some(SIGNED));
+        s.set_doc_property(zcel_core::DocProperty::Title, "T");
+        s.set_final(true);
+        s.add_sheet();
+        assert_eq!(s.take_refusal().as_deref(), Some(SIGNED));
+        assert_eq!(s.book.properties(), &DocProperties::default());
+        assert_eq!(s.book.sheet_count(), 1);
+        s.unsign();
+        assert!(!s.is_final());
+        s.type_text("2");
+        assert!(s.commit());
+        // Undo does not bring back what the file no longer has.
+        s.undo();
+        assert_eq!(s.input(first), None);
+        assert!(!s.is_signed());
     }
 
     #[test]

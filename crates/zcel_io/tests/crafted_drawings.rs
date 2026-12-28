@@ -178,12 +178,54 @@ fn a_diagram_that_many_anchors_name_is_held_once() {
     let diagrams: Vec<_> = kinds(&load(&path))
         .into_iter()
         .map(|kind| match kind {
-            DrawingKind::Diagram(object) => object,
+            DrawingKind::Diagram(diagram) => diagram,
             other => panic!("{other:?}"),
         })
         .collect();
     assert_eq!(diagrams.len(), 3);
     assert!(diagrams.iter().all(|d| Arc::ptr_eq(d, &diagrams[0])));
+}
+
+#[test]
+fn diagrams_that_share_a_web_of_parts_are_bounded() {
+    const DIAGRAMS: usize = 3_000;
+    const PARTS: usize = 3_000;
+    let data = r#"<dgm:dataModel xmlns:dgm="x"><dgm:ptLst><dgm:pt modelId="0" type="doc"/></dgm:ptLst><dgm:extLst><a:ext xmlns:a="y"><dsp:dataModelExt xmlns:dsp="z" relId="d"/></a:ext></dgm:extLst></dgm:dataModel>"#;
+    let drawn = r#"<dsp:drawing xmlns:dsp="z" xmlns:a="y"><dsp:spTree><dsp:sp><dsp:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="900000" cy="900000"/></a:xfrm><a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></dsp:spPr></dsp:sp></dsp:spTree></dsp:drawing>"#;
+    let anchors: String = (0..DIAGRAMS)
+        .map(|n| frame(&format!(r#"<dgm:relIds xmlns:dgm="x" r:dm="m{n}"/>"#)))
+        .collect();
+    let mut names: Vec<_> = (0..DIAGRAMS)
+        .map(|n| {
+            (
+                format!("m{n}"),
+                "diagramData",
+                "../diagrams/data1.xml".to_owned(),
+            )
+        })
+        .collect();
+    let drawing_rel = "../diagrams/drawing1.xml".to_owned();
+    names.push(("d".into(), "diagramDrawing", drawing_rel));
+    let web = (0..PARTS).map(|n| (format!("p{n}"), "image", format!("p{n}.bin")));
+    let mut parts = vec![
+        sheet_rels(1, "drawing1.xml"),
+        ("xl/drawings/drawing1.xml".into(), drawing(&anchors)),
+        (
+            "xl/drawings/_rels/drawing1.xml.rels".into(),
+            rels(names).into_bytes(),
+        ),
+        ("xl/diagrams/data1.xml".into(), data.into()),
+        ("xl/diagrams/drawing1.xml".into(), drawn.into()),
+        (
+            "xl/diagrams/_rels/data1.xml.rels".into(),
+            rels(web).into_bytes(),
+        ),
+    ];
+    parts.extend((0..PARTS).map(|n| (format!("xl/diagrams/p{n}.bin"), b"x".to_vec())));
+    let path = file("diagram-web.xlsx", 1, parts);
+    let started = std::time::Instant::now();
+    is_refused(&path);
+    assert!(started.elapsed().as_secs() < 60);
 }
 
 #[track_caller]

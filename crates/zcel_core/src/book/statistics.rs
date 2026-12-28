@@ -140,7 +140,7 @@ impl Book {
             let xml = drawing.source.as_ref().map_or("", |(xml, _)| xml);
             match &drawing.kind {
                 DrawingKind::Chart(_) => out.charts += 1,
-                DrawingKind::Picture(_) => out.images += 1,
+                DrawingKind::Picture(_) | DrawingKind::Signature(_) => out.images += 1,
                 DrawingKind::Other(kind) if &**kind == "pic" => out.images += 1,
                 // Form controls are drawn beside the sheet's older
                 // drawing, which their shapes name.

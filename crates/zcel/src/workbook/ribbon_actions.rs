@@ -38,9 +38,10 @@ pub use super::commands::{
     calculation_menu, fit_menu, margins_menu, orientation_menu, page_orientation_menu, paper_menu,
 };
 pub use super::consolidate::ConsolidateDialog;
-pub use super::copy_picture::{CopyAsPicture, PasteAsPicture};
+pub use super::copy_picture::{CopyAsPicture, PasteAsLinkedPicture, PasteAsPicture};
 pub use super::create_names::CreateFromSelection;
 pub use super::custom_views::OpenCustomViews;
+pub use super::diagrams::InsertSmartArt;
 pub use super::direction::ToggleRightToLeft;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, LineSparklines, SendToBack, WinLossSparklines,
@@ -112,6 +113,7 @@ pub use super::pivots::{
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
+pub use super::screenshot::screenshot_menu;
 pub use super::select_objects::SelectObjects;
 pub use super::selection_pane::ToggleSelectionPane;
 pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp, FlashFill};
@@ -122,6 +124,7 @@ pub use super::shape_tools::{
     align_menu, group_menu, inches, outline_menu, rotate_menu,
 };
 pub use super::sheet_group::FillAcrossWorksheets;
+pub use super::signature_line::{InsertSignatureLine, signature_menu};
 pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
 pub use super::slicers::{
     FilterConnections, InsertSlicer, ReportConnections, SlicerSettingsDialog, SlicerStyles,
@@ -242,7 +245,9 @@ pub fn paste_menu(f: &crate::ribbon::facts::Facts) -> Vec<MenuItem> {
     let mut items = plain(super::clipboard::menu_items());
     items.push(MenuItem::separator());
     items.push(MenuItem::action("Picture", PasteAsPicture).disabled(!f.cells_to_picture));
-    items.push(missing_item("Linked Picture"));
+    items.push(
+        MenuItem::action("Linked Picture", PasteAsLinkedPicture).disabled(!f.cells_to_picture),
+    );
     items
 }
 

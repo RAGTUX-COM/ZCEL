@@ -155,8 +155,8 @@ impl GridState {
     /// [`zcel_core::Book::shift_cells_in_charts`]), not as the cut and
     /// paste that moves the cells would. The selection is kept.
     fn apply_shift(&mut self, plan: ShiftCells) -> Result<(), &'static str> {
-        if self.is_final() {
-            return Err(super::final_mark::FINAL);
+        if let Some(reason) = self.final_reason() {
+            return Err(reason);
         }
         if self.book.active_protection(plan.sheet).is_some() {
             return Err(PROTECTED);

@@ -393,6 +393,7 @@ mod create_names;
 mod custom_lists;
 mod custom_views;
 mod data_tools;
+mod diagrams;
 mod dialog;
 mod dialog_field;
 mod dialog_keys;
@@ -472,6 +473,8 @@ mod ribbon_view;
 mod rich;
 mod rulers;
 mod scenarios;
+mod screen;
+mod screenshot;
 mod select_objects;
 mod selection_pane;
 mod series_dialog;
@@ -484,6 +487,7 @@ mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
+mod signature_line;
 mod sizes;
 mod slicer_dialogs;
 mod slicers;
@@ -918,8 +922,10 @@ pub struct Workbook {
     page_layout: page_layout::Ui,
     /// The other windows on this book, when there are any (see
     /// `windows.rs`), and what this window last handed them.
-    siblings: Option<windows::Siblings>,
-    synced: (u64, usize, usize, bool),
+    siblings: Option<std::rc::Rc<windows::Siblings>>,
+    /// Tells them when a dialog opens here and closes.
+    dialogs_watched: Option<gpui::Subscription>,
+    synced: (u64, usize, usize, bool, bool),
     synced_saved: Option<windows::Saved>,
     entity_id: gpui::EntityId,
     /// A popup menu that is open (a context menu or one of the bar's),
@@ -965,6 +971,9 @@ pub struct Workbook {
     compatibility_ui: compatibility::CompatibilityUi,
     /// The bar of a workbook marked as final was closed.
     final_bar_closed: bool,
+    /// How many files were opened in this window in the place of another
+    /// workbook.
+    books_opened: u32,
     /// The Workbook Links pane and what became of reading each link.
     links_ui: workbook_links::LinksUi,
     data_ui: data_tools::DataUi,
@@ -1124,7 +1133,8 @@ impl Workbook {
             break_preview: Default::default(),
             page_layout: page_layout::Ui::new(cx),
             siblings: None,
-            synced: (0, 0, 0, false),
+            dialogs_watched: None,
+            synced: (0, 0, 0, false, false),
             synced_saved: None,
             entity_id: cx.entity_id(),
             menu: Default::default(),
@@ -1154,6 +1164,7 @@ impl Workbook {
             inspect_ui: inspect::InspectUi::new(cx),
             compatibility_ui: compatibility::CompatibilityUi::new(cx),
             final_bar_closed: false,
+            books_opened: 0,
             links_ui: workbook_links::LinksUi::default(),
             data_ui: data_tools::DataUi::new(cx),
             #[cfg(test)]
@@ -1182,9 +1193,13 @@ impl Workbook {
         })
     }
 
-    /// Whether a dialog is open over the grid, which then waits.
+    /// Whether a dialog is open over the grid, which then waits, or in
+    /// another window of the workbook.
     fn is_modal(&self) -> bool {
-        self.loading.is_some() || self.backstage_open() || self.modal_dialog_open()
+        self.loading.is_some()
+            || self.backstage_open()
+            || self.modal_dialog_open()
+            || self.waits_for_sibling()
     }
 
     /// Whether a dialog that floats over the window is open: the modal
@@ -2604,6 +2619,10 @@ impl Workbook {
         {
             self.sync_siblings(cx);
         }
+        // Linked pictures show what their cells do now.
+        if self.state.redraw_linked_pictures() {
+            cx.notify();
+        }
         // The outline bars, where the sheet has groups, lie outside the
         // grid: left of the row headers and above the column headers.
         let (bar_w, bar_h) = self.outline_gutter();
@@ -3701,6 +3720,8 @@ impl Render for Workbook {
         dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
+        self.watch_dialogs(window, cx);
+        self.hold_siblings(window, cx);
         theme::set_current(theme::Theme::for_appearance(window.appearance()));
         styling::set_frame(
             self.state.zoom(),
@@ -3742,13 +3763,12 @@ impl Render for Workbook {
         // of their own, so that no frame grows large on the main thread's
         // stack (`ribbon_view/tests.rs`, the window drawn on a small stack).
         let root = self.root_el(window, cx);
-        let root = Self::group_refusals(root, cx);
-        let root = Self::shape_keys(root, cx);
-        let root = Self::grid_handlers(root, cx);
-        let root = Self::early_handlers(root, cx);
-        let root = Self::command_handlers(root, cx);
-        let root = Self::file_handlers(root, cx);
-        let root = self.late_handlers(root, cx);
+        // A window that waits for another's dialog runs no command at all.
+        let root = if self.waits_for_sibling() {
+            root
+        } else {
+            self.all_handlers(root, cx)
+        };
         self.print_start_up(window, cx);
         let mut layers = Layers::default();
         self.render_bars(&mut layers, window, cx);
@@ -3831,6 +3851,17 @@ fn entering<E: IntoElement>(
 }
 
 impl Workbook {
+    /// The handlers of every command of the window.
+    fn all_handlers(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        let root = Self::group_refusals(root, cx);
+        let root = Self::shape_keys(root, cx);
+        let root = Self::grid_handlers(root, cx);
+        let root = Self::early_handlers(root, cx);
+        let root = Self::command_handlers(root, cx);
+        let root = Self::file_handlers(root, cx);
+        self.late_handlers(root, cx)
+    }
+
     /// The window's root, before its handlers.
     fn root_el(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         // The grid has the keyboard, or a menu opened over it, which runs
@@ -4210,6 +4241,7 @@ impl Workbook {
         let root = Self::on_format_painter_actions(root, cx);
         let root = Self::on_series_actions(root, cx);
         let root = Self::on_custom_list_actions(root, cx);
+        let root = Self::on_diagram_actions(root, cx);
         let root = Self::on_function_actions(root, cx);
         let root = Self::on_special_actions(root, cx);
         let root = Self::on_create_names_actions(root, cx);
@@ -4264,6 +4296,8 @@ impl Workbook {
         let root = self.view_actions(root, cx);
         let root = self.zoom_actions(root, cx);
         let root = Self::custom_view_actions(root, cx);
+        let root = Self::signature_line_actions(root, cx);
+        let root = Self::screenshot_actions(root, cx);
         let root = Self::arrange_actions(root, cx);
         let root = self.focus_cell_actions(root, cx);
         let root = self.data_tool_actions(root, cx);
@@ -4466,6 +4500,7 @@ impl Workbook {
         l.system_bar_search = keyboard::drawing(Part::Shell, || self.system_bar_search(window, cx));
         l.top.extend(self.window_edges(window));
         l.top.extend(layer(|| self.name_box_grip_layer(cx)));
+        l.top.extend(self.waiting_cover(cx));
     }
 }
 
@@ -4621,6 +4656,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(tables::key_bindings());
     bindings.extend(pivots::key_bindings(ctx));
     bindings.extend(outline::key_bindings());
+    bindings.extend(diagrams::key_bindings());
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f11", charts::InsertChartSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
@@ -4899,6 +4935,11 @@ mod tests {
             // grid, and select by word where text is typed: contexts
             // apart (`alt_shift_arrows_group_on_the_grid_alone`).
             if action.ends_with("::PivotGroup") || action.ends_with("::PivotUngroup") {
+                continue;
+            }
+            // So are the lines of SmartArt, where they set a line's level
+            // as in Excel's text pane (`diagrams::key_bindings`).
+            if action.ends_with("::DemoteLine") || action.ends_with("::PromoteLine") {
                 continue;
             }
             if let Some(earlier) = seen.insert(keys.clone(), action) {

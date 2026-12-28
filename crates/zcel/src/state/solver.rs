@@ -26,8 +26,8 @@ impl GridState {
 
     /// Why Solver may not change the sheet, if it may not.
     pub fn solver_refusal(&self) -> Option<&'static str> {
-        if self.is_final() {
-            Some(super::final_mark::FINAL)
+        if let Some(reason) = self.final_reason() {
+            Some(reason)
         } else if self.book.active_protection(self.sheet).is_some() {
             Some(PROTECTED)
         } else {

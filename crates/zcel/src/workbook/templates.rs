@@ -21,7 +21,8 @@ use super::Workbook;
 
 actions!(zcel, [NewFromTemplate]);
 
-/// Where a workbook without a file came from.
+/// Where a workbook without a file came from, or one recovered whose file
+/// is gone.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Template {
     /// The workbook's name while it has no file: `Budget1`.
@@ -160,22 +161,31 @@ impl Workbook {
 
     /// What the next save carries the parts zcel does not model from.
     pub(super) fn save_source(&self) -> Option<Source> {
-        match (&self.path, &self.template) {
-            (Some(path), _) => Some(Source::File(path.clone())),
-            (None, Some(template)) => Some(Source::Package(template.package.clone())),
-            (None, None) => None,
+        if let Some(template) = self.stand_in() {
+            return Some(Source::Package(template.package.clone()));
         }
+        self.path.clone().map(Source::File)
+    }
+
+    /// What the workbook has in place of a file: the template it was made
+    /// from, or the copy it was recovered from while its own file is gone.
+    fn stand_in(&self) -> Option<&Template> {
+        let gone = |path: &PathBuf| !path.exists();
+        (self.template.as_ref()).filter(|_| self.path.as_ref().is_none_or(gone))
     }
 
     /// Whether the workbook came from a file or template with macros in
     /// it, which saving can keep. A macro-enabled file may have none.
     pub(super) fn has_macros(&self) -> bool {
+        if let Some(template) = self.stand_in() {
+            return template.macros;
+        }
         match &self.path {
             Some(path) => {
                 Format::from_path(path).is_ok_and(|f| f.keeps_macros())
                     && zcel_io::file_has_macros(path, self.keys.file.as_ref())
             }
-            None => self.template.as_ref().is_some_and(|t| t.macros),
+            None => false,
         }
     }
 

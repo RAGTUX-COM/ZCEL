@@ -112,13 +112,15 @@ pub struct Document {
 
 impl GridState {
     /// What changes when the document does: its revision and the depth of
-    /// its history, and whether cells are marked for copying.
-    pub fn doc_stamp(&self) -> (u64, usize, usize, bool) {
+    /// its history, whether cells are marked for copying, and whether
+    /// the file is signed.
+    pub fn doc_stamp(&self) -> (u64, usize, usize, bool, bool) {
         (
             self.revision,
             self.undo.len(),
             self.redo.len(),
             self.clip.is_some(),
+            self.is_signed(),
         )
     }
 

@@ -19,6 +19,7 @@ use std::fmt;
 use std::ops::RangeInclusive;
 
 use super::{Book, Grid, LineSet};
+use crate::lines::LinesMap;
 use crate::{Axis, CellRange, LineEdit, SheetId};
 
 /// The deepest level a row or column can have: seven groups, which with
@@ -1094,6 +1095,87 @@ pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
     }
 }
 
+/// The lines hidden and the groups after several edits made in one pass
+/// (`moves`): what [`super::hidden::shift_lines`] and [`shift_lines`] make
+/// of them one after another, without going through every group for each.
+pub(super) fn shift_runs(grid: &mut Grid, edits: &[LineEdit], moves: &impl LinesMap) {
+    // Of lines inserted one run after another at one place each run looks
+    // at the last; nothing asks for so many of them.
+    let apart = |w: &[LineEdit]| !w[0].insert || w[0].start + w[0].count < w[1].start;
+    if !edits.windows(2).all(apart) {
+        for edit in edits {
+            super::hidden::shift_lines(grid, edit);
+            shift_lines(grid, edit);
+        }
+        return;
+    }
+    let axis = moves.axis();
+    let before = lines(grid, axis);
+    let deletes = edits.first().is_some_and(|e| !e.insert);
+    // Lines that come to summarise a hidden group once those between them
+    // and it have gone. The lines further up go later, so the group is as
+    // it was.
+    let mut summaries = Vec::new();
+    if deletes && !before.outline.summary_before {
+        let mut after = None;
+        for edit in edits {
+            // The line after those deleted, with the ones that went before.
+            let end = edit.start + edit.count;
+            let next = match after {
+                Some((start, next)) if start == end => next,
+                _ => end,
+            };
+            after = Some((edit.start, next));
+            let level = before.outline.level(next);
+            if let Some(last) = edit.start.checked_sub(1)
+                && before.outline.level(last) > level
+                && before.all_hidden((before.outline.run_at(last, level + 1).0, last))
+            {
+                summaries.extend(moves.line(next));
+            }
+        }
+    }
+    let hidden = super::hidden::shifted_runs(before.hidden, edits, moves);
+    *before.hidden = hidden;
+    let outline = before.outline;
+    outline.levels = std::mem::take(&mut outline.levels)
+        .into_iter()
+        .filter_map(|(line, level)| Some((moves.line(line)?, level)))
+        .collect();
+    outline.collapsed = std::mem::take(&mut outline.collapsed)
+        .into_iter()
+        .filter_map(|line| moves.line(line))
+        .collect();
+    let mut lines = lines(grid, axis);
+    if deletes {
+        lines.outline.collapsed.extend(summaries);
+        if lines.outline.summary_before {
+            for edit in edits {
+                let line = edit.start.checked_sub(1).and_then(|l| moves.line(l));
+                if let Some(line) = line {
+                    lines.settle(line);
+                }
+            }
+        }
+        return;
+    }
+    let mut new = Vec::new();
+    for edit in edits {
+        let level = (edit.start.checked_sub(1)).map_or(0, |l| lines.outline.level(l));
+        let added = edit.start..edit.start + edit.count;
+        if level > 0 {
+            new.extend(added.clone());
+            lines.outline.levels.extend(added.map(|l| (l, level)));
+        }
+    }
+    lines.showing(new);
+    for edit in edits {
+        for line in edit.start..edit.start + edit.count {
+            lines.settle(line);
+        }
+    }
+}
+
 /// The order Excel sorts grouped rows in: each outermost group moves as
 /// one with its summary row, placed by that row's cells, and the rows
 /// inside it keep their order. `rows` are the rows being sorted, in order;
@@ -1646,5 +1728,80 @@ mod tests {
         book.undo_sort(undo);
         assert_eq!(column(&book), values);
         assert_eq!(rows(&book), "1:1 2:1 4:1h 5:1h 6:0c");
+    }
+
+    /// Groups, marks and hidden rows after many edits made in one pass are
+    /// what the same edits made in turn leave.
+    #[test]
+    fn runs_move_groups_as_the_edits_do_in_turn() {
+        // A small generator, the same numbers every run.
+        let mut seed = 0x2545_f491_u32;
+        let mut next = move |below: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed % below
+        };
+        let end = Axis::Rows.size() - 1;
+        for case in 0..4000 {
+            let mut grid = Grid::default();
+            for row in 0..40 {
+                let level = [0, 1, 1, 2, 2, 3][next(6) as usize];
+                if level > 0 && next(3) > 0 {
+                    grid.outline.rows.levels.insert(row, level);
+                }
+                if next(5) == 0 {
+                    grid.outline.rows.collapsed.insert(row);
+                }
+            }
+            for _ in 0..4 {
+                let first = next(40);
+                grid.hidden_rows.insert_run(first, first + next(8));
+            }
+            // Down to the end of the sheet, or near it.
+            match next(4) {
+                0 => grid.hidden_rows.insert_run(20 + next(30), end),
+                1 => grid.hidden_rows.insert_run(end - next(6), end),
+                _ => {}
+            }
+            grid.outline.rows.summary_before = next(2) == 0;
+            let insert = next(2) == 0;
+            let mut edits = Vec::new();
+            if insert {
+                let mut at = next(4);
+                for _ in 0..2 + next(4) {
+                    let count = 1 + next(3);
+                    edits.push(LineEdit::insert(Axis::Rows, at, count));
+                    at += count + next(8);
+                }
+            } else {
+                let mut at = 45;
+                if next(4) == 0 {
+                    edits.push(LineEdit::delete(Axis::Rows, end - 1, 2));
+                }
+                for _ in 0..2 + next(5) {
+                    let count = 1 + next(3);
+                    let Some(start) = (at - next(8).min(at)).checked_sub(count) else {
+                        break;
+                    };
+                    edits.push(LineEdit::delete(Axis::Rows, start, count));
+                    at = start;
+                }
+            }
+            if edits.len() < 2 {
+                continue;
+            }
+            let mut turns = grid.clone();
+            for edit in &edits {
+                crate::book::hidden::shift_lines(&mut turns, edit);
+                shift_lines(&mut turns, edit);
+            }
+            let mut once = grid.clone();
+            let moves = crate::lines::LineRuns::new(&edits).unwrap();
+            shift_runs(&mut once, &edits, &moves);
+            let was = (&grid.outline.rows, &grid.hidden_rows, &edits);
+            assert_eq!(once.hidden_rows, turns.hidden_rows, "{case}: {was:?}");
+            assert_eq!(once.outline, turns.outline, "{case}: {was:?}");
+        }
     }
 }

@@ -46,17 +46,13 @@ fn what_is_left_out_is_said_first() {
     assert_eq!(left_out(None, &book), Vec::<&str>::new());
     assert!(!path.exists());
 
-    let from = fixture("excel-oracle/slicers-table.xlsx");
+    let from = fixture("excel-oracle/pictures-in-cells.xlsx");
     let book = zcel_io::load(&from).unwrap().book;
     let all = left_out(Some(&from), &book);
-    assert!(all.iter().any(|what| what.contains("slicers")), "{all:?}");
+    assert!(all.iter().any(|what| what.contains("pictures")), "{all:?}");
     let from = fixture("excel-oracle/pivot-tabular.xlsx");
     let book = zcel_io::load(&from).unwrap().book;
-    let all = left_out(Some(&from), &book);
-    assert!(
-        all.iter().any(|what| what.contains("PivotTable")),
-        "{all:?}"
-    );
+    assert_eq!(left_out(Some(&from), &book), Vec::<&str>::new());
 }
 
 /// A workbook opened from an .xlsb goes back into it: the second file says
@@ -385,7 +381,7 @@ fn small_things_left_out_are_named() {
         match name {
         "xl/workbook.xml" => text.replace(
             "</workbook>",
-            r#"<customWorkbookViews><customWorkbookView name="V" guid="{00000000-0000-0000-0000-000000000001}" windowWidth="1" windowHeight="1" activeSheetId="1"/></customWorkbookViews></workbook>"#,
+            r#"<customWorkbookViews><customWorkbookView name="V" guid="none" windowWidth="1" windowHeight="1" activeSheetId="1"/></customWorkbookViews></workbook>"#,
         ),
         _ => text,
     }
@@ -398,6 +394,45 @@ fn small_things_left_out_are_named() {
         "{:?}",
         made.left_out()
     );
+}
+
+/// The readings over the letters of a note are written and read.
+#[test]
+fn phonetic_guides_in_notes_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.xlsx");
+    changed(&fixture("twins/rules.xlsx"), &path, |name, text| {
+        if name.starts_with("xl/comments") {
+            let guide = r#"<rPh sb="0" eb="1"><t>a</t></rPh></text>"#;
+            return text.replacen("</text>", guide, 1);
+        }
+        text
+    });
+    let book = zcel_io::load(&path).unwrap().book;
+    let to = dir.path().join("a.xlsb");
+    let sheet = book.first_sheet();
+    let made = zcel_io::prepare_with(&book, sheet, &to, Some(&path), Default::default()).unwrap();
+    assert_eq!(made.left_out(), &[] as &[&str]);
+    made.write(&to).unwrap();
+    let loaded = zcel_io::load(&to).unwrap();
+    assert_eq!(loaded.report.summary(), None);
+    let back = dir.path().join("back.xlsx");
+    let sheet = loaded.book.first_sheet();
+    let made =
+        zcel_io::prepare_with(&loaded.book, sheet, &back, Some(&to), Default::default()).unwrap();
+    made.write(&back).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&back).unwrap()).unwrap();
+    let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    let guided = names.iter().filter(|n| n.starts_with("xl/comments"));
+    let guides: usize = guided
+        .map(|name| {
+            let mut text = String::new();
+            let mut entry = zip.by_name(name).unwrap();
+            std::io::Read::read_to_string(&mut entry, &mut text).unwrap();
+            text.matches(r#"<rPh sb="0" eb="1"><t>a</t></rPh>"#).count()
+        })
+        .sum();
+    assert!(guides > 0, "{names:?}");
 }
 
 /// The pictures in cells go with the values that show them: none is left
@@ -416,4 +451,48 @@ fn pictures_of_cells_are_not_left_in_the_file() {
     };
     assert!(!names(&from).is_empty());
     assert_eq!(names(&path), Vec::<String>::new());
+}
+
+/// Excel takes no value of a data table that is not written as a formula's
+/// is, a number in full and a text in its cell, for one: it shows `#VALUE!`
+/// until the table is worked out again.
+#[test]
+fn values_of_data_tables_are_written_as_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("a.xlsx");
+    changed(
+        &fixture("excel-oracle/data-table-manual.xlsx"),
+        &from,
+        |name, text| match name {
+            "xl/worksheets/sheet1.xml" => text.replace(
+                r#"<c r="B4"><f>A1*2</f><v>20</v></c>"#,
+                r#"<c r="B4" t="str"><f>IF(A1&gt;2,"big","small")</f><v>big</v></c>"#,
+            ),
+            _ => text,
+        },
+    );
+    let book = zcel_io::load(&from).unwrap().book;
+    let to = dir.path().join("a.xlsb");
+    let sheet = book.first_sheet();
+    let made = zcel_io::prepare_with(&book, sheet, &to, Some(&from), Default::default()).unwrap();
+    made.write(&to).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&to).unwrap()).unwrap();
+    let mut data = Vec::new();
+    let mut entry = zip.by_name("xl/worksheets/sheet1.bin").unwrap();
+    std::io::Read::read_to_end(&mut entry, &mut data).unwrap();
+    let mut row = 0;
+    let (mut texts, mut numbers) = (Vec::new(), Vec::new());
+    for (kind, data) in records(&data) {
+        let number = || u32::from_le_bytes(data[..4].try_into().unwrap());
+        match kind {
+            0 => row = number(),
+            // B4 to B8, the formula and what the table has of it, and E5
+            // to H5, all a table's.
+            1..=11 if number() == 1 && (3..8).contains(&row) => texts.push(kind),
+            1..=11 if number() > 3 && row == 4 => numbers.push(kind),
+            146 => break,
+            _ => {}
+        }
+    }
+    assert_eq!((texts, numbers), (vec![8, 6, 6, 6, 6], vec![5; 4]));
 }
