@@ -1028,3 +1028,96 @@ fn write_designs_for_excel() {
     let to = Path::new(&out).join("design-own.xlsx");
     zcel_io::save(&book, sheet, &to).unwrap();
 }
+
+/// `drawing` with each part whose kind ends in `kind` as `change` has it.
+fn with_part(drawing: &Drawing, kind: &str, change: impl Fn(String) -> String) -> Drawing {
+    let DrawingKind::Diagram(diagram) = &drawing.kind else {
+        panic!("{:?}", drawing.kind);
+    };
+    let mut parts = Carried::clone(&diagram.parts);
+    for rel in parts.rels.iter().filter(|r| r.kind.ends_with(kind)) {
+        if let CarriedTarget::Part(at) = rel.target {
+            let xml = String::from_utf8(parts.parts[at].bytes.to_vec()).unwrap();
+            parts.parts[at].bytes = change(xml).into_bytes().into();
+        }
+    }
+    let mut out = drawing.clone();
+    out.kind = DrawingKind::Diagram(Arc::new(Diagram {
+        parts: Arc::new(parts),
+        ..Diagram::clone(diagram)
+    }));
+    out
+}
+
+/// Excel's Reset Graphic takes a picture out of a shape that was filled
+/// with it by hand, and leaves it in one that is there for a picture.
+#[test]
+fn reset_keeps_pictures_where_they_belong() {
+    let (book, _) = load();
+    let sheet = book.first_sheet();
+    let fonts = zcel_io::FontBook::system();
+    let picture = r#"<dgm:spPr><a:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rIdPic"/><a:stretch><a:fillRect/></a:stretch></a:blipFill></dgm:spPr>"#;
+    let png = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/icon/hicolor/32.png");
+    let images = [("rIdPic", std::fs::read(png).unwrap())];
+    let first = named(&book, "default");
+    // On the shape of the first line, and on the line itself.
+    let on_shape = |xml: String| {
+        let at = xml.find("presName=\"node\"").unwrap();
+        xml[..at].to_owned() + &xml[at..].replacen("<dgm:spPr/>", picture, 1)
+    };
+    let on_line = |xml: String| xml.replacen(ONE, &ONE.replace("<dgm:spPr/>", picture), 1);
+    let place = |xml: String| {
+        let at = xml.find("<dgm:layoutNode name=\"node\"").unwrap();
+        let shape = "<dgm:shape type=\"rect\"";
+        xml[..at].to_owned() + &xml[at..].replacen(shape, &format!("{shape} blipPhldr=\"1\""), 1)
+    };
+    let kept = |was: &Drawing| {
+        assert!(data(was).contains("rIdPic"));
+        let new = with_design(&book, sheet, was, Design::Reset, fonts).unwrap();
+        data(&new).contains("rIdPic")
+    };
+    assert!(!kept(&with_data(&first, on_shape, &images)));
+    assert!(!kept(&with_data(&first, on_line, &images)));
+    let holder = with_part(&first, "/diagramLayout", place);
+    assert!(kept(&with_data(&holder, on_shape, &images)));
+}
+
+/// A file that says one shape over and over does not have its lines told
+/// that often.
+#[test]
+fn a_shape_said_often_shows_its_lines_once() {
+    let (mut book, bytes) = load();
+    let was = named(&book, "default");
+    let often = with_part(&was, "/diagramDrawing", |xml| {
+        let (from, to) = (
+            xml.find("<dsp:sp ").unwrap(),
+            xml.find("</dsp:sp>").unwrap() + 9,
+        );
+        xml[..to].to_owned() + &xml[from..to].repeat(500) + &xml[to..]
+    });
+    assert!(book.set_drawing(book.first_sheet(), often));
+    let often = named(&read(&saved(&book, &bytes), "xlsx"), "default");
+    assert_eq!(drawn(&often).matches("<dsp:sp ").count(), 505);
+    let told = |drawing: &Drawing| {
+        let DrawingKind::Diagram(diagram) = &drawing.kind else {
+            panic!("no diagram");
+        };
+        shown_in(diagram).lines.iter().map(Vec::len).sum::<usize>()
+    };
+    assert_eq!(told(&often), told(&was));
+}
+
+/// A diagram in the size it is drawn in already is left as it is.
+#[test]
+fn a_diagram_of_its_own_size_is_not_drawn_anew() {
+    let (book, _) = load();
+    let sheet = book.first_sheet();
+    let fonts = zcel_io::FontBook::system();
+    let first = named(&book, "default");
+    let old = size_at(&book, sheet, &first.anchor).unwrap();
+    let mut now = first.clone();
+    now.anchor = wider(first.anchor);
+    let new = size_at(&book, sheet, &now.anchor).unwrap();
+    let wide = resized(&book, sheet, &now, old, fonts).unwrap();
+    assert_eq!(resized(&book, sheet, &wide, new, fonts), None);
+}

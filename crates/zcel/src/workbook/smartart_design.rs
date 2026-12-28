@@ -4,6 +4,7 @@
 //! selected diagram, which a click on that diagram selects. What is done to
 //! a shape is the state's (`state/diagram_nodes.rs`).
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -389,14 +390,18 @@ impl Workbook {
             let own = lines.iter().rposition(|l| l.first() == Some(id));
             own.or_else(|| lines.iter().rposition(|l| l.contains(id)))
         });
+        let texts: HashMap<&str, &str> = diagram
+            .outline
+            .iter()
+            .filter_map(|e| Some((e.id.as_deref()?, e.text.trim())))
+            .collect();
         let places = self.diagram_places(diagram, size);
         for (n, ([x, y, w, h], line)) in places.into_iter().zip(lines).enumerate() {
             let Some(id) = line.first().cloned() else {
                 continue;
             };
-            let said = diagram.outline.iter().find(|e| e.id.as_ref() == Some(&id));
-            let name = match said.map(|e| e.text.trim()) {
-                Some(text) if !text.is_empty() => text.to_owned(),
+            let name = match texts.get(&*id) {
+                Some(text) if !text.is_empty() => (*text).to_owned(),
                 _ => "Empty shape".to_owned(),
             };
             let is = framed == Some(n);
@@ -647,12 +652,13 @@ mod tests {
             more,
             [&"add_bullet", &"demote", &"move_before", &"move_after"]
         );
-        // One that is now written in the shape before it can come out again.
+        // One that is now written in the shape before it can come out again,
+        // and another shape goes beside the one it is in.
         vcx.dispatch_action(EditSmartArtShape {
             edit: NodeEdit::Demote,
         });
         let line = on(vcx);
-        assert!(line.contains(&"promote") && !line.contains(&"add_shape"));
+        assert!(line.contains(&"promote") && line.contains(&"add_shape"));
         wb.update(vcx, |wb, cx| {
             wb.update(cx, |s| {
                 s.design_diagram(Design::Layout(OwnLayout::Hierarchy))

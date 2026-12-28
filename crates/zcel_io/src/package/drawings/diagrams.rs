@@ -278,8 +278,8 @@ pub fn size_at(book: &Book, sheet: SheetId, anchor: &Anchor) -> Option<(f64, f64
 
 /// `drawing`, a SmartArt diagram on `sheet` of `book` that was as large as
 /// `old` says (see [`size_at`]), laid out anew in the size it now has.
-/// `None` when its layout is not one zcel follows: its shapes stay as they
-/// are.
+/// `None` when its layout is not one zcel follows, or it is laid out in that
+/// size already: its shapes stay as they are.
 pub fn resized(
     book: &Book,
     sheet: SheetId,
@@ -300,7 +300,17 @@ pub fn resized(
     let in_size = about_size_of(&drawn, old, |size| {
         setting.lay(&model, &definition, size).ok()
     })?;
-    let size = (in_size.0 * new.0 / old.0, in_size.1 * new.1 / old.1);
+    // A little off is a screen on which cells are wider. More is a diagram
+    // that was stretched and not laid out, which it is now.
+    let size = |now: f64, was: f64, drawn: f64| match (0.85..1.15).contains(&(drawn / was)) {
+        true => drawn * now / was,
+        false => now,
+    };
+    let size = (size(new.0, old.0, in_size.0), size(new.1, old.1, in_size.1));
+    let same = |now: f64, drawn: f64| (now / drawn - 1.).abs() < 1e-3;
+    if same(size.0, in_size.0) && same(size.1, in_size.1) {
+        return None;
+    }
     let data = Data::parse(&xml)?;
     opened
         .laid_out(drawing, data, &definition, size, setting)
@@ -391,7 +401,7 @@ pub fn with_design(
                 opened.carried.parts[opened.at[2]].rels.clear();
                 data.name_design(["qsTypeId", "qsCatId"], [&style.id(), style.group()]);
             }
-            data.reset();
+            data.reset(&definition::picture_places(&opened.text(1)));
             Some(())
         }
         Design::Layout(_) => None,
@@ -484,11 +494,13 @@ pub fn shown_in(diagram: &Diagram) -> Shown {
         for lines in of.values_mut() {
             lines.sort_by_key(|(place, _)| *place);
         }
+        // A shape said twice shows its lines once, so that no file has them
+        // told more often than it says them.
         let mut lines: Vec<Vec<String>> = picture::points(&part_of(diagram, DRAWING)?)?
             .into_iter()
             .map(|id| {
-                let lines = of.get(&*id).into_iter().flatten();
-                lines.map(|(_, id)| (*id).to_owned()).collect()
+                let lines = of.remove(&*id).into_iter().flatten();
+                lines.map(|(_, id)| id.to_owned()).collect()
             })
             .collect();
         // A drawing of other shapes than these says nothing of them.

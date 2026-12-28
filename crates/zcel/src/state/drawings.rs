@@ -19,6 +19,8 @@ pub(super) struct DrawingStep(
     pub(super) DrawingSnapshot,
     pub(super) Vec<DrawingId>,
     pub(super) Vec<DrawingId>,
+    /// The shape of a diagram that was selected before the step, and after.
+    pub(super) [Option<(DrawingId, String)>; 2],
 );
 
 impl DrawingStep {
@@ -27,12 +29,24 @@ impl DrawingStep {
             true => Vec::new(),
             false => state.selected_in_order(),
         };
-        Self(state.book.drawing_snapshot(), selected, Vec::new())
+        let node = state.diagram_node.clone();
+        Self(
+            state.book.drawing_snapshot(),
+            selected,
+            Vec::new(),
+            [node, None],
+        )
     }
 
     /// Puts these drawings back and returns the ones they replaced.
     pub(super) fn restore(self, book: &mut zcel_core::Book) -> Self {
-        Self(book.restore_drawings(self.0), self.2, self.1)
+        let [before, after] = self.3;
+        Self(
+            book.restore_drawings(self.0),
+            self.2,
+            self.1,
+            [after, before],
+        )
     }
 }
 

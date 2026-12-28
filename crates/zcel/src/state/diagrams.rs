@@ -1,7 +1,8 @@
 //! SmartArt made and changed: a new diagram of one of zcel's layouts, and
 //! the lines of one there is. Each is one undoable step.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
 
 use zcel_core::diagram::{Outline, matched};
 use zcel_core::{
@@ -15,6 +16,24 @@ use zcel_io::diagrams::{
 
 use super::drawings::{DrawingStep, Rect};
 use super::{GridState, SizeStep};
+
+/// A width and a height in EMU.
+type Size = (f64, f64);
+
+/// Diagrams by their ids, each with how large it is, unless it is hidden
+/// whole.
+pub(super) type DiagramSizes = Vec<(DrawingId, Option<Size>)>;
+
+/// The diagrams over columns or rows that were sized.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Sized {
+    /// Those to be laid out anew, each with how large it was before the
+    /// first of the steps that are to be one.
+    waiting: Vec<(SheetId, DrawingId, Option<Size>)>,
+    /// What size the shapes of a diagram are laid out for, where that is
+    /// known: the size of its cells does not say so while they are hidden.
+    drawn: HashMap<(SheetId, DrawingId), (Weak<Diagram>, Size)>,
+}
 
 /// The size Excel makes a diagram at, in EMU: five inches by three.
 const SIZE: (i64, i64) = (4_572_000, 2_743_200);
@@ -233,7 +252,7 @@ impl GridState {
     }
 
     /// The diagrams of `sheet`, each with its size.
-    fn diagram_sizes(&self, sheet: SheetId) -> Vec<(DrawingId, Option<(f64, f64)>)> {
+    pub(super) fn diagram_sizes(&self, sheet: SheetId) -> DiagramSizes {
         let all = self.book.drawings(sheet);
         let diagrams = all.filter(|d| matches!(d.kind, DrawingKind::Diagram(_)));
         diagrams
@@ -241,51 +260,105 @@ impl GridState {
             .collect()
     }
 
-    /// Lays out anew the diagrams of `sheet` over columns or rows that
-    /// `size`, a step just taken, sized, hid or showed, as Excel does.
-    /// Gives the step back, with the drawings to put back when it is
-    /// undone, if any changed.
-    pub(super) fn lay_out_over(
-        &mut self,
-        size: SizeStep,
-        sheet: SheetId,
-    ) -> (SizeStep, Option<DrawingStep>) {
-        let now = self.diagram_sizes(sheet);
-        if now.is_empty() || size.axes().is_empty() {
-            return (size, None);
+    /// Notes the diagrams of `sheet` over the columns or rows that `size`, a
+    /// step just taken, sized, hid or showed, for [`Self::lay_out_noted`].
+    /// Gives the step back.
+    pub(super) fn note_sized(&mut self, size: SizeStep, sheet: SheetId) -> SizeStep {
+        if size.axes().is_empty() || self.diagram_sizes(sheet).is_empty() {
+            return size;
         }
         // How large they were: with the lines put back for a moment.
         let again = self.revert_size(size, sheet);
         let before = self.diagram_sizes(sheet);
         let size = self.revert_size(again, sheet);
-        let fonts = FontBook::system();
-        let mut sized = Vec::new();
-        for ((id, old), (_, new)) in before.into_iter().zip(now) {
-            // Of one that was or is hidden whole the shapes stay.
-            let (Some(old), Some(_)) = (old, new) else {
-                continue;
-            };
-            if Some(old) != new
-                && let Some(drawing) = self.book.drawing(sheet, id)
-            {
-                sized.extend(resized(&self.book, sheet, drawing, old, fonts));
+        self.note_diagrams(sheet, before);
+        size
+    }
+
+    /// Notes those of the diagrams of `sheet`, whose sizes were `before`,
+    /// that are of another size now.
+    pub(super) fn note_diagrams(&mut self, sheet: SheetId, before: DiagramSizes) {
+        for (id, old) in before {
+            let drawing = self.book.drawing(sheet, id);
+            let new = drawing.and_then(|d| size_at(&self.book, sheet, &d.anchor));
+            let waiting = &mut self.sized_diagrams.waiting;
+            if old != new && !waiting.iter().any(|(s, i, _)| (*s, *i) == (sheet, id)) {
+                waiting.push((sheet, id, old));
             }
         }
-        if sized.is_empty() {
-            return (size, None);
+    }
+
+    /// Lays out anew the diagrams that were noted, as Excel does, each once
+    /// however many steps sized it. Gives the drawings to put back when that
+    /// is undone, if any changed.
+    pub(super) fn lay_out_noted(&mut self) -> Option<DrawingStep> {
+        let fonts = FontBook::system();
+        let mut sized = Vec::new();
+        for (sheet, id, old) in std::mem::take(&mut self.sized_diagrams.waiting) {
+            let Some(drawing) = self.book.drawing(sheet, id) else {
+                continue;
+            };
+            let DrawingKind::Diagram(diagram) = &drawing.kind else {
+                continue;
+            };
+            let known = self.sized_diagrams.drawn.get(&(sheet, id));
+            let known = known.filter(|(of, _)| of.as_ptr() == Arc::as_ptr(diagram));
+            let drawn = known.map(|(_, size)| *size).or(old);
+            let Some(new) = size_at(&self.book, sheet, &drawing.anchor) else {
+                // Hidden whole: the shapes stay, and what size they are for
+                // is kept, as nothing else says it once some of it shows.
+                if let Some(size) = drawn {
+                    let of = (Arc::downgrade(diagram), size);
+                    self.sized_diagrams.drawn.insert((sheet, id), of);
+                }
+                continue;
+            };
+            if drawn == Some(new) {
+                continue;
+            }
+            let made = resized(&self.book, sheet, drawing, drawn.unwrap_or(new), fonts);
+            sized.extend(made.map(|made| (sheet, made, new)));
         }
-        let step = DrawingStep::capture(self);
-        for new in sized {
-            self.book.set_drawing(sheet, new);
+        if sized.is_empty() {
+            return None;
+        }
+        let mut step = DrawingStep::capture(self);
+        step.2.clone_from(&step.1);
+        step.3[1] = step.3[0].clone();
+        for (sheet, made, size) in sized {
+            if let DrawingKind::Diagram(diagram) = &made.kind {
+                let of = (Arc::downgrade(diagram), size);
+                self.sized_diagrams.drawn.insert((sheet, made.id), of);
+            }
+            self.book.set_drawing(sheet, made);
         }
         self.revision += 1;
-        (size, Some(step))
+        Some(step)
+    }
+
+    /// Once steps that are to be one are: lays out what they sized, as part
+    /// of the last of them.
+    pub(super) fn lay_out_after_steps(&mut self) {
+        if self.areas.taking_steps() || self.group.spreading() {
+            return;
+        }
+        let Some(before) = self.lay_out_noted() else {
+            return;
+        };
+        let mut last = self.undo.last_mut();
+        while let Some(change) = last {
+            if change.parts.is_empty() {
+                change.drawings.get_or_insert(before);
+                return;
+            }
+            last = change.parts.last_mut();
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use zcel_core::Book;
+    use zcel_core::{Axis, Book, CellRange, CellRef};
 
     use super::*;
 
@@ -445,6 +518,118 @@ mod tests {
         let now = drawn(&s);
         widen(&mut s, 40, 100.);
         assert!(Arc::ptr_eq(&drawn(&s), &now));
+    }
+
+    /// The columns the selected diagram is over.
+    fn columns(s: &GridState) -> std::ops::Range<u32> {
+        match &s.selected_drawing().unwrap().anchor {
+            Anchor::TwoCell { from, to, .. } => from.col..to.col + 1,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Hides or shows columns as one step.
+    fn hide(s: &mut GridState, cols: std::ops::Range<u32>, hidden: bool) {
+        s.select(CellRef::new(0, cols.start), false);
+        s.select(CellRef::new(0, cols.end - 1), true);
+        match hidden {
+            true => s.hide_lines(Axis::Cols).unwrap(),
+            false => s.unhide_lines(Axis::Cols),
+        }
+    }
+
+    /// Excel lays a diagram out in the size it comes to, whatever was
+    /// hidden before, a piece at a time or all at once.
+    #[test]
+    fn a_diagram_hidden_and_shown_is_as_it_was() {
+        let mut s = GridState::new(Book::new());
+        s.insert_diagram(OwnLayout::Bars, "Plan\nBuild").unwrap();
+        let (id, was) = s.selected_diagram().unwrap();
+        let (cols, old) = (columns(&s), reach(&s));
+        let now = |s: &mut GridState| {
+            s.select_drawing(Some(id));
+            reach(s)
+        };
+        // All but the last, that one too, and all again.
+        hide(&mut s, cols.start..cols.end - 1, true);
+        assert!(now(&mut s).0 < old.0 * 0.5);
+        hide(&mut s, cols.end - 1..cols.end, true);
+        hide(&mut s, 0..cols.end + 1, false);
+        let back = now(&mut s);
+        assert!((back.0 / old.0 - 1.).abs() < 0.01, "{old:?} {back:?}");
+        for _ in 0..3 {
+            s.undo();
+        }
+        s.select_drawing(Some(id));
+        assert_eq!(s.selected_diagram().unwrap().1, was);
+        // All at once, then one, then the rest.
+        hide(&mut s, cols.clone(), true);
+        hide(&mut s, cols.start + 1..cols.start + 2, false);
+        let some = now(&mut s);
+        assert!(some.0 < old.0 * 0.5, "{old:?} {some:?}");
+        hide(&mut s, 0..cols.end + 1, false);
+        let back = now(&mut s);
+        assert!((back.0 / old.0 - 1.).abs() < 0.01, "{old:?} {back:?}");
+        // What was hidden whole and shown whole was not touched.
+        let was = s.selected_diagram().unwrap().1;
+        hide(&mut s, cols.clone(), true);
+        hide(&mut s, 0..cols.end + 1, false);
+        s.select_drawing(Some(id));
+        assert!(Arc::ptr_eq(&s.selected_diagram().unwrap().1, &was));
+    }
+
+    /// Sheets sized as a group each have their own diagrams laid out, and
+    /// one step takes all of it back.
+    #[test]
+    fn grouped_sheets_lay_out_their_own_diagrams() {
+        let mut s = GridState::new(Book::new());
+        s.insert_diagram(OwnLayout::Bars, "Plan\nBuild").unwrap();
+        let one = s.sheet();
+        let two = s.book.duplicate_sheet(one).unwrap();
+        let kinds = |s: &GridState| -> Vec<DrawingKind> {
+            let on = |sheet| s.book.drawings(sheet).map(|d| d.kind.clone());
+            [one, two].into_iter().flat_map(on).collect()
+        };
+        let was = kinds(&s);
+        s.set_group(vec![one, two]);
+        assert!(s.is_grouped());
+        s.select(CellRef::new(0, 1), false);
+        let steps = s.undo.len();
+        s.set_selected_col_chars(60.);
+        let now = kinds(&s);
+        assert_eq!(now.len(), 2);
+        assert_ne!(now[0], was[0], "the sheet shown");
+        assert_ne!(now[1], was[1], "the other");
+        assert_eq!(s.undo.len(), steps + 1);
+        s.undo();
+        assert_eq!(kinds(&s), was);
+        s.redo();
+        assert_eq!(kinds(&s), now);
+    }
+
+    /// Several columns apart are sized as one step, and each diagram is laid
+    /// out for that once, whatever their number.
+    #[test]
+    fn many_columns_lay_many_diagrams_out_once() {
+        let mut s = GridState::new(Book::new());
+        for _ in 0..20 {
+            s.insert_diagram(OwnLayout::Blocks, &"Word\n".repeat(40))
+                .unwrap();
+        }
+        s.select_drawing(None);
+        let areas = (0..30).map(|c| {
+            let col = c * 2;
+            CellRange::new(CellRef::new(0, col), CellRef::new(5, col))
+        });
+        let start = std::time::Instant::now();
+        s.select(CellRef::new(0, 0), false);
+        assert!(s.over_these(areas.collect(), |s| {
+            s.set_selected_col_chars(12.);
+            true
+        }));
+        let took = start.elapsed();
+        eprintln!("sized in {took:?}");
+        assert!(took.as_secs() < 5, "{took:?}");
     }
 
     #[test]

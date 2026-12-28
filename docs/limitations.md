@@ -1876,7 +1876,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   added, taken out and given another place or level, but not moved by hand,
   sized or formatted, and Excel's Format tab for it is missing; a line that
   is written in the shape of another is reached in the dialog only, or right
-  after it was made.
+  after it was made. The last shape of a diagram cannot be deleted, where
+  Excel leaves an empty diagram: Delete with the whole selected takes that.
+  A picture is lost when a diagram gets another layout, as none of zcel's
+  has a place for one; Excel, too, leaves it out of the file.
   zcel lays a changed diagram out by the rules
   in the file, and a few of Excel's layouts come out some hundredths from
   where Excel has them, or more; Excel lays them out its own way at its
@@ -1886,8 +1889,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   moved, nor the diagram given colours, a style or the other way. No more
   than 999 lines are taken. A diagram that is sized is laid out anew, but
   not one of a layout zcel does not follow, nor one that a filter, a group
-  folded, lines put in or taken out, or a column widened for a number typed
-  in it stretches: its shapes keep their size until its
+  folded, or lines put in or taken out stretch: its shapes keep their size until its
   text is next changed, or shrink together where they no longer fit. Its
   text is made smaller where a stand-in for a font this computer lacks is
   too wide for the words to fit. Excel's "[Text]" in empty shapes is not

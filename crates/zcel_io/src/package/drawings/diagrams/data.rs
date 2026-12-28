@@ -346,15 +346,20 @@ impl Data {
 
     /// Takes off what was done by hand to the shapes and the text, as Excel
     /// does: fills, lines, places, sizes and turns, and all looks of the
-    /// letters but their language and where they lead. A picture in a shape
-    /// is what it shows, and stays.
-    pub fn reset(&mut self) {
+    /// letters but their language and where they lead. A picture stays in the
+    /// shapes named in `places`, which are there for one, and goes from any
+    /// other it was put in as a fill.
+    pub fn reset(&mut self, places: &HashSet<String>) {
         let mut points = self.take("ptLst");
         for point in &mut points {
             if kind_of(point) == PointKind::Doc {
                 continue;
             }
             point.remove(&["style"]);
+            let is_place = kind_of(point) == PointKind::Pres
+                && point
+                    .child("prSet")
+                    .is_some_and(|set| places.contains(&said(set, "presName")));
             if let Some(set) = point.child_mut("prSet") {
                 set.tag.attrs.retain(|(key, _)| !key.starts_with("cust"));
                 if let Some(dir) = set
@@ -367,7 +372,7 @@ impl Data {
             if let Some(look) = point.child_mut("spPr") {
                 look.tag.attrs.clear();
                 look.items
-                    .retain(|i| i.element().is_some_and(|e| e.name() == "blipFill"));
+                    .retain(|i| is_place && i.element().is_some_and(|e| e.name() == "blipFill"));
             }
             if let Some(t) = point.child_mut("t") {
                 plain(t);

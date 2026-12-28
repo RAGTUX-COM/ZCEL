@@ -667,6 +667,8 @@ pub struct GridState {
     /// The line of the selected diagram whose shape is selected, by the
     /// line's id (`state/diagram_nodes.rs`).
     diagram_node: Option<(zcel_core::DrawingId, String)>,
+    /// The diagrams over lines that were sized, to be laid out anew.
+    sized_diagrams: diagrams::Sized,
     /// What the parts of the diagram last selected say, as last read.
     diagram_read: std::cell::RefCell<Option<diagram_nodes::ReadFor>>,
     /// The shape last typed in, with how many steps there were to undo
@@ -828,6 +830,7 @@ impl GridState {
             chart_part: None,
             chart_parts: Default::default(),
             diagram_node: None,
+            sized_diagrams: Default::default(),
             diagram_read: Default::default(),
             typing_step: None,
             slicing: slicers::SlicerSession::default(),
@@ -1431,9 +1434,12 @@ impl GridState {
         if change.lines.is_none()
             && let Some(size) = change.size.take()
         {
-            let (size, drawings) = self.lay_out_over(size, change.view.sheet);
-            change.size = Some(size);
-            if let Some(before) = drawings {
+            change.size = Some(self.note_sized(size, change.view.sheet));
+            // One of several steps that are to be one waits for the others.
+            if !self.areas.taking_steps()
+                && !self.group.spreading()
+                && let Some(before) = self.lay_out_noted()
+            {
                 change.drawings.get_or_insert(before);
             }
         }
@@ -1443,6 +1449,7 @@ impl GridState {
             let selected = self.selected_in_order();
             if let Some(step) = &mut change.drawings {
                 step.2 = selected;
+                step.3[1] = self.diagram_node.clone();
             }
         }
         self.undo.push(change);
@@ -3776,6 +3783,7 @@ impl GridState {
             && sheet_step.is_none()
         {
             self.select_drawings(&step.2.clone());
+            self.diagram_node = step.3[1].clone();
         }
         let change = Change {
             edits,

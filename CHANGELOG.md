@@ -1108,6 +1108,17 @@ ordinary code changes meet the optimised build before a tag.
   nothing. A point selected takes its series with it, and an entry of the
   legend can be deleted by itself. Entries deleted in Excel are no longer
   drawn, and stay deleted when the file is saved.
+- Undo and redo of a command on a shape of a diagram select the shape
+  that was selected then, so Delete after an undo no longer takes the
+  whole diagram, nor does it when the shape has gone meanwhile.
+- A diagram over columns that were hidden and shown again came back
+  squeezed. It is laid out in the size it comes to, also after a column is
+  widened for a number typed in it, and once for many columns at a time,
+  which took seconds with many diagrams.
+- Add Shape works on a line that is written in another's shape and puts the
+  new one beside that shape, and Add Bullet adds after all lines there, as
+  in Excel. Reset Graphic takes a picture out of a shape it was put in by
+  hand, and leaves those in a layout's places for pictures.
 - Saving a digitally signed workbook left its signatures in the file,
   which the save had broken: Excel said they were not valid. They are
   taken out, wherever in the file they are.

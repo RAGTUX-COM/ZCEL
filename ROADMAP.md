@@ -9098,7 +9098,11 @@ under "Not planned" with its reason.
     where Excel's does; Text Pane opens the dialog of Edit Text; Excel's
     Format tab for a diagram is left out, since zcel formats no single
     shape. Columns and rows that are sized, hidden or shown lay out anew
-    the diagrams over them, in the same step, as measured in Excel. Left:
+    the diagrams over them, in the same step, as measured in Excel. A
+    second reader went over this the same day: Excel opens a save made
+    after each of the commands on a shape without repair and reads the
+    lines zcel has, in the six diagrams of the fixture and in zcel's five
+    layouts (`write_shape_commands_for_excel`). Left:
     the same for a filter and for lines put in, which Excel does too, and
     for lines taken out and folded groups, not measured; Layout, Add
     Assistant and Convert to Shapes.
