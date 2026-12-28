@@ -2421,7 +2421,11 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, t)| t);
-        let sizes = sized_sheets.iter().find(|(s, _)| s == name).map(|(_, s)| s);
+        let sizes = sized_sheets
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, s)| s)
+            .filter(|s| s.differ(xml));
         let rest = hidden_rests
             .iter()
             .find(|(s, _)| s == name)

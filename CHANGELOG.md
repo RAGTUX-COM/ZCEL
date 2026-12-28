@@ -1222,6 +1222,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Saving a large workbook takes about a tenth less time again: each
+  sheet was written a second time to put in heights of rows, also when
+  every row had the usual one.
 - Texts sort as in Excel, as words do in a dictionary: `Äpfel` beside
   `Apfel` and before `Zaun`, where letters with accents came after `z`,
   and `co-op` beside `coop`. `<` and `>` in formulas, `COUNTIF` and the
