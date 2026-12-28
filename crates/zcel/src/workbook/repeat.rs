@@ -469,7 +469,7 @@ mod tests {
         for (from, command, to, left) in cases {
             let (wb, vcx) = open(cx);
             go(&wb, vcx, from);
-            wb.update(vcx, |wb, cx| command(wb, cx));
+            wb.update(vcx, command);
             go(&wb, vcx, to);
             assert_eq!(
                 inputs(&wb, vcx),
