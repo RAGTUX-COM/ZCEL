@@ -102,6 +102,7 @@ mod validation;
 pub use links::Followed;
 use links::LinkStep;
 mod copy_drawings;
+mod diagram_nodes;
 mod diagrams;
 mod drawings;
 mod linked_pictures;
@@ -663,6 +664,13 @@ pub struct GridState {
     chart_part: Option<(zcel_core::DrawingId, zcel_core::chart::Part)>,
     /// The parts of the selected chart as last asked for.
     chart_parts: std::cell::RefCell<Option<chart_parts::PartsFor>>,
+    /// The line of the selected diagram whose shape is selected, by the
+    /// line's id (`state/diagram_nodes.rs`).
+    diagram_node: Option<(zcel_core::DrawingId, String)>,
+    /// The diagrams over lines that were sized, to be laid out anew.
+    sized_diagrams: diagrams::Sized,
+    /// What the parts of the diagram last selected say, as last read.
+    diagram_read: std::cell::RefCell<Option<diagram_nodes::ReadFor>>,
     /// The shape last typed in, with how many steps there were to undo
     /// and the revision that made: typing on goes into the same step.
     typing_step: Option<(zcel_core::DrawingId, usize, u64)>,
@@ -821,6 +829,9 @@ impl GridState {
             old_groups: Vec::new(),
             chart_part: None,
             chart_parts: Default::default(),
+            diagram_node: None,
+            sized_diagrams: Default::default(),
+            diagram_read: Default::default(),
             typing_step: None,
             slicing: slicers::SlicerSession::default(),
             timing: timelines::TimelineSession::default(),
@@ -1420,12 +1431,25 @@ impl GridState {
             self.refuse(e.message());
             return;
         }
+        if change.lines.is_none()
+            && let Some(size) = change.size.take()
+        {
+            change.size = Some(self.note_sized(size, change.view.sheet));
+            // One of several steps that are to be one waits for the others.
+            if !self.areas.taking_steps()
+                && !self.group.spreading()
+                && let Some(before) = self.lay_out_noted()
+            {
+                change.drawings.get_or_insert(before);
+            }
+        }
         self.settle_arrows(&change);
         self.touch_links(&change);
         if !self.on_chart_sheet() {
             let selected = self.selected_in_order();
             if let Some(step) = &mut change.drawings {
                 step.2 = selected;
+                step.3[1] = self.diagram_node.clone();
             }
         }
         self.undo.push(change);
@@ -2656,8 +2680,9 @@ impl GridState {
 
     fn arrow_unchecked(&mut self, dir: Direction, extend: bool) {
         let (dr, dc) = dir.delta();
-        // The arrows walk the parts of a chart that is selected.
-        if self.editor.is_none() && self.walk_chart_part(dir) {
+        // The arrows walk the parts of a chart that is selected, and from a
+        // shape of a diagram to the next.
+        if self.editor.is_none() && (self.walk_chart_part(dir) || self.walk_diagram_node(dir)) {
             return;
         }
         // A chart sheet has no cell to go to or point at.
@@ -2922,6 +2947,9 @@ impl GridState {
 
     /// Enter / Shift+Enter: commit, then move down / up.
     pub fn confirm(&mut self, forward: bool) {
+        if self.editor.is_none() && self.enter_diagram() {
+            return;
+        }
         if !self.commit() {
             self.refused(Resume::Confirm(forward));
             return;
@@ -3257,6 +3285,7 @@ impl GridState {
     pub fn cancel(&mut self) {
         self.drawing = None;
         self.chart_part = None;
+        self.diagram_node = None;
         self.go_home_to_edit();
         if self.editor.is_none() {
             self.clip = None;
@@ -3754,6 +3783,7 @@ impl GridState {
             && sheet_step.is_none()
         {
             self.select_drawings(&step.2.clone());
+            self.diagram_node = step.3[1].clone();
         }
         let change = Change {
             edits,
@@ -3839,7 +3869,7 @@ impl GridState {
     /// Backspace: delete before the caret, or clear the active cell and start
     /// typing into it.
     pub fn backspace(&mut self) {
-        if self.editor.is_none() && self.delete_drawing() {
+        if self.editor.is_none() && self.delete_drawn() {
             return;
         }
         match &mut self.editor {
@@ -3854,7 +3884,7 @@ impl GridState {
 
     /// Forward delete: delete after the caret, or clear the whole selection.
     pub fn delete(&mut self) {
-        if self.editor.is_none() && self.delete_drawing() {
+        if self.editor.is_none() && self.delete_drawn() {
             return;
         }
         match &mut self.editor {
@@ -3871,6 +3901,13 @@ impl GridState {
                 self.delete_cells(unticks);
             }
         }
+    }
+
+    /// What Delete, Backspace and Clear Contents all take first: the part
+    /// of a chart or the shape of a diagram that is selected, or else the
+    /// drawings that are. Says whether anything of them took the key.
+    pub(super) fn delete_drawn(&mut self) -> bool {
+        self.delete_chart_part() || self.delete_diagram_node() || self.delete_drawing()
     }
 
     /// Empties the selected cells. `unticks` is what becomes of the

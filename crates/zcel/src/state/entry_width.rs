@@ -65,6 +65,7 @@ impl GridState {
         self.entered = rest;
         let system = self.book.date_system();
         let mut widened = false;
+        let diagrams = self.diagram_sizes(sheet);
         // The columns each step widened, as they were.
         let mut steps: BTreeMap<Option<usize>, Vec<(u32, Option<ColWidth>)>> = BTreeMap::new();
         for Entered { at, step, .. } in here {
@@ -100,6 +101,7 @@ impl GridState {
         }
         self.resizes += 1;
         self.revision += 1;
+        let is_last = steps.keys().flatten().last() == self.undo.len().checked_sub(1).as_ref();
         for (step, before) in steps {
             let size = SizeStep::Cols(before);
             match step {
@@ -121,6 +123,12 @@ impl GridState {
                 }
                 None => {}
             }
+        }
+        // The diagrams over them are laid out anew with the entry, which is
+        // the last step but for one taken in the very same moment.
+        if is_last {
+            self.note_diagrams(sheet, diagrams);
+            self.lay_out_after_steps();
         }
         self.origin = self.clamp_origin(self.origin);
         true
@@ -246,6 +254,31 @@ mod tests {
         s.book
             .set_sheet_protection(sheet, Some(SheetProtection::default()));
         assert!(enter(&mut s, "B1", long).is_some());
+    }
+
+    /// A diagram over the column is laid out in its new size, in the step
+    /// of the entry.
+    #[test]
+    fn a_diagram_over_a_column_widened_is_laid_out_anew() {
+        let mut s = GridState::new(Book::new());
+        s.insert_diagram(zcel_io::diagrams::OwnLayout::Bars, "Plan\nBuild")
+            .unwrap();
+        let id = s.selected_diagram().unwrap().0;
+        let kind = |s: &GridState| s.book.drawing(s.sheet(), id).unwrap().kind.clone();
+        let col = s.selected_drawing().unwrap().anchor.from().unwrap().col + 1;
+        let (was, steps) = (kind(&s), s.undo.len());
+        s.select_drawing(None);
+        s.select(CellRef::new(40, col), false);
+        s.type_text("12/14/2026 13:45");
+        s.confirm(true);
+        assert!(s.widen_for_entries(measure));
+        assert_eq!(s.undo.len(), steps + 1);
+        let new = kind(&s);
+        assert_ne!(new, was);
+        s.undo();
+        assert_eq!(kind(&s), was);
+        s.redo();
+        assert_eq!(kind(&s), new);
     }
 
     #[test]

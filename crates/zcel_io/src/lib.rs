@@ -585,8 +585,8 @@ pub mod shapes {
 /// SmartArt diagrams changed.
 pub mod diagrams {
     pub use crate::package::drawings::diagrams::{
-        Design, DiagramError, OwnColors, OwnLayout, OwnStyle, follows, is_right_to_left,
-        new_diagram, resized, with_design, with_outline,
+        Design, DesignNow, DiagramError, OwnColors, OwnLayout, OwnStyle, Shown, design_of, follows,
+        is_right_to_left, new_diagram, resized, shown_in, size_at, with_design, with_outline,
     };
 }
 

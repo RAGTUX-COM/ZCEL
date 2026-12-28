@@ -42,6 +42,7 @@ TABS = [
     ("PivotChart_Analyze-pivotchart", "pivot_chart_analyze"),
     ("Slicer-slicer", "slicer"),
     ("Timeline-timeline", "timeline"),
+    ("SmartArt_Design-smartart", "smartart_design"),
 ]
 # Tabs Excel has and zcel not yet: tables.py writes their tables, and the
 # Rust files leave them out until the tab is there and they move up.

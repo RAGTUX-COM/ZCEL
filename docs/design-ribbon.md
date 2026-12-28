@@ -223,6 +223,8 @@ F2's.
 | Chart Design | J C | a chart is selected | shown |
 | Format (chart) | J A | a chart is selected | shown, Arrange only |
 | Picture Format | J P | a picture is selected | shown, Arrange only |
+| SmartArt Design | J S | a SmartArt diagram is selected | shown |
+| Format (SmartArt) | J O | a SmartArt diagram is selected | left out: zcel formats no single shape of one |
 | Slicer | J O | a slicer is selected | shown |
 | Sparkline | J D | the active cell holds a sparkline | shown |
 | Header & Footer | J H | a header or footer is being typed in Page Layout view | shown; Excel selects it when the typing starts |
@@ -779,9 +781,10 @@ and stopped at 440; this one agrees with it at every width they share,
 and adds what is wider and narrower. PivotChart Analyze, Shape Format,
 Slicer, Timeline and Equation were measured on 2026-12-25 the same way,
 down to 307 px, with Excel's window off the screen's left edge, where it
-covers nothing. Of zcel's 19 tabs only Header & Footer was not swept: its
-steps were read by hand, since only editing a header in Page Layout view
-brings it. zcel has no Equation tab yet; `steps.py` lists it under
+covers nothing, and SmartArt Design on 2026-12-27 on a desktop of
+Excel's own (`rows.ps1 -PrivateDesktop`). Of zcel's 20 tabs only
+Header & Footer was not swept: its steps were read by hand, since only
+editing a header in Page Layout view brings it. zcel has no Equation tab yet; `steps.py` lists it under
 `NOT_YET`, to be moved up when the tab is there:
 
 - Wider than 2,000 px Home's Cell Styles gallery shows five and four
@@ -1174,6 +1177,27 @@ At 2,187 px: Insert Shapes 294, Shape Styles 559, WordArt Styles 323, Accessibil
 
 Never folded: Accessibility.
 
+### SmartArt Design (folding)
+
+At 2,187 px: Create Graphic 335, Layouts 407, SmartArt Styles 819, Reset 121.
+
+| Window | Group | Width | What changes |
+| --- | --- | --- | --- |
+| 1813 | SmartArt Styles | 819 → 747 | gallery narrows (751 to 679 px) |
+| 1733 | SmartArt Styles | 747 → 675 | gallery narrows (679 to 607 px) |
+| 1667 | SmartArt Styles | 675 → 603 | gallery narrows (607 to 535 px) |
+| 1587 | SmartArt Styles | 603 → 531 | gallery narrows (535 to 463 px) |
+| 1520 | SmartArt Styles | 531 → 459 | gallery narrows (463 to 391 px) |
+| 1453 | Layouts | 407 → 263 | gallery narrows (391 to 247 px) |
+| 1307 | SmartArt Styles | 459 → 315 | gallery narrows (391 to 247 px) |
+| 1160 | Create Graphic | 335 → 274 | 3 small controls drop the label |
+| 1093 | Layouts | 263 → 68 | gallery becomes a large dropdown |
+| 907 | SmartArt Styles | 315 → 114 | gallery becomes a large dropdown |
+| 707 | SmartArt Styles | 114 → 66 | folds into one button |
+| 653 | Create Graphic | 274 → 71 | folds into one button |
+
+Never folded: Layouts, Reset.
+
 ### Slicer (folding)
 
 At 2,187 px: Slicer 207, Slicer Styles 436, Arrange 327, Buttons 153, Size 153.
@@ -1390,6 +1414,7 @@ icon of each group, drawn when it is folded into one button, is:
 | PivotTable Design | Layout, PivotTable Style Options, PivotTable Styles | `table_simple` 32, `checkbox_checked` 24→32, `paint_brush` 32 |
 | Chart Design | Chart Layouts, Chart Styles, Data, Type, Location | `data_bar_vertical` 32, `color` 32, `table` 32, `data_pie` 32, `arrow_move` 24→32 |
 | Chart Format, Picture Format | Arrange | `layer` 24→32 |
+| SmartArt Design | Create Graphic, Layouts, SmartArt Styles, Reset | `shapes` 32, `smartart` (ours) 32, `paint_brush` 32, `arrow_reset` 32 |
 | Sparkline | Sparkline, Type, Show, Style, Group | `data_line` 32, `data_bar_vertical` 32, `eye` 32, `paint_brush` 32, `group` 24→32 |
 
 A group that folds and is not listed (Excel's Python, Data Types and so
@@ -1580,8 +1605,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 466 controls: 403 run a zcel command, 35 are missing
-(13 shown disabled, 22 left out with their groups), and 28 are out of
+Counts over the 480 controls: 415 run a zcel command, 37 are missing
+(15 shown disabled, 22 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -2087,6 +2112,42 @@ group.
 | 22 |  | Shape Width | spin | small | J D, W | typed in the box, `GridState::size_drawings` | yes | none (field) |
 | 23 |  | Size and Properties... | launcher | small | J D, S Z | `format_pane::FormatObjectOn`, the Format pane on Size & Properties | yes | `launcher` (ours, 16) |
 
+### SmartArt Design (contextual)
+
+KeyTip J S. Shown while a SmartArt diagram is selected; Excel selects it
+when one is put in. Read from Excel's window with UI Automation on
+2026-12-27, in a process of its own on a desktop of its own (names, kinds,
+KeyTips, menus, and which controls are on for a diagram and for each of
+its shapes). A click on the selected diagram selects the shape under it,
+and Enter its first; the arrows go from shape to shape and Esc back to the
+whole. Excel has Add Shape, the galleries, Text Pane, Right to Left and
+Reset on for the whole diagram, and the rest for a shape alone: Add Bullet
+in a layout that writes the lower levels in the shapes of the first,
+Promote below the first level, Demote with a shape before it to go under,
+Move Before and After with one on that side. A line written in another's
+shape has no Add Shape. zcel's are on and off with them. The galleries
+hold zcel's own five layouts and four styles, each drawn as a small
+diagram; the bands are as wide as Excel's, which has more to show in them,
+so that the tab folds where Excel's does. Excel shows a Format tab (J O)
+beside this one, which zcel has not.
+
+| # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Create Graphic | Add Shape | split | small | J S, O | `smartart_design::AddSmartArtShape`; menu: Add Shape After, Before, Above, Below (`EditSmartArtShape { edit }`), the last two in a hierarchy alone; Add Assistant missing | yes | `add_square` 16 |
+| 2 |  | Add Bullet | button | small | J S, B | `AddSmartArtBullet` | yes | `list` 16 |
+| 3 |  | Text Pane | toggle | small | J S, X | `diagrams::EditSmartArt`, the dialog of Edit Text | yes | `panel_left` 16, filled |
+| 4 |  | Promote | button | small | J S, P | `EditSmartArtShape { Promote }` | yes | `text_indent_decrease` 16 |
+| 5 |  | Demote | button | small | J S, D | `EditSmartArtShape { Demote }` | yes | `text_indent_increase` 16 |
+| 6 |  | Right to Left | toggle | small | J S, R | `diagrams::DesignSmartArt { RightToLeft }` | yes | `arrow_swap` 16 |
+| 7 |  | Move Before | button | small | J S, M | `EditSmartArtShape { MoveUp }` | yes | `arrow_up` 16 |
+| 8 |  | Move After | button | small | J S, A | `EditSmartArtShape { MoveDown }` | yes | `arrow_down` 16 |
+| 9 |  | Layout | dropdown | small | J S, G | missing (Excel has it on for organisation charts alone) | disabled | `flowchart` 16 |
+| 10 | Layouts | Change Layout | gallery | inline | J S, L | `smartart_design::SmartArtLayouts` (its gallery, in the ribbon) | yes | `smartart` (ours, 32/16), when folded to a button |
+| 11 | SmartArt Styles | Change Colors | dropdown | large | J S, C | menu: zcel's 14 sets of the theme's colours (`DesignSmartArt { Colors }`); Recolor Pictures in SmartArt Graphic missing | yes | `color` 32/16 |
+| 12 |  | Quick Styles | gallery | inline | J S, S | `smartart_design::SmartArtStyles` (its gallery, in the ribbon) | yes | `paint_brush` 32/16, when folded to a button |
+| 13 | Reset | Reset Graphic | button | large | J S, E | `DesignSmartArt { Reset }` | yes | `arrow_reset` 32 |
+| 14 |  | Convert to Shapes | button | large | J S, T | missing | disabled | `shapes` 32 |
+
 ### Slicer (contextual)
 
 KeyTip J O. Shown while the selection is a slicer. Read with UI
@@ -2348,10 +2409,11 @@ with the Insert tab's buttons through UI Automation:
 | The context stays while another comes or goes (Table Design selected, then a sparkline's cell inside the table; PivotTable Analyze or Design selected, then another PivotTable) | The contextual tab stays | The same |
 | A main tab chosen while in the context | Stays through leaving and coming back | The same |
 | Insert > Table, Recommended Charts, PivotTable, Sparklines > Line, each confirmed | Table Design, Chart Design, PivotTable Analyze, Sparkline selected | The first tab of the context is selected when a frame finds more of that kind than the frame before and the selection in its context. So it also happens when the thing is made another way (Ctrl+T, a paste, Undo of a deletion) |
+| A SmartArt diagram inserted | SmartArt Design selected | The same, by that rule |
 | A picture inserted | Not tried through Excel's file dialog | Picture Format, by the same rule |
 | A double click on a chart or picture | Chart Design, Picture Format (and Excel's Format pane opens) | The same tab (`ribbon_opened_drawing`); a chart's dialog opens as before |
 | A double click in a table, on a sparkline's cell, in a PivotTable | The cell is edited or the PivotTable's detail asked for; the tab stays | The same |
-| Which tabs | Table: Table Design. PivotTable: PivotTable Analyze, Design. Chart: Chart Design, Format. Picture: Picture Format. Sparkline: Sparkline. A sparkline's cell in a table: Table Design and Sparkline. A chart selected while the active cell is in a table: the chart's only | The same, from `Facts::contexts` |
+| Which tabs | Table: Table Design. PivotTable: PivotTable Analyze, Design. Chart: Chart Design, Format. Picture: Picture Format. SmartArt: SmartArt Design (and Format, which zcel has not). Sparkline: Sparkline. A sparkline's cell in a table: Table Design and Sparkline. A chart selected while the active cell is in a table: the chart's only | The same, from `Facts::contexts` |
 
 The label of a contextual tab is in the brand colour. Excel puts the
 tabs of a context under a group named "Table Tools", "Chart Tools" and

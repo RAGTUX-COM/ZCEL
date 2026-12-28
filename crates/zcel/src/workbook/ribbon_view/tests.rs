@@ -1196,6 +1196,7 @@ fn draw_everything(cx: &mut TestAppContext) {
             C::Chart,
             C::Picture,
             C::Shape,
+            C::Diagram,
             C::Sparkline,
             C::HeaderFooter,
             C::Slicer,
@@ -1574,6 +1575,7 @@ fn every_command_of_every_tab_runs_without_a_panic(cx: &mut TestAppContext) {
             C::Chart,
             C::Picture,
             C::Shape,
+            C::Diagram,
             C::Sparkline,
         ];
         cx.notify();

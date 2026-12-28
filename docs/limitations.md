@@ -1638,7 +1638,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2016 brought (waterfall, treemap and the rest) offer only their chart
   area, title, legend and data labels as parts to select. Tick marks, the
   category labels of a radar chart, walls and floors cannot be selected.
-  A legend entry can be selected and not deleted.
+  Delete and Backspace take the part selected, a point its whole series,
+  as in Excel; an entry taken out of a legend comes back only by Undo, or
+  by taking the legend away and putting it back.
   The arrow keys go through the parts in the order of the Chart Elements
   box, which may not be the order Excel's go in. A part takes a solid
   fill, a gradient or none, an outline's colour, weight and dashes, and
@@ -1882,11 +1884,23 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   names; it has none of Excel's own. The text of any diagram is changed in
   a dialog and not in the shapes: a line's formatting is kept but cannot
   be changed, and Tab goes to the next control, Alt+Shift+Right setting a
-  line in. The menu of a diagram gives it other colours, another style and
-  the other way (Excel has them on a SmartArt Design tab, which zcel has
-  not): 14 sets of the theme's colours and four styles of zcel's own,
-  under its own names and not Excel's. The layout of a diagram, and a
-  single shape of it, cannot be changed. zcel lays a changed diagram out by the rules
+  line in. The menu of a diagram gives it another layout, other colours,
+  another style and the other way, and so does the SmartArt Design tab: 14
+  sets of the theme's colours and four styles of zcel's own, under its own
+  names and not Excel's. Reset Graphic gives a diagram zcel's own first
+  colours and first style where it has neither of Excel's usual ones. On the
+  tab, Layout, Add Assistant, Convert to Shapes and the recolouring of
+  pictures are missing, and Text Pane opens the dialog of Edit Text. The layouts to choose from are
+  zcel's five, so a diagram of Excel's given one can go back to its own
+  only by Undo or in Excel. A single shape of a diagram can be selected,
+  added, taken out and given another place or level, but not moved by hand,
+  sized or formatted, and Excel's Format tab for it is missing; a line that
+  is written in the shape of another is reached in the dialog only, or right
+  after it was made. The last shape of a diagram cannot be deleted, where
+  Excel leaves an empty diagram: Delete with the whole selected takes that.
+  A picture is lost when a diagram gets another layout, as none of zcel's
+  has a place for one; Excel, too, leaves it out of the file.
+  zcel lays a changed diagram out by the rules
   in the file, and a few of Excel's layouts come out some hundredths from
   where Excel has them, or more; Excel lays them out its own way at its
   next change. Of a layout zcel does not follow (a line in the dialog says
@@ -1894,8 +1908,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   opens the workbook and lays it out; lines cannot be added, removed or
   moved, nor the diagram given colours, a style or the other way. No more
   than 999 lines are taken. A diagram that is sized is laid out anew, but
-  not one of a layout zcel does not follow, nor one that columns or rows
-  made wider or narrower stretch: its shapes keep their size until its
+  not one of a layout zcel does not follow, nor one that a filter, a group
+  folded, or lines put in or taken out stretch: its shapes keep their size until its
   text is next changed, or shrink together where they no longer fit. Its
   text is made smaller where a stand-in for a font this computer lacks is
   too wide for the words to fit. Excel's "[Text]" in empty shapes is not

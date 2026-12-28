@@ -321,8 +321,14 @@ ordinary code changes meet the optimised build before a tag.
   too: lines can be retyped, added, removed, and set a level lower or
   higher, and the diagram is laid out again by its own rules. It stays
   SmartArt, which Excel opens and edits. The menu of a diagram has Change
-  Colors, SmartArt Styles and Right to Left, and one that is sized is laid
-  out anew in its size.
+  Layout, Change Colors, SmartArt Styles and Right to Left, and one that is
+  sized, or whose columns or rows are, is laid out anew in its size.
+- The SmartArt Design tab, while a diagram is selected: galleries of
+  layouts and styles, Change Colors, Reset Graphic, Text Pane, and the
+  commands for a single shape. A click on the selected diagram, or Enter,
+  selects a shape; the arrows go to the next, Esc back to the whole, Delete
+  takes the shape out, and Add Shape, Add Bullet, Promote, Demote and Move
+  Before and After do to it what they do in Excel.
 - A sheet's background is shown, repeated behind the cells and not printed,
   and Page Layout > Background sets or deletes it. Pictures that are linked
   to a file rather than kept in the workbook are shown when the file is on
@@ -1122,6 +1128,27 @@ ordinary code changes meet the optimised build before a tag.
   signature lines selected took the cells under them, and a paste then
   moved those. They say now that these are not copied, and which were left
   out when other objects are selected too.
+- Delete and Backspace with a part of a chart selected (its legend, title,
+  an axis, a series) deleted the whole chart. They take that part alone, as
+  Clear Contents did and as Excel does; with the plot area selected they do
+  nothing. A point selected takes its series with it, and an entry of the
+  legend can be deleted by itself. Entries deleted in Excel are no longer
+  drawn, and stay deleted when the file is saved.
+- Undo and redo of a command on a shape of a diagram select the shape
+  that was selected then, so Delete after an undo no longer takes the
+  whole diagram, nor does it when the shape has gone meanwhile.
+- A diagram over columns that were hidden and shown again came back
+  squeezed. It is laid out in the size it comes to, also after a column is
+  widened for a number typed in it, and once for many columns at a time,
+  which took seconds with many diagrams.
+- Add Shape works on a line that is written in another's shape and puts the
+  new one beside that shape, and Add Bullet adds after all lines there, as
+  in Excel. Reset Graphic takes a picture out of a shape it was put in by
+  hand, and leaves those in a layout's places for pictures.
+- The text of a SmartArt pyramid is in the colour Excel shows it in; it was
+  white, and unreadable where it is wider than the top. The samples of the
+  SmartArt styles look like the styles, and the frame of a selected shape
+  stands clear of it.
 - Saving a digitally signed workbook left its signatures in the file,
   which the save had broken: Excel said they were not valid. They are
   taken out, wherever in the file they are.

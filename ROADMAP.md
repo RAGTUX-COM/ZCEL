@@ -7699,8 +7699,10 @@ and every chart element Excel can add can be added.
   Excel's does. Left: 3-D charts, surface charts and
   the kinds Excel 2016 brought have only their chart area, title, legend
   and labels as parts, and those kinds take no formats; tick marks, a
-  radar chart's category labels, walls and floors are not parts; a
-  legend entry is selected and cannot be deleted; a filled series of lines
+  radar chart's category labels, walls and floors are not parts; ~~a
+  legend entry is selected and cannot be deleted~~ (done 2026-12-27:
+  `Chart::legend_hidden`, whose places follow their series and trendlines
+  as measured in Excel); a filled series of lines
   takes no fill for its markers; gradients, pictures and effects on a part.
   Moving and sizing, 2026-12-25: the title, an axis title, the legend, the
   plot area and a single label are dragged, and the legend and the plot
@@ -9082,9 +9084,28 @@ under "Not planned" with its reason.
     styles are zcel's own, so a diagram of Excel's that is given one no
     longer has Excel's definition of its colours or style in the file. A
     second reader went over all of SmartArt the same day; the tests are in
-    `zcel_io/tests/smartart_kept.rs`. Left: a diagram given another
-    layout; the SmartArt Design tab itself, with its KeyTips and folding
-    measured; one laid out anew when columns or rows under it are sized.
+    `zcel_io/tests/smartart_kept.rs`. A diagram takes another layout
+    since the same day, in its menu too (`Design::Layout`): its lines,
+    their levels and looks, the fills of its boxes, its colours, style and
+    size stay, and what was moved, sized or turned by hand and the way
+    from right to left go, all as Excel does it. Excel opened the saves
+    and read each back with what it had
+    (`tools/oracle/windows/read-smartart.ps1`). The SmartArt Design tab is
+    there since the same day, with Excel's groups, KeyTips and folding
+    (docs/design-ribbon.md), and a shape of a diagram is selected with a
+    click or Enter for its commands. Decided: the galleries are as wide as
+    Excel's though zcel has fewer to show in them, so that the tab folds
+    where Excel's does; Text Pane opens the dialog of Edit Text; Excel's
+    Format tab for a diagram is left out, since zcel formats no single
+    shape. Columns and rows that are sized, hidden or shown lay out anew
+    the diagrams over them, in the same step, as measured in Excel. A
+    second reader went over this the same day: Excel opens a save made
+    after each of the commands on a shape without repair and reads the
+    lines zcel has, in the six diagrams of the fixture and in zcel's five
+    layouts (`write_shape_commands_for_excel`). Left:
+    the same for a filter and for lines put in, which Excel does too, and
+    for lines taken out and folded groups, not measured; Layout, Add
+    Assistant and Convert to Shapes.
 - **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on
   recalculation belongs to the withdrawn data platform; if not, both
   behind a setting that is off, IMAGE drawing into a cell as pictures in

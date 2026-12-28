@@ -174,10 +174,10 @@ pub(crate) fn read(
                 let data = part_rels.get(rid).filter(|r| !r.external)?;
                 let id = read.diagram_drawing(&data.part(dir_of(&part)))?;
                 let drawn = part_rels.get(&*id).filter(|r| !r.external)?;
-                let object = read.diagram(&drawn.part(dir_of(&part)))?;
                 let mut named = relationship_ids(xml);
                 named.push(id.to_string());
                 let parts = diagrams::carried(&read, &part_rels, &part, &named);
+                let object = read.diagram(&drawn.part(dir_of(&part)), parts.as_ref())?;
                 let data = read.archive.read_shared(&data.part(dir_of(&part)))?;
                 Some(Arc::new(Diagram {
                     object,
@@ -365,10 +365,15 @@ impl PartsRead<'_> {
         })
     }
 
-    /// The diagram as its drawing part has it drawn.
-    fn diagram(&self, name: &str) -> Option<Arc<Object>> {
+    /// The diagram as its drawing part has it drawn, `parts` being all that
+    /// belong to it.
+    fn diagram(&self, name: &str, parts: Option<&Carried>) -> Option<Arc<Object>> {
         self.part(&self.diagrams, name, || {
             let xml = self.archive.read_entry(name)?;
+            let xml = match parts.and_then(|p| diagrams::as_shown(&xml, p)) {
+                Some(shown) => shown.into(),
+                None => xml,
+            };
             let rels = self
                 .rels(name)
                 .map_or_else(HashMap::new, |rels| rels.by_ids());

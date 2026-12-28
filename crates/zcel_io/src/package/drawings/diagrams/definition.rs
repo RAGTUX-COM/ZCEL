@@ -1,5 +1,7 @@
 //! A layout definition part (`dgm:layoutDef`).
 
+use std::collections::HashSet;
+
 use zcel_core::diagram::definition::{
     Algorithm, Axis, Compare, Constraint, Definition, ForEach, Function, Item, LayoutNode,
     Quantity, Reach, Relation, Rule, Select, ShapeRule, Sort, Step, Target, Test, Way,
@@ -15,6 +17,28 @@ pub(super) fn read(xml: &str) -> Option<Definition> {
         id: root.attr("uniqueId").unwrap_or_default().to_owned(),
         root: layout_node(root.child("layoutNode")?),
     })
+}
+
+/// The names of the shapes of the layout definition `xml` that are places
+/// for a picture.
+pub(super) fn picture_places(xml: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let Some(root) = Node::parse(xml) else {
+        return out;
+    };
+    // Each node with the name of the shape it is about.
+    let mut left = vec![(&root, "")];
+    while let Some((node, about)) = left.pop() {
+        let about = match node.name.as_str() {
+            "layoutNode" => node.attr("name").unwrap_or_default(),
+            _ => about,
+        };
+        if node.name == "shape" && node.attr("blipPhldr").is_some_and(is_true) {
+            out.insert(about.to_owned());
+        }
+        left.extend(node.children.iter().map(|child| (child, about)));
+    }
+    out
 }
 
 fn number(node: &Node, key: &str) -> Option<f64> {

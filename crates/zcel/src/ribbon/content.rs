@@ -9,6 +9,7 @@
 //! taken away. A tab is a file of `content/`.
 
 use gpui::MenuItem;
+use zcel_core::diagram::NodeEdit;
 
 use super::facts::{self as st, Facts};
 use super::model::{
@@ -403,6 +404,7 @@ mod pivot_chart;
 mod review;
 mod shape;
 mod slicer;
+mod smartart;
 mod sparkline;
 mod table;
 mod timeline;
@@ -425,6 +427,7 @@ pub static TABS: &[Tab] = &[
     chart::CHART_FORMAT,
     picture::PICTURE_FORMAT,
     shape::SHAPE_FORMAT,
+    smartart::SMARTART_DESIGN,
     slicer::SLICER,
     timeline::TIMELINE,
     sparkline::SPARKLINE,

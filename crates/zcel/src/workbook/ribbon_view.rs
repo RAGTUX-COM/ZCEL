@@ -118,6 +118,8 @@ const SCROLL_ARROW_W: f32 = 24.;
 /// The galleries drawn with previews in the ribbon.
 const PIVOT_STYLES: &str = "pivot_design.pivottable_styles.quick_styles";
 const CHART_STYLES: &str = "chart_design.chart_styles.quick_styles";
+const SMARTART_LAYOUTS: &str = "smartart_design.layouts.change_layout";
+const SMARTART_STYLES: &str = "smartart_design.smartart_styles.quick_styles";
 const PICTURE_STYLES: &str = "picture_format.picture_styles.quick_styles";
 const TABLE_STYLES: &str = "table_design.table_styles.quick_styles";
 const CELL_STYLES: &str = "home.styles.cell_styles";
@@ -297,6 +299,7 @@ impl RibbonUi {
                         "chart" => Some(C::Chart),
                         "picture" => Some(C::Picture),
                         "shape" => Some(C::Shape),
+                        "smartart" => Some(C::Diagram),
                         "sparkline" => Some(C::Sparkline),
                         "header_footer" => Some(C::HeaderFooter),
                         "equation" => Some(C::Equation),
@@ -2070,6 +2073,7 @@ impl Workbook {
             Some(zcel_core::DrawingKind::Chart(_)) => crate::ribbon::model::Context::Chart,
             Some(zcel_core::DrawingKind::Picture(_)) => crate::ribbon::model::Context::Picture,
             Some(zcel_core::DrawingKind::Shape(_)) => crate::ribbon::model::Context::Shape,
+            Some(zcel_core::DrawingKind::Diagram(_)) => crate::ribbon::model::Context::Diagram,
             Some(zcel_core::DrawingKind::Slicer(_)) => crate::ribbon::model::Context::Slicer,
             Some(zcel_core::DrawingKind::Timeline(_)) => crate::ribbon::model::Context::Timeline,
             _ => return,
@@ -2460,6 +2464,29 @@ impl Workbook {
                             }),
                             style: None,
                         }
+                    })
+                    .collect()
+            }
+            SMARTART_LAYOUTS | SMARTART_STYLES => {
+                let which = match id {
+                    SMARTART_LAYOUTS => super::smartart_design::Which::Layouts,
+                    _ => super::smartart_design::Which::Styles,
+                };
+                let all = self.smartart_choices(which);
+                let at = all.iter().position(|c| c.1);
+                let shown = row(at, all.len());
+                let shown = all.into_iter().take(shown.end).skip(shown.start);
+                shown
+                    .map(|(name, selected, picture, design)| GalleryPreview {
+                        name: name.into(),
+                        selected,
+                        picture,
+                        pick: Rc::new(move |this, window, cx| {
+                            this.ribbon_ran(cx);
+                            window.focus(&this.focus, cx);
+                            this.pick_smartart(design, cx);
+                        }),
+                        style: None,
                     })
                     .collect()
             }
@@ -3692,6 +3719,7 @@ impl Workbook {
             self.ribbon.tabs.select(frame.tab.id);
         }
         self.sync_chart_styles(window);
+        self.sync_smartart_samples(window, cx);
         if self.ribbon.folded.is_some() && self.open_popup(&frame).is_none() {
             self.ribbon.folded = None;
         }
