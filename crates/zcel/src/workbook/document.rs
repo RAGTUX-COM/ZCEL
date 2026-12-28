@@ -16,7 +16,7 @@ use zcel_io::delimited::{self, ImportOptions};
 use zcel_io::{Expected, Format, Loaded, Password, Stamp, Written};
 
 use super::arrange::bring_forward;
-use super::elsewhere::{OnChanged, ask_changed};
+use super::elsewhere::{self, Access, OnChanged, ask_changed};
 use super::encryption::{Asked, Keys};
 use super::{Workbook, recent, recovery, styling, templates};
 use crate::state::GridState;
@@ -95,6 +95,9 @@ pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Opti
     open_window_with(cx, None, move |cx| {
         let mut wb = Workbook::new(book, path, notice, cx);
         wb.file_seen = wb.path.as_deref().and_then(Stamp::of);
+        if let (Some(path), Some(user)) = (wb.path.as_deref(), elsewhere::user()) {
+            wb.access = Access::take(path, &user, false);
+        }
         wb
     });
 }
@@ -365,6 +368,12 @@ pub fn quit(cx: &mut App) {
             return;
         }
     }
+    // Their files are free from now on, however the process ends.
+    for handle in cx.windows() {
+        if let Some(handle) = handle.downcast::<Workbook>() {
+            let _ = handle.update(cx, |wb, _, _| wb.access = Access::default());
+        }
+    }
     cx.quit();
 }
 
@@ -445,7 +454,7 @@ impl Workbook {
         } else {
             ""
         };
-        let read_only = if self.state.is_final() {
+        let read_only = if self.state.is_final() || self.access.is_read_only() {
             " \u{2014} Read-Only"
         } else {
             ""
@@ -625,7 +634,7 @@ impl Workbook {
         self.load_opened(path, None, password, window, cx);
     }
 
-    fn load_opened(
+    pub(super) fn load_opened(
         &mut self,
         path: PathBuf,
         text: Option<(ImportOptions, Option<Arc<Vec<u8>>>)>,
@@ -640,6 +649,7 @@ impl Workbook {
         )));
         cx.notify();
         let options = text.as_ref().map(|(o, _)| o.clone());
+        let again = text.clone();
         let from_template = std::mem::take(&mut self.from_template);
         // Bytes read already were looked at then.
         let seen = (text.as_ref())
@@ -651,29 +661,40 @@ impl Workbook {
         let original = (self.restoring.as_ref()).map(|(original, _)| original.clone());
         let keep_bytes =
             move || from_template || original.is_some_and(|o| o.is_none_or(|file| !file.exists()));
+        // The file to have, if it is not had already: the workbook's, which
+        // for changes recovered is not the one read.
+        let file = match &self.restoring {
+            Some((original, _)) => original.clone(),
+            None => (!from_template).then(|| path.clone()),
+        };
+        let taking = self.taking(file.as_deref());
+        let restoring = self.restoring.is_some();
         let load = cx.background_executor().spawn({
             let path = path.clone();
             let password = password.clone();
             async move {
+                let access = match taking.take(file.as_deref(), restoring) {
+                    Ok(access) => access,
+                    Err(by) => return Err(by),
+                };
                 // Before it is read, so that a change meanwhile is one.
                 let seen = seen.or_else(|| Stamp::of(&path));
                 let loaded = match text {
                     None => {
                         zcel_io::load_with_password(&path, password.as_ref()).map(|l| (l, false))
                     }
-                    Some((options, bytes)) => {
-                        let bytes = match bytes {
-                            Some(bytes) => bytes,
-                            None => Arc::new(std::fs::read(&path)?),
-                        };
-                        let bom = delimited::has_utf8_bom(&bytes);
-                        zcel_io::load_delimited(&path, &bytes, &options).map(|l| (l, bom))
-                    }
+                    Some((options, bytes)) => bytes
+                        .map_or_else(|| std::fs::read(&path).map(Arc::new), Ok)
+                        .map_err(zcel_io::Error::from)
+                        .and_then(|bytes| {
+                            let bom = delimited::has_utf8_bom(&bytes);
+                            zcel_io::load_delimited(&path, &bytes, &options).map(|l| (l, bom))
+                        }),
                 };
-                loaded.and_then(|(l, bom)| {
+                Ok(loaded.and_then(|(l, bom)| {
                     let package = keep_bytes().then(|| std::fs::read(&path)).transpose()?;
-                    Ok((l, bom, package.map(Arc::new), seen))
-                })
+                    Ok((l, bom, package.map(Arc::new), seen, access))
+                }))
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -682,9 +703,17 @@ impl Workbook {
                 if wb.loading.as_deref() != Some(path.as_path()) {
                     return;
                 }
+                let loaded = match loaded {
+                    Ok(loaded) => loaded,
+                    Err(by) => {
+                        wb.text_files.seen = seen;
+                        return wb.ask_in_use((path, again, password), by, window, cx);
+                    }
+                };
                 wb.loading = None;
                 match loaded {
-                    Ok((loaded, bom, package, seen)) => {
+                    Ok((loaded, bom, package, seen, access)) => {
+                        wb.read_only_anyway = None;
                         let Loaded {
                             book,
                             report,
@@ -717,6 +746,7 @@ impl Workbook {
                             wb.notice =
                                 Some(Self::recovered_notice(original.as_deref(), &copy, &report));
                             wb.path = original.clone();
+                            wb.access = access;
                             wb.template = package.map(|package| templates::Template {
                                 name: "Untitled".to_owned(),
                                 macros: zcel_io::has_macros(&package, wb.keys.file.as_ref()),
@@ -755,6 +785,7 @@ impl Workbook {
                             wb.template =
                                 Some(Self::made_from(&path, package, wb.keys.file.as_ref()));
                             wb.path = None;
+                            wb.access = Access::default();
                             wb.file_seen = None;
                             wb.saved_revision = wb.state.revision();
                         } else {
@@ -770,12 +801,14 @@ impl Workbook {
                             }
                             wb.file_seen = seen;
                             wb.path = Some(path.clone());
+                            wb.access = access;
                             wb.template = None;
                             wb.saved_revision = wb.state.revision();
                             // The changes there were are given up.
                             wb.clear_recovery();
                             recent::remember(&path, cx);
                         }
+                        wb.say_read_only();
                         wb.watch_file(window, cx);
                         wb.links_on_open(window, cx);
                         wb.sync_siblings(cx);
@@ -805,7 +838,7 @@ impl Workbook {
     }
 
     /// Reloads the file from disk, dropping any unsaved changes.
-    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.path.clone() else {
             return;
         };
@@ -823,7 +856,7 @@ impl Workbook {
         self.watcher = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 timer.timer(WATCH_EVERY).await;
-                let changed = this
+                let look = this
                     .update_in(cx, |wb, window, _| {
                         // One window on a book asks for them all. A
                         // question already on screen is answered first: one
@@ -839,11 +872,27 @@ impl Workbook {
                             || wb.waits_for_sibling()
                             || !wb.leads_siblings()
                         {
-                            return None;
+                            return (None, None);
                         }
-                        Stamp::of(&path).filter(|now| Some(*now) != wb.file_seen)
+                        let changed = Stamp::of(&path).filter(|now| Some(*now) != wb.file_seen);
+                        (
+                            changed,
+                            wb.access.is_awaited().then(elsewhere::user).flatten(),
+                        )
                     })
-                    .unwrap_or(None);
+                    .unwrap_or_default();
+                let (changed, awaiting) = look;
+                if let Some(user) = awaiting {
+                    let file = path.clone();
+                    let taken = timer.spawn(async move { Access::take(&file, &user, false) });
+                    let taken = taken.await;
+                    if !taken.is_read_only() {
+                        let _ = this.update_in(cx, |wb, window, cx| {
+                            wb.offer_editing(taken, changed.is_some(), window, cx);
+                        });
+                        continue;
+                    }
+                }
                 if let Some(now) = changed {
                     let _ = this.update_in(cx, |wb, window, cx| wb.offer_reload(now, window, cx));
                 }
@@ -903,6 +952,7 @@ impl Workbook {
             && let Some(path) = self.path.clone()
             && !read_only(&path)
         {
+            // Which says so when the file is not this window's to write.
             return self.save_to(path, window, cx);
         }
         self.save_as(&self.suggested_name(), window, cx)
@@ -994,6 +1044,13 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         let name = file_name(&path);
+        let own_file = self.path.clone();
+        let in_place = own_file
+            .as_deref()
+            .is_some_and(|own| own == path || same_file(own, &path));
+        if in_place && self.access.is_read_only() {
+            return self.refuse_read_only(window, cx);
+        }
         let mut book = self.book_to_save(cx);
         // The file says who saved it; the time is put in as it is written.
         let mut properties = self.doc_properties();
@@ -1012,10 +1069,11 @@ impl Workbook {
         self.saving = true;
         self.notice = Some(Notice::info(format!("Saving {name}\u{2026}")));
         cx.notify();
-        let own_file = self.path.clone();
-        let in_place = own_file
-            .as_deref()
-            .is_some_and(|own| own == path || same_file(own, &path));
+        let user = elsewhere::user();
+        let had = match in_place {
+            true => self.access.clone(),
+            false => Access::default(),
+        };
         let mut expected = match in_place {
             true => Expected::Seen(self.file_seen),
             // Whoever chose the name was asked about what is there.
@@ -1095,13 +1153,16 @@ impl Workbook {
                     let file = Arc::new(file);
                     loop {
                         let (file, to) = (file.clone(), path.clone());
+                        let (had, user) = (had.clone(), user.clone());
                         let written = cx
                             .background_executor()
-                            .spawn(async move { file.write_over(&to, expected) })
+                            .spawn(async move { had.write(&file, &to, expected, user) })
                             .await;
                         let now = match written {
-                            Ok(Written::Changed(now)) => now,
-                            Ok(Written::Done { stamp, kept }) => break Ok((stamp, kept)),
+                            Ok((Written::Changed(now), _)) => now,
+                            Ok((Written::Done { stamp, kept }, access)) => {
+                                break Ok((stamp, kept, access));
+                            }
                             Err(e) => break Err(e),
                         };
                         match ask_changed(&this, &path, cx).await {
@@ -1115,7 +1176,7 @@ impl Workbook {
             this.update_in(cx, |wb, window, cx| {
                 wb.saving = false;
                 let saved = match result {
-                    Ok((stamp, rights_kept)) => {
+                    Ok((stamp, rights_kept, access)) => {
                         let mut text = format!("Saved {name}.");
                         if more_sheets {
                             text += &format!(
@@ -1142,6 +1203,7 @@ impl Workbook {
                             ),
                         });
                         wb.file_seen = stamp;
+                        wb.access = access;
                         let new_path = wb.path.as_deref() != Some(path.as_path());
                         wb.path = Some(path.clone());
                         wb.template = None;

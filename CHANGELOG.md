@@ -83,6 +83,15 @@ ordinary code changes meet the optimised build before a tag.
   state of the file they were made to. When the file has gone or cannot be
   read, what only it held comes from the recovery copy, and zcel asks
   before it saves without that.
+- A workbook somebody else has open is opened read-only, once zcel has said
+  who has it, as in Excel, and saved under another name. Notify tells when
+  the file is free. On Windows zcel keeps the files it has open from being
+  written by others and leaves Excel's owner file (`~$name`) beside them, so
+  Excel and zcel see each other's, on a network drive too. The owner file
+  holds the user name of Options > General, for whoever may read the
+  folder, and goes when the workbook is closed or zcel ends, however it
+  ends. A file whose attribute or rights keep it from being written opens
+  read-only too.
 - On Windows a save keeps the file's own access rights, streams, attributes
   and the time it was made, as Excel's does. They were lost with each save.
   A save through a symbolic link replaces the file it leads to and not the

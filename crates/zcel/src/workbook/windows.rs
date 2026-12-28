@@ -50,6 +50,7 @@ pub(super) struct Saved {
     path: Option<std::path::PathBuf>,
     template: Option<super::templates::Template>,
     seen: Option<zcel_io::Stamp>,
+    access: super::elsewhere::Access,
     keys: super::encryption::Keys,
 }
 
@@ -153,6 +154,7 @@ impl Workbook {
         let keys = self.keys.clone();
         let saved_revision = self.saved_revision;
         let file_seen = self.file_seen;
+        let access = self.access.clone();
         let recovery_id = self.recovery_id;
         let stamp = self.state.doc_stamp();
         // Opening draws the new window at once, and its first frame hands
@@ -167,6 +169,7 @@ impl Workbook {
                 wb.print_ui.started = true;
                 wb.saved_revision = saved_revision;
                 wb.file_seen = file_seen;
+                wb.access = access;
                 // The windows keep one recovery copy between them.
                 wb.recovery_id = recovery_id;
                 wb.autosaved_revision = saved_revision;
@@ -193,6 +196,7 @@ impl Workbook {
             path: self.path.clone(),
             template: self.template.clone(),
             seen: self.file_seen,
+            access: self.access.clone(),
             keys: self.keys.clone(),
         };
         let doc_changed = stamp != self.synced;
@@ -215,6 +219,7 @@ impl Workbook {
                 wb.path = saved.path.clone();
                 wb.template = saved.template.clone();
                 wb.file_seen = saved.seen;
+                wb.access = saved.access.clone();
                 wb.keys = saved.keys.clone();
                 wb.synced_saved = Some(saved);
                 cx.notify();

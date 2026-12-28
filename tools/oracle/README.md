@@ -132,6 +132,7 @@ pwsh tools/oracle/windows/leftover-excel.ps1 [-Stop]    # the Excels scripts sta
 pwsh tools/oracle/windows/test-own-excel.ps1 [-Excel]   # tests what keeps the scripts from the person at the machine
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
+pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\owner-file.ps1 -Log C:\scratch\owner.log -ScriptArgs:"-Dir C:\scratch\owner -Hold C:\full\path\hold_file.exe"  # Excel and zcel see that the other has a workbook open
 pwsh tools/oracle/windows/make-signature-lines.ps1 [-Check file]  # signature lines, or what Excel reads of those of a workbook
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
 pwsh tools/oracle/windows/measure-row-heights.ps1       # Excel's default row height under each theme's body font, into tools/themes/row-heights.tsv

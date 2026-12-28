@@ -1401,6 +1401,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   asks before reading the file again if it has changes, as Excel does;
   Excel also refuses to open a different file of the same name, which
   zcel opens.
+- **A file somebody else has open.** Excel's File in Use, Notify and
+  read-only are there, and Excel and zcel see each other's files on
+  Windows. The owner file zcel leaves beside an open workbook (`~$name`,
+  hidden) holds the user name of Options > General, which is the name of
+  the system's account until one is typed there: whoever can read the
+  folder can read it, as with Excel's. It goes when the workbook is
+  closed. One that a computer left behind as it went down is replaced when
+  zcel next opens the workbook, where Excel leaves it there. On macOS and
+  Linux no program can keep another from writing a file: zcel sees an
+  owner file and other zcels, Excel sees neither the lock nor a name, and
+  an owner file left behind by somebody else keeps the workbook read-only
+  until it is deleted. Excel's questions were not watched but written from
+  memory, and are not in its words throughout. When Notify offers a file
+  that was changed meanwhile, Read-Write reads it again and drops the
+  changes made here, after saying so. There is no Open Read-Only in the
+  Open page, no password to modify, and no co-authoring.
+- **A file changed by another program.** What tells is its length and the
+  time it was written, so one changed to the same length within the clock
+  of its disk is not noticed (two seconds on FAT). Where the disk cannot
+  keep a file's own access rights through a save, the file gets those of
+  its folder, and the status bar says so. The owner of the file, when that
+  is another account, was not tested, nor was a file server that is not
+  Windows.
 - **After a crash.** Unsaved changes are written to the recovery copy
   only with AutoRecover on, and as the window last drew them: a change
   made by the command that crashed is lost. zcel does not tell the

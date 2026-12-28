@@ -81,8 +81,14 @@ pub enum Written {
 /// Writes `bytes` to a temporary file beside `path` and puts it in its
 /// place, so `path` is either untouched or complete. A file that is not the
 /// one `expected` by the time the new one is ready is left alone. A symbolic
-/// link stays one: the file it leads to is replaced.
-pub(crate) fn replace(path: &Path, bytes: &[u8], expected: Expected) -> Result<Written, Error> {
+/// link stays one: the file it leads to is replaced. `release` is called when
+/// all is ready, for whoever keeps the file open to let go of it.
+pub(crate) fn replace(
+    path: &Path,
+    bytes: &[u8],
+    expected: Expected,
+    release: impl FnOnce(),
+) -> Result<Written, Error> {
     let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let dir = match real.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir,
@@ -91,6 +97,7 @@ pub(crate) fn replace(path: &Path, bytes: &[u8], expected: Expected) -> Result<W
     let mut temp = beside(dir)?;
     temp.write_all(bytes)?;
     temp.flush()?;
+    release();
     if let (Expected::Seen(seen), Some(now)) = (expected, Stamp::of(&real))
         && seen != Some(now)
     {
@@ -205,15 +212,15 @@ mod tests {
         let read = Stamp::of(&path);
         std::fs::write(&path, b"somebody else's").unwrap();
         let now = Stamp::of(&path).unwrap();
-        let written = replace(&path, b"new", Expected::Seen(read)).unwrap();
+        let written = replace(&path, b"new", Expected::Seen(read), || ()).unwrap();
         assert_eq!(written, Written::Changed(now));
         // Nor is one that was not there when it was looked for.
-        let written = replace(&path, b"new", Expected::Seen(None)).unwrap();
+        let written = replace(&path, b"new", Expected::Seen(None), || ()).unwrap();
         assert_eq!(written, Written::Changed(now));
         assert_eq!(std::fs::read(&path).unwrap(), b"somebody else's");
         // Expected as it is, it is replaced, and what is there then is what
         // the next save expects.
-        let written = replace(&path, b"new", Expected::Seen(Some(now))).unwrap();
+        let written = replace(&path, b"new", Expected::Seen(Some(now)), || ()).unwrap();
         let Written::Done { stamp, kept } = written else {
             panic!("not written");
         };
@@ -222,7 +229,7 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
         // One that has gone is made again.
         std::fs::remove_file(&path).unwrap();
-        let written = replace(&path, b"again", Expected::Seen(stamp)).unwrap();
+        let written = replace(&path, b"again", Expected::Seen(stamp), || ()).unwrap();
         assert!(matches!(written, Written::Done { .. }));
         assert_eq!(std::fs::read(&path).unwrap(), b"again");
         assert_eq!(files(&dir), 1);
@@ -264,7 +271,7 @@ mod tests {
         let made = std::fs::metadata(&path).unwrap().creation_time();
         // NTFS gives a file its predecessor's time for 15 seconds, however it
         // was replaced, so the time says little here; the others do.
-        let written = replace(&path, b"new", Expected::Anything).unwrap();
+        let written = replace(&path, b"new", Expected::Anything, || ()).unwrap();
         assert!(matches!(written, Written::Done { kept: true, .. }));
         let after = std::fs::metadata(&path).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
@@ -291,7 +298,7 @@ mod tests {
             eprintln!("no symbolic link could be made: the case was not run");
             return;
         }
-        replace(&link, b"new", Expected::Anything).unwrap();
+        replace(&link, b"new", Expected::Anything, || ()).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
         assert!(link.symlink_metadata().unwrap().is_symlink());
     }
@@ -309,7 +316,7 @@ mod tests {
             .share_mode(SHARE_READ)
             .open(&path)
             .unwrap();
-        assert!(replace(&path, b"new", Expected::Anything).is_err());
+        assert!(replace(&path, b"new", Expected::Anything, || ()).is_err());
         drop(held);
         assert_eq!(std::fs::read(&path).unwrap(), b"old");
         assert_eq!(files(&dir), 1);

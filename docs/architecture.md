@@ -124,7 +124,10 @@ does not model and what was not understood, so the user is told once.
   the next save and the one that opens the file (`workbook/encryption.rs`),
   and recovery copies are written under them (`workbook/recovery.rs`).
   Nothing is written over a file that is not the one read or saved last
-  (`zcel_io/src/on_disk.rs`, `workbook/elsewhere.rs`).
+  (`zcel_io/src/on_disk.rs`, `workbook/elsewhere.rs`), and while a window
+  has a file others can only read it: the windows on a book share a `Held`,
+  which has the file open and Excel's owner file beside it
+  (`zcel_io/src/owner_file.rs`).
 - **Saving as .xlsb and .ods** goes the reader's way backwards: the
   `.xlsx` package a save would write is made first, whole, and
   `binary/xlsb/write.rs` or `binary/ods/write.rs` writes the other format

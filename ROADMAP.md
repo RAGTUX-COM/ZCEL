@@ -9178,7 +9178,7 @@ Excel does without saying so.
   so. **Owner's decision:** write as Excel does (recommended), or keep
   the guard as an option of Save As. Test: `write_delimited` against the
   file Excel wrote. Files: `zcel_io/src/lib.rs`.
-- **M** A10. A file open elsewhere. Excel leaves an owner file (`~$name`)
+- **M** ~~A10. A file open elsewhere. Excel leaves an owner file (`~$name`)
   beside a workbook, tells the next person who has it, and offers
   read-only. zcel does neither, looks for changes only every 2 seconds,
   and does not look before saving. Needs: compare the file's time and
@@ -9188,7 +9188,23 @@ Excel does without saying so.
   a save, and use Windows' `ReplaceFile` if not. Test: two workbooks on
   one path, a change between the watcher's looks; Excel hidden opening a
   file zcel holds. Files: `zcel/src/workbook/document.rs`,
-  `zcel_io/src/lib.rs`, a new `zcel_io/src/owner_file.rs`.
+  `zcel_io/src/lib.rs`, a new `zcel_io/src/owner_file.rs`.~~
+  Done 2026-12-27: a save compares the file's length and time with what was
+  read or saved last, as it begins and just before the file is replaced,
+  and asks Excel's question (`workbook/elsewhere.rs`, `on_disk.rs`);
+  recovery copies note which state of the file they belong to, and what
+  only a file that has gone held comes from them. Watched in Excel
+  16.0.20625: it has the workbook open with others allowed to read, makes
+  the owner file (165 bytes, hidden) for all but .xls and text files so
+  that Windows removes it with the process, takes a held owner file for a
+  workbook in use and passes over one that nobody holds.
+  `owner_file.rs` does the same, and replaces a leftover. Excel's saves
+  keep access rights, streams, attributes and creation time; zcel's lost
+  them and now go through `ReplaceFile`. Tests: `on_disk.rs`,
+  `owner_file.rs`, `elsewhere.rs` (by keys, in the window), and
+  `tools/oracle/windows/owner-file.ps1` with Excel, on NTFS and through
+  `\\localhost`. Left: Excel's own words for the questions, a server that
+  is not Windows, and macOS and Linux, where the code was not run.
 - **M** A11. The formats formulas give their cells. 14 of 30 formulas
   differ from Excel, among them TODAY, DATE, times subtracted, PMT and
   IRR (the table is in the survey). Needs: a table of what each function

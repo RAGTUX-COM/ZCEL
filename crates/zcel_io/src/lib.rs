@@ -30,6 +30,7 @@ mod names;
 mod numbers;
 mod on_disk;
 mod outline;
+mod owner_file;
 mod package;
 mod panes;
 mod pdf;
@@ -64,6 +65,7 @@ use std::collections::{HashMap, HashSet};
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use encryption::{MAX_PASSWORD, Password};
 pub use on_disk::{Expected, Stamp, Written};
+pub use owner_file::{Held, Taken};
 pub use package::properties::{package_parts, package_parts_in};
 pub use package::signatures::is_signed;
 pub use package::{file_has_macros, has_macros};
@@ -511,7 +513,7 @@ impl Prepared {
     /// Like [`Self::write`], unless the file there is another than
     /// `expected`: the one the book was read from, or saved as last.
     pub fn write_over(&self, path: &Path, expected: Expected) -> Result<Written, Error> {
-        on_disk::replace(path, &self.bytes, expected)
+        on_disk::replace(path, &self.bytes, expected, || ())
     }
 }
 
@@ -804,7 +806,7 @@ fn decrypt_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<Vec<u8>, Erro
 
 /// Puts a file with `bytes` at `path`, whatever is there.
 fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    on_disk::replace(path, bytes, Expected::Anything).map(drop)
+    on_disk::replace(path, bytes, Expected::Anything, || ()).map(drop)
 }
 
 /// `chart`, on `sheet` of `book`, given Excel's chart style `id` (the

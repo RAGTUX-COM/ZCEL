@@ -858,6 +858,10 @@ pub struct Workbook {
     /// The file as this window read or saved it last, to notice changes
     /// made elsewhere.
     file_seen: Option<zcel_io::Stamp>,
+    /// Whether that file is this window's to write.
+    access: elsewhere::Access,
+    /// The file the person opens read-only though somebody else has it.
+    read_only_anyway: Option<elsewhere::ReadOnlyAnyway>,
     /// The task that watches the file for such changes.
     watcher: Option<gpui::Task<()>>,
     /// The reload question is on screen.
@@ -1083,6 +1087,8 @@ impl Workbook {
             loading: None,
             saving: false,
             file_seen: None,
+            access: elsewhere::Access::default(),
+            read_only_anyway: None,
             watcher: None,
             reload_prompt_open: false,
             shown_edited: false,
