@@ -62,6 +62,7 @@ pub use outline::{BarRect, BarShape, OutlineBar};
 
 use data::DataStep;
 pub use data::FilterKind;
+pub use sort_warning::SortScope;
 
 mod panes;
 mod scroll;
@@ -84,6 +85,7 @@ mod names;
 mod navigation;
 #[cfg(test)]
 mod sort_keys;
+mod sort_warning;
 
 pub use create_names::NamesMade;
 pub use names::NameInfo;
@@ -1493,6 +1495,7 @@ impl GridState {
             self.refuse(e.message());
             return;
         }
+        self.settle_columns(&mut change);
         if change.lines.is_none()
             && let Some(size) = change.size.take()
         {
@@ -3535,9 +3538,6 @@ impl GridState {
             if self.refusal_count() != refusals {
                 return true;
             }
-            // A table beside the cell grows over it.
-            self.after_table_edit(sheet, at);
-            self.extend_formulas(sheet, at);
             self.entered(at, true);
         }
         if !patch.is_empty() {
@@ -3557,6 +3557,11 @@ impl GridState {
             }
         }
         if changes {
+            // A table beside the cell grows over it, and a table's column
+            // follows a formula, as steps of their own.
+            if !self.after_table_edit(sheet, at) {
+                self.extend_formulas(sheet, at);
+            }
             self.link_typed_address(sheet, at, &text);
         }
         true
@@ -3840,6 +3845,7 @@ impl GridState {
         }
         let view = self.view();
         let frozen = self.frozen();
+        let undo_len = self.undo.len();
         let undo = self.book.edit_lines(self.sheet, edit)?;
         self.revision += 1;
         self.follow_split(frozen);
@@ -3850,6 +3856,14 @@ impl GridState {
             lines: Some(LinesStep::Undo(Box::new(undo))),
             ..Change::at(view)
         });
+        if edit.insert && edit.axis == Axis::Rows {
+            let last = (edit.start + edit.count).min(MAX_ROWS) - 1;
+            let rows = CellRange::new(
+                CellRef::new(edit.start, 0),
+                CellRef::new(last, MAX_COLS - 1),
+            );
+            self.fill_new_rows(rows, undo_len);
+        }
         Ok(())
     }
 

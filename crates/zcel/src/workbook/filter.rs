@@ -21,6 +21,7 @@ use super::a11y_shell::{Access, Press, on_expand, on_press};
 use super::dialog_field::{column, framed, row};
 use super::document::Notice;
 use super::filter_dates::{DateTree, Tick};
+use super::sort_warning::Asking;
 use super::text_input::TextTarget;
 use super::{
     Cancel, Confirm, MoveDown, MoveLeft, MoveRight, MoveUp, TabNext, TabPrev, Workbook, chrome,
@@ -969,14 +970,26 @@ fn presets(kind: FilterKind) -> Vec<(&'static str, Preset)> {
 
 impl Workbook {
     /// Data > Sort: by the active cell's column.
-    pub(super) fn sort(&mut self, descending: bool, cx: &mut Context<Self>) {
+    pub(super) fn sort(&mut self, descending: bool, window: &mut Window, cx: &mut Context<Self>) {
         // In a PivotTable, the field at the cell.
         if self.state.active_pivot().is_some() {
             self.refusable(cx, |s| s.sort_pivot_by_active(descending).unwrap_or(Ok(())));
             return;
         }
+        // Text that cannot be entered keeps its editor.
+        if !self.state.commit() {
+            cx.notify();
+            return;
+        }
+        if !self.asks_to_expand(Asking::Sort { descending }, window, cx) {
+            self.sort_cells(descending, false, cx);
+        }
+    }
+
+    /// Sorts the cells selected, or with `expand` the data around them.
+    pub(super) fn sort_cells(&mut self, descending: bool, expand: bool, cx: &mut Context<Self>) {
         let mut result = Ok(());
-        self.update(cx, |s| result = s.sort_by_active(descending));
+        self.update(cx, |s| result = s.sort_by_active(descending, expand));
         self.report(result);
     }
 

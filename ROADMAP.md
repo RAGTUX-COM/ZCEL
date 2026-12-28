@@ -9227,14 +9227,25 @@ Excel does without saying so.
   makes a formula, since Excel refuses `@bob5` and zcel made the cell BOB5
   of it, and words with a function's name among them (`- milk and eggs`)
   stay text.
-- **S** A5. Sort Warning. Excel, by its documentation, asks when the
+- **S** ~~A5. Sort Warning. Excel, by its documentation, asks when the
   column sorted has data beside it: expand the selection, or go on. zcel
   sorts the selected cells alone and the rows come apart unnoticed.
   Needs: the question, expanding by default, for A to Z, Z to A and the
   Sort dialog, not when one cell or the whole block is selected; the same
   for Remove Duplicates. Test: `A1:A2` of a block of two columns, both
-  answers, one undo step. Files: `zcel/src/workbook/sort.rs`,
-  `duplicates.rs`.
+  answers, one undo step.~~ Done 2026-12-27. Excel's rule was watched in
+  its window (`tools/oracle/windows/sort-warning.ps1`, 46 selections by
+  the four commands, six by colour too): it asks when more than a cell
+  is selected, all in one column or one row, and the block around the
+  active cell goes on beside it. It does not ask for two columns of three, whose rows it
+  tears apart, nor in a table, which it sorts whole. A sheet's filter
+  asks like any list, and so does putting a cell's colour on top. zcel
+  asks by the same rule (`zcel/src/state/sort_warning.rs`, the dialog in
+  `workbook/sort_warning.rs`), and as Excel does leaves the headings
+  selected with the data where they are, and names the columns by
+  headings just over the selection. The tests are in both files, by keys
+  and a click in a window. Left: the command that puts a cell's colour on
+  top, which zcel has only in the Sort dialog.
 - **L** A6. Printing on Windows. Excel prints to a chosen printer with
   copies, a range of pages, collation and two sides. zcel writes a PDF
   and asks Windows for the verb Print, which the standard handler of
@@ -9258,7 +9269,7 @@ Excel does without saying so.
   reference pointed at, correction and suggestion is one; moving the
   caret ends one; under them all lies what the cell held. Tests by keys:
   `zcel/src/workbook/entry_tests.rs`.
-- **M** A8. Tables as Excel keeps them. In Excel a formula changed in a
+- **M** ~~A8. Tables as Excel keeps them. In Excel a formula changed in a
   calculated column changes the column (seen), a formula in a new column
   beside the table fills down, and `=ROWS(Tab1)` works (seen). zcel
   changes one cell, fills nothing in the new column and gives `#NAME?`.
@@ -9266,8 +9277,24 @@ Excel does without saying so.
   has one formula, and after `plan_growth`; a table's bare name as its
   data in the parser, printed back as typed. Undo takes the fill back
   first and the entry second. Test: the three cases, saved and read by
-  Excel. Files: `zcel_core/src/book/table_edit.rs`, `formula/parse.rs`,
-  `zcel/src/state/tables.rs`.
+  Excel.~~ Done 2026-12-27, as Excel was watched to do it
+  (`tools/oracle/windows/calculated-columns.ps1`). A formula entered or
+  pasted fills its column when the column's other cells are all empty or
+  all hold the formula the table remembers, hidden rows too; with a value
+  or another formula among them nothing is filled, and rows added still
+  get the column's formula, which the table moves with its cells. Writing
+  all of a column in one go sets that formula or, with values, forgets
+  it; cells that agree without it are not a calculated column. The entry,
+  the table's growth and the fill are a step each
+  (`Book::plan_calculated_columns`, `GridState::after_table_edit`). A
+  table's name alone is its data in formulas and in names, is followed by
+  Rename and Convert to Range, and is `Sales[]` in files as in Excel's;
+  rules refuse it, as Excel's do, and take a name that stands for it.
+  Tests: `state/tables.rs`, `book/table_edit.rs`, `zcel_io/tests/tables.rs`.
+  `Tab1` of the example above is a cell and can be no table's name. Left:
+  the AutoCorrect options turned off were not watched, since a probe may
+  not change them. That a paste fills the column was seen once, and the
+  script no longer repeats it, as it needs the user's clipboard.
 - **S** A9. CSV without added apostrophes. Excel writes `+49 30 123`,
   `-abc`, `=x` and `@ann` as they are. zcel puts `'` before them against
   formula injection, so other programs get wrong data and nothing says
@@ -9447,8 +9474,9 @@ Exit: hands trained on Excel do not stop.
   unknown command in the settings is skipped. Files:
   `zcel/src/ribbon/`, `settings.rs`, `workbook/backstage/`.
 - **M** D8. The AutoFilter list by year, month and day for dates, Sort by
-  Color in it, and "Oldest to Newest" in the Sort dialog, which calls
-  dates "Smallest to Largest". Excel has all three; zcel's date list is
+  Color in it, ~~and "Oldest to Newest" in the Sort dialog, which calls
+  dates "Smallest to Largest"~~ (done 2026-12-27, `workbook/sort.rs`).
+  Excel has all three; zcel's date list is
   flat. Test: a filter by year saved as `dateGroupItem` and read by
   Excel. Files: `zcel/src/workbook/filter.rs`, `sort.rs`,
   `zcel_core/src/book/filter.rs`.

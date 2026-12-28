@@ -95,8 +95,16 @@ impl GridState {
             .into_iter()
             .map(|(sheet, at, input)| (sheet, at, super::entered(input, quoted)))
             .collect();
+        let refusals = self.refusal_count();
         self.apply_entry(edits, None);
         self.all_entered(&cells);
+        // Over several cells a table's column keeps its other cells.
+        if let [at] = cells[..]
+            && self.selection_is_cell()
+            && self.refusal_count() == refusals
+        {
+            self.after_table_edit(self.sheet, at);
+        }
     }
 
     /// Ctrl+; and Ctrl+Shift+;: types today's date (`2026-11-09`) or the

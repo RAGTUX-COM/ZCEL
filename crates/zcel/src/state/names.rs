@@ -259,6 +259,13 @@ impl GridState {
         if !self.commit() {
             return Ok(());
         }
+        if scope.is_none()
+            && self.book.name_formula(name, None).is_none()
+            && let Some(table) = self.book.table_named(name)
+        {
+            // A file with both is one Excel says is damaged.
+            return Err(format!("\"{}\" is already the name of a table", table.name));
+        }
         self.type_links(&format!("={formula}"))?;
         // Excel makes one for the whole workbook the sheet's.
         let print = [zcel_core::PRINT_AREA_NAME, zcel_core::PRINT_TITLES_NAME];
