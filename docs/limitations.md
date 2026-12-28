@@ -1770,7 +1770,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   where Excel dims the screen itself; the keyboard alone can take the
   whole screen and no part of it, and a window that is minimized is not
   listed. On macOS and Linux both items open the system's picker, and a
-  Linux desktop without a screenshot portal has none. A window that
+  Linux desktop without a screenshot portal has none; one that keeps the
+  picture in a file of yours, as GNOME does, still has that file
+  afterwards. A window that
   protects its content comes out black.
 - **Arranging objects.** Charts and form controls cannot be put in a
   group, and a group's members are not selected or changed inside it.

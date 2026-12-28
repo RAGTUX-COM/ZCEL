@@ -8804,14 +8804,19 @@ under "Not planned" with its reason.
     of a font's MATH table; a spoken form of an equation for a screen
     reader (it is given the linear form).
 - **M** ~~Screenshot: a window or a clipping inserted as a picture, on
-  each platform.~~ Done 2026-12-27, the capture itself not yet tried on a
-  real screen on any platform (`workbook/screenshot.rs`, and
+  each platform.~~ Done 2026-12-27, the capture tried only on windows
+  of its own on a private Windows desktop (`workbook/screenshot.rs`, and
   `workbook/screen.rs` for what each system is asked).
   - The menu names no window: Available Windows... reads the titles once
     it is chosen, and a window's pixels only once that window is. A
     sheet that takes no picture (protected, a final workbook) captures
-    nothing. No file is left: macOS's and the portal's is deleted once
-    read.
+    nothing. macOS's file is deleted once read, and the portal's when it
+    lies in `/tmp` or `/run/user/<n>`, where it is only handed over; GNOME
+    keeps one in the person's Pictures, which is theirs.
+  - A window Windows stretches (its program knows nothing of the screen's
+    scale) paints itself smaller than it stands on the screen: it is
+    measured and taken in its own pixels, or most of the picture is black
+    (seen at 175%).
   - Looked at and not taken: GPUI's `screen-capture` feature (whole
     displays alone, none on Wayland, and `unsafe` to read a frame on
     macOS) and `xcap` (PipeWire's system library on Linux and another
@@ -8820,7 +8825,9 @@ under "Not planned" with its reason.
     the graph) for the pixels and `winsafe`, already used, for the list;
     macOS its `/usr/sbin/screencapture`; Linux the portal through
     `ashpd`, already in the graph.
-  - Left: trying it on Windows, macOS, and Linux under X11 and Wayland;
+  - Left: trying it on macOS and Linux under X11 and Wayland, and on
+    Windows the whole screen (a private desktop gives no picture of it)
+    and several screens of different scale;
     marking a part with the keyboard; pictures of the windows in the
     list.
 - **M** ~~Signature line: the shape and its setup dialog; signing with the

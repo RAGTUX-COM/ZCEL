@@ -236,6 +236,41 @@ fn seen_part(window: [i32; 4], frame: [i32; 4]) -> Part {
     ]
 }
 
+/// `part` of a window `size` pixels large, in the pixels of a shot of it
+/// `shot` large. The two differ for a window Windows stretches: that of a
+/// program that knows nothing of the scale of its screen, which paints
+/// itself at the size it believes it has.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn in_shot(part: Part, size: [i32; 2], shot: [u32; 2]) -> Part {
+    let to = |v: u32, i: usize| {
+        let (size, shot) = (u64::from(size[i].max(1).unsigned_abs()), u64::from(shot[i]));
+        u32::try_from((u64::from(v) * shot + size / 2) / size).unwrap_or(u32::MAX)
+    };
+    [
+        to(part[0], 0),
+        to(part[1], 1),
+        to(part[2], 0),
+        to(part[3], 1),
+    ]
+}
+
+/// Whether `file` is where a portal puts a picture only to hand it over:
+/// right in the system's folder for passing files, or in the person's
+/// folder of the session. Anywhere else (GNOME keeps its screenshots in
+/// the Pictures folder) it is the person's, and not zcel's to delete.
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+fn is_for_passing(file: &str) -> bool {
+    let Some((folder, name)) = file.rsplit_once('/') else {
+        return false;
+    };
+    let is_session = |folder: &str| {
+        folder
+            .strip_prefix("/run/user/")
+            .is_some_and(|user| !user.is_empty() && user.bytes().all(|b| b.is_ascii_digit()))
+    };
+    !name.is_empty() && (folder == "/tmp" || is_session(folder))
+}
+
 /// The file a `file:` address of this machine names, its `%` signs
 /// undone.
 #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
@@ -265,7 +300,8 @@ fn file_of(uri: &str) -> Option<String> {
 mod win {
     use winsafe::{DwmAttr, EnumWindows, HWND, RECT, co};
 
-    use super::{Failure, OpenWindow, Shot, Windows, seen_part};
+    use super::super::window_place::in_pixels_of;
+    use super::{Failure, OpenWindow, Shot, Windows, in_shot, seen_part};
 
     pub(super) struct Desktop;
 
@@ -326,11 +362,15 @@ mod win {
                 Ok(DwmAttr::ExtendedFrameBounds(rect)) => sides(rect),
                 _ => sides(whole),
             };
-            let taken = win_screenshot::capture::capture_window(wanted)
-                .map_err(|e| Failure::Other(e.message().to_string()))?;
+            let take = || win_screenshot::capture::capture_window(wanted);
+            let taken =
+                in_pixels_of(wanted, take).map_err(|e| Failure::Other(e.message().to_string()))?;
             let shot = Shot::opaque(taken.width, taken.height, taken.pixels);
             let shot = shot.ok_or(Failure::Gone)?;
-            Ok(shot.cropped(seen_part(sides(whole), frame)).unwrap_or(shot))
+            let size = [whole.right - whole.left, whole.bottom - whole.top];
+            let part = seen_part(sides(whole), frame);
+            let part = in_shot(part, size, [shot.width, shot.height]);
+            Ok(shot.cropped(part).unwrap_or(shot))
         }
 
         fn screen(&self) -> Result<Shot, Failure> {
@@ -400,7 +440,7 @@ mod portal {
     use ashpd::desktop::screenshot::{AvailableTargets, ScreenshotOptions, ScreenshotProxy};
     use zcel_core::Picture;
 
-    use super::{Failure, Pick, Picked, Picker, file_of};
+    use super::{Failure, Pick, Picked, Picker, file_of, is_for_passing};
 
     const REFUSED: &str = "The desktop did not give zcel a screenshot. If it was not allowed \
         before, allow it in the desktop's settings for apps.";
@@ -438,12 +478,12 @@ mod portal {
         let nothing = || Failure::Other("the desktop gave no picture".to_owned());
         let file = file_of(taken.uri().as_str()).ok_or_else(nothing)?;
         let bytes = std::fs::read(&file).map_err(|e| Failure::Other(e.to_string()))?;
-        // The portal leaves its picture in a file. It was made for zcel,
-        // which keeps none; a file older than the question is not that.
-        let is_new = std::fs::metadata(&file)
-            .and_then(|m| m.modified())
-            .is_ok_and(|at| at >= started);
-        if is_new {
+        // The portal leaves its picture in a file. One made only to be
+        // handed over goes; one the desktop keeps for the person stays, and
+        // so does a file older than the question.
+        let is_new = std::fs::symlink_metadata(&file)
+            .is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|at| at >= started));
+        if is_new && is_for_passing(&file) {
             let _ = std::fs::remove_file(&file);
         }
         Picture::from_bytes(bytes, Some("png")).ok_or_else(nothing)
@@ -516,6 +556,36 @@ mod tests {
         assert_eq!(over, [8, 8, 1928, 1048]);
         // A frame that makes no sense takes nothing outside.
         assert_eq!(seen_part([0, 0, 10, 10], [-5, 20, 40, 5]), [0, 10, 10, 5]);
+    }
+
+    #[test]
+    fn a_window_that_is_stretched_is_cut_in_its_own_pixels() {
+        // 400 by 300 to its program, on a screen at 175%.
+        let part = seen_part([175, 210, 875, 735], [187, 210, 863, 723]);
+        assert_eq!(part, [12, 0, 688, 513]);
+        assert_eq!(in_shot(part, [700, 525], [400, 300]), [7, 0, 393, 293]);
+        assert_eq!(in_shot(part, [700, 525], [700, 525]), part);
+        assert_eq!(in_shot(part, [0, 0], [0, 0]), [0; 4]);
+    }
+
+    #[test]
+    fn only_a_file_made_to_be_handed_over_is_deleted() {
+        for file in ["/tmp/out.png", "/run/user/1000/Screenshot 1.png"] {
+            assert!(is_for_passing(file), "{file}");
+        }
+        for file in [
+            "/home/ada/Pictures/Screenshots/Screenshot from 2026-12-27.png",
+            "/home/ada/.cache/shot.png",
+            "/tmp/../home/ada/Pictures/a.png",
+            "/tmp/kept/a.png",
+            "/run/user/1000/doc/1a2b/a.png",
+            "/run/user/../a.png",
+            "/run/user//a.png",
+            "/tmp/",
+            "a.png",
+        ] {
+            assert!(!is_for_passing(file), "{file}");
+        }
     }
 
     #[test]

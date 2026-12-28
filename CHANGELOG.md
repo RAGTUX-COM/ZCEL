@@ -87,6 +87,7 @@ ordinary code changes meet the optimised build before a tag.
   the system's own picker asks which, and for the permission. Nothing is
   captured before you choose. The picture waits for an entry or a dialog
   you went on to, and is not put in another workbook opened meanwhile.
+  A file the Linux desktop keeps of it in your Pictures is left there.
 - A workbook that is digitally signed says so in a bar above the sheet
   and opens to be read. Edit Anyway, and saving it, ask first, since the
   file saved has no signatures. So does saving changes recovered for one,
