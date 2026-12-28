@@ -12,7 +12,7 @@ The workspace (`Cargo.toml`) has three crates:
 ```
 crates/zcel      GPUI desktop app: windows, input, drawing, undo
    |      \
-   |       crates/zcel_io    files: xlsx, xlsm, xlsb, ods, CSV, PDF; read-only xls
+   |       crates/zcel_io    files: xlsx, xlsm, xlsb, xls, ods, CSV, PDF
    |      /
 crates/zcel_core  UI-agnostic engine: the Book, formulas, formats, print layout
 ```
@@ -141,7 +141,26 @@ does not model and what was not understood, so the user is told once.
   `.xlsb`: a rule whose tokens have another kind, a name of another
   workbook without its cells, or an array one of whose cells is missing
   makes it refuse the file, or close.
-- .xls files are read-only.
+- **.xls** is made from the `.xlsx` package too (`binary/xls/write.rs` and
+  the files under it): BIFF8 records in a compound file. `tokens.rs`
+  shares the parser and the kinds of arguments with `.xlsb`; formats keep
+  the 56 colors of old and the exact ones in the records Excel 2007 added.
+  Excel refuses a file with a union in a conditional format, a data table
+  whose input cell is deleted but has a place, or a watch without its last
+  four bytes. A shape is in the file twice (`write/shapes.rs`): as
+  properties of Excel 2003 and as a small package with the XML of the
+  `.xlsx`. Excel takes the package when the checksum in it is empty, its
+  property is marked as Excel marks it and it says again which cells the
+  shape is over and how it moves with them; without these it passes it over
+  and shows the older form. A picture has the package only for what the
+  older properties cannot say, since its image is in it once more. A chart
+  is a substream of records (`write/charts.rs`) with the XML of its looks
+  and texts in newer ones beside them, each with a checksum over the older
+  records it goes with (`chart_sums.rs`). Excel takes the older ones when
+  that is wrong, so a colour or a font must be written first and summed
+  after.
+  The reader (`drawings.rs`) takes the package unless the older form says
+  something else, as it does after an older program changed the shape.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 
@@ -180,6 +199,54 @@ a temporary file and rename, so a failed save leaves it intact.
 PDF export (`crates/zcel_io/src/pdf.rs`, `pdf/*`) writes the pages that
 `zcel_core::print` paginates and lays out (fills, lines and text in points)
 as PDF 1.7 by hand, embedding subsets of system fonts found with `fontdb`.
+
+### Printing on Windows
+
+zcel paints each page itself, at the printer's own resolution, and asks
+the printer's driver only to put bitmaps on the paper. The ways there are
+to print were compared before that was chosen:
+
+| Way | For it | Against it |
+| --- | --- | --- |
+| GDI, letters and lines as GDI calls | Every driver takes it; small jobs; letters stay letters in a printer that makes a PDF | GDI finds fonts by name, so a face could differ from the one the page was laid out in; it has no transparency on printers, so pages with any need a second way; some twenty calls, each unsafe |
+| GDI, bitmaps (chosen) | Every driver takes it, back to a fax; letters, clips, pictures and transparency are painted by one piece of safe code that a test can hold against the PDF; one drawing call | Larger jobs; a printer that makes a PDF gets pictures of letters, which cannot be searched (Export as PDF writes letters) |
+| XPS Print API, or an XPS package handed to the spooler | Letters, fonts and transparency in the file | A second writer as large as the PDF's; COM by hand; drivers that are not XPS drivers get it turned into GDI calls by Windows, each in its way |
+| Direct2D print control | The same through Direct2D | Direct3D, Direct2D, DirectWrite and WIC by COM, for the same XPS underneath |
+| Windows.Data.Pdf | Reads the PDF zcel has already | It draws on a screen's surfaces or into an image and prints nothing: it still needs one of the others. It is what the test compares with |
+| A program that prints PDF files | Nothing to build | Windows 11 has none: Edge does not offer the verb Print. This is what zcel did before |
+
+`zcel_io/src/raster/paper.rs` paints a page's items a band of 256 lines at
+a time and gives each band as the smallest bitmap that holds it: of what
+is not white, and of 1, 4 or 8 bits a dot where the colours are few, which
+on a sheet they mostly are. A page of letters is some hundred kilobytes
+and not the hundred megabytes its dots would take. Edges are not
+softened, because a laser printer makes specks of grey; GDI does not
+soften letters on a printer either. From 1200 dots to the inch on, across
+or down, a dot painted is several of the printer's, and never larger than
+a 600th of an inch. A page larger than the paper the driver has settled on
+is made smaller to fit. `zcel_io/tests/printed_page.rs`
+compares pages with the same pages of the PDF as Windows.Data.Pdf draws
+them.
+
+`zcel/src/workbook/printers.rs` knows printers by two traits: `Printers`
+lists them, says what one can do and starts a job, and `Job` takes the
+pages. What a job sends in which order (copies, collation, the back of the
+last sheet of a copy, whole copies of pages that lie differently), what is
+asked of the driver (`Asked`, and `Mode`,
+which writes it into the driver's DEVMODE as numbers at their places) and
+every message are above the traits and tested without Windows. Below them
+are `printers/spooler.rs`, which is safe code, and `printers/gdi.rs`, an
+audited module that allows `unsafe`. The book is copied when the button is
+pressed, which costs little (see Cell storage), so the job prints what was
+there then; it runs on a background thread, and Cancel is heard between two
+bands.
+
+No test can print. The functions that start a print job, and the whole of
+`spooler.rs`, are not compiled into a test build or into the build that
+pictures zcel (`cfg(not(any(test, feature = "shots")))`), so there is
+nothing there to call by mistake; a test has the printers it made itself,
+or none. A test reads the sources for a call that would start a job
+anywhere else.
 
 A shape (`crates/zcel_core/src/shape.rs`) is what its file says of it: a
 geometry, a fill, a line and text, or a group of shapes, read by
@@ -649,7 +716,19 @@ in a row reduced to one blank element for hit testing
 text, data bars, icons and links are full elements (`render_cell`). Text
 overflowing into empty neighbours, borders, filter buttons, sparklines
 and drawings are drawn as layers above the cells. `ZCEL_FRAME_STATS=1`
-prints frame timings (`workbook/frames.rs`).
+prints frame timings (`workbook/frames.rs`). Text runs on from cells out
+of sight too: each pane lays a text out where it has the cell
+(`workbook/run_on.rs`).
+
+GPUI sets text level only. Turned text is placed by `zcel_core::turned`,
+for the grid and the printed pages, and `workbook/turned.rs` paints it on
+the plain cells' canvas letter by letter, from outlines `zcel_io::raster`
+turns and that are kept as small pictures by font, size and angle; letters
+too large for that are filled as paths. A text stays laid out while its
+cell shows the same at the same size (`Texts`), so a frame that scrolls
+lays out only the rows that come into view. It also
+works out which edges between cells lean with their text; `plain.rs` fills
+the cells between those, and `border_lines.rs` leaves their lines to it.
 
 Everything is placed by four functions of `GridState`: `row_offset` and
 `col_offset` (where a line starts in the cell area) and `row_span` and

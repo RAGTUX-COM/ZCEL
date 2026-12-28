@@ -339,6 +339,9 @@ impl Workbook {
             TextTarget::DataTool => self.data_ui.buffer_ref(),
             TextTarget::EditRanges(field) => self.edit_ranges.buffer_ref(field),
             TextTarget::Pivot => self.pivots.fields.buffer_ref(),
+            TextTarget::Backstage if self.print_ui.preview.is_some() => {
+                self.print_ui.printing.buffer_ref()
+            }
             TextTarget::Backstage => self.backstage.buffer_ref(),
             TextTarget::MoreColors => self.more_colors.buffer_ref(),
             TextTarget::CellStyle => self.cell_styles.buffer_ref(),
@@ -497,6 +500,11 @@ impl Workbook {
             }
             TextTarget::Pivot => {
                 if let Some(b) = self.pivots.fields.buffer() {
+                    f(b);
+                }
+            }
+            TextTarget::Backstage if self.print_ui.preview.is_some() => {
+                if let Some(b) = self.print_ui.printing.buffer() {
                     f(b);
                 }
             }

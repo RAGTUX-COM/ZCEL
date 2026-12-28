@@ -187,3 +187,49 @@ fn find_next(bencher: Bencher, query: &str) {
     let within = state.search_scope(false);
     bencher.bench_local(|| state.find_step(&search, within, true).is_some());
 }
+
+/// A sheet of 40,000 cells whose text stands at an angle.
+fn turned_state() -> GridState {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let range = CellRange::new(CellRef::new(0, 0), CellRef::new(999, 39));
+    for row in 0..1000 {
+        for col in 0..40 {
+            let text = format!("Heading {row} {col}");
+            let at = CellRef::new(row, col);
+            book.set_input(sheet, at, &text).unwrap();
+        }
+    }
+    let patch = zcel_core::StylePatch {
+        rotation: Some(zcel_core::Rotation::Degrees(45)),
+        ..zcel_core::StylePatch::default()
+    };
+    book.set_style(sheet, range, patch);
+    let mut state = GridState::new(book);
+    state.set_digit_width(7.);
+    state.set_viewport(1200., 1900.);
+    state
+}
+
+/// What the first frame after an edit pays to keep rows fitted to turned
+/// text: only the row of the edit is measured again.
+#[divan::bench(sample_count = 10, sample_size = 1)]
+fn fit_rows_of_turned_text_after_an_edit(bencher: Bencher) {
+    let mut state = turned_state();
+    let fit = |state: &mut GridState| {
+        state.fit_rows(
+            |_, _, _| 20.,
+            |_, _, _| None,
+            |text, _, _, _| text.len() as f32 * 4.,
+        );
+    };
+    fit(&mut state);
+    let mut n = 0u32;
+    bencher.bench_local(|| {
+        n += 1;
+        state.select(CellRef::new(10, 3), false);
+        state.type_text(&n.to_string());
+        state.commit();
+        fit(&mut state);
+    });
+}

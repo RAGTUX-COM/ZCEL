@@ -176,7 +176,7 @@ pub(super) fn draw(
             }
             // PDF has no blur: what an effect makes goes in as an image.
             Mark::Layer { .. } => {
-                let per_pixel = (f64::from(k) * 200. / 72.).max(1.);
+                let per_pixel = (f64::from(k) * EFFECT_DOTS).max(1.);
                 let mark = std::slice::from_ref(mark);
                 if let Some(raster) = crate::raster::draw(mark, per_pixel, None, fonts) {
                     placed(out, &raster, resources);
@@ -268,20 +268,28 @@ fn painted(
         path: around(&[(l, t), (r, t), (r, b), (l, b)]).to_vec(),
         paint: paint.clone(),
     };
-    // A pattern's dots are a pixel each at every scale, as in Excel; the
-    // rest is drawn at 200 to the inch, and metafiles, which have words and
-    // thin lines, at 300.
-    let per_pixel = match paint {
-        Paint::Pattern { .. } => f64::from(scale) / 0.75,
-        Paint::Picture { picture, .. } if picture.format.is_metafile() => {
-            (f64::from(scale) * 300. / 72.).max(1.)
-        }
-        _ => (f64::from(scale) * 200. / 72.).max(1.),
-    };
+    let per_pixel = dots_drawn(paint, f64::from(scale));
     if let Some(raster) = crate::raster::draw(&[cover], per_pixel, None, fonts) {
         placed(out, &raster, resources);
     }
 }
+
+/// How many dots to a mark's pixel, `scale` points large, what is not one
+/// colour is drawn with. A pattern's dots are a pixel each at every scale, as
+/// in Excel; the rest is drawn at 200 to the inch, and metafiles, which have
+/// words and thin lines, at 300.
+pub(crate) fn dots_drawn(paint: &Paint, scale: f64) -> f64 {
+    match paint {
+        Paint::Pattern { .. } => scale / 0.75,
+        Paint::Picture { picture, .. } if picture.format.is_metafile() => {
+            (scale * 300. / 72.).max(1.)
+        }
+        _ => (scale * EFFECT_DOTS).max(1.),
+    }
+}
+
+/// The dots to a point effects are drawn with: 200 to the inch.
+pub(crate) const EFFECT_DOTS: f64 = 200. / 72.;
 
 /// Puts an image of marks where they are.
 fn placed(out: &mut String, raster: &crate::raster::Raster, resources: &mut Resources) {

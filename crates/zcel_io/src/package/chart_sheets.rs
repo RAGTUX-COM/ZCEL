@@ -97,6 +97,14 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<Vec<u8>, Error> {
     rewrite_zip(&mut zip, replaced, &removed, added)
 }
 
+/// The same of a worksheet's part `xml`, but for the drawing, which has
+/// the relationship `drawing`.
+pub(crate) fn of_worksheet(xml: &str) -> Option<String> {
+    let part = new_part(&Doc::parse(xml)?);
+    let body = part.strip_suffix("</chartsheet>")?;
+    Some(format!(r#"{body}<drawing r:id="drawing"/></chartsheet>"#))
+}
+
 /// A chart sheet part with what the worksheet `made` for it says of its
 /// tab, its view and its page.
 fn new_part(made: &Doc) -> String {
@@ -110,6 +118,10 @@ fn new_part(made: &Doc) -> String {
     out.push(format!(
         r#"<sheetViews><sheetView{selected} workbookViewId="0" zoomToFit="1"/></sheetViews>"#
     ));
+    out.extend(
+        made.child("sheetProtection")
+            .and_then(|c| protection(&c.xml)),
+    );
     out.extend(custom_views(None, made));
     for name in PRINT {
         match name {
@@ -128,6 +140,23 @@ fn new_part(made: &Doc) -> String {
             .collect(),
     };
     format!("{}{}", made.prolog, root.to_xml(&out.concat()))
+}
+
+/// The protection of a chart sheet that a worksheet's says.
+fn protection(xml: &str) -> Option<String> {
+    let (tag, _) = split_element(xml)?;
+    let mut out = Tag {
+        name: tag.name.clone(),
+        attrs: Vec::new(),
+    };
+    for (key, value) in &tag.attrs {
+        match &**key {
+            "sheet" => out.set("content", value.clone()),
+            "password" | "objects" => out.set(key, value.clone()),
+            _ => {}
+        }
+    }
+    Some(out.to_xml(""))
 }
 
 /// The file's chart sheet part `orig` with the tab colour, the selected

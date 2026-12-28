@@ -22,6 +22,7 @@ use decodes::Decodes;
 pub use adjust::with_effects;
 pub(crate) use adjust::{Original, adjusted};
 pub use guard::is_guarded;
+pub use paper::{Device, Tile, page_tiles};
 pub use smaller::{picture_color, smaller_picture};
 pub use svg::{DrawnSvg, Fineness, draw_svg};
 
@@ -29,6 +30,7 @@ mod adjust;
 mod decodes;
 mod effects;
 mod guard;
+mod paper;
 mod smaller;
 mod svg;
 
@@ -121,6 +123,8 @@ fn draw_with(
         pixels: Pixmap::new(width, height)?,
         to_image: Affine::scale(scale, scale).then(Affine::translate(-left, -top)),
         scale,
+        smooth: true,
+        dots: ScreenDots::default(),
         decodes,
         fonts,
     };
@@ -192,8 +196,30 @@ struct Canvas<'a> {
     /// From the marks' pixels to the image's.
     to_image: Affine,
     scale: f64,
+    /// Whether edges are softened, as on a screen. A printer has dots
+    /// enough without, and makes a grey edge a row of specks.
+    smooth: bool,
+    dots: ScreenDots,
     decodes: &'a mut Decodes,
     fonts: &'a FontBook,
+}
+
+/// The dots of patterns, which are pixels of a screen: how many of the
+/// image's pixels each is, and where the image's first pixel is among those
+/// of the whole, when it is a part.
+#[derive(Clone, Copy)]
+struct ScreenDots {
+    size: f64,
+    from: (f64, f64),
+}
+
+impl Default for ScreenDots {
+    fn default() -> Self {
+        Self {
+            size: 1.,
+            from: (0., 0.),
+        }
+    }
 }
 
 fn transform(map: Affine) -> Transform {
@@ -455,12 +481,12 @@ pub(crate) fn outline_from(
     )
 }
 
-fn solid(color: Rgba) -> tiny_skia::Paint<'static> {
+fn solid(color: Rgba, smooth: bool) -> tiny_skia::Paint<'static> {
     let mut paint = tiny_skia::Paint::default();
     let part = |shift: u32| (color.rgb >> shift & 0xff) as u8;
     let alpha = (color.alpha.clamp(0., 1.) * 255.).round() as u8;
     paint.set_color_rgba8(part(16), part(8), part(0), alpha);
-    paint.anti_alias = true;
+    paint.anti_alias = smooth;
     paint
 }
 
@@ -512,14 +538,19 @@ impl Canvas<'_> {
             return;
         };
         if let Paint::Solid(color) = paint {
-            self.pixels
-                .fill_path(&path, &solid(*color), FillRule::Winding, to_image, None);
+            self.pixels.fill_path(
+                &path,
+                &solid(*color, self.smooth),
+                FillRule::Winding,
+                to_image,
+                None,
+            );
             return;
         }
         let Some(mut mask) = Mask::new(width, height) else {
             return;
         };
-        mask.fill_path(&path, FillRule::Winding, true, to_image);
+        mask.fill_path(&path, FillRule::Winding, self.smooth, to_image);
         let Some(back) = self.to_image.inverse() else {
             return;
         };
@@ -567,7 +598,9 @@ impl Canvas<'_> {
                 }
                 (Paint::Pattern { .. }, _) => {
                     // Dots are pixels of the screen, whatever the zoom.
-                    straight(paint.color_at((f64::from(x), f64::from(y))))
+                    let ScreenDots { size, from } = self.dots;
+                    let dot = |v: u32, from: f64| (f64::from(v) + from) / size;
+                    straight(paint.color_at((dot(x, from.0), dot(y, from.1))))
                 }
                 _ => straight(paint.color_at(at)),
             };
@@ -600,7 +633,7 @@ impl Canvas<'_> {
                 && let Some((line, to_image)) =
                     fillable(&line, Transform::identity(), (width, height))
             {
-                let paint = solid(Rgba::solid(0x80_8080));
+                let paint = solid(Rgba::solid(0x80_8080), true);
                 self.pixels
                     .fill_path(&line, &paint, FillRule::Winding, to_image, None);
             }
@@ -652,11 +685,11 @@ impl Canvas<'_> {
             around.close();
             let around = around.finish()?;
             if let Some((around, to)) = fillable(&around, transform(self.to_image), size) {
-                mask.fill_path(&around, FillRule::Winding, true, to);
+                mask.fill_path(&around, FillRule::Winding, self.smooth, to);
             }
             Some(mask)
         });
-        let paint = solid(color);
+        let paint = solid(color, self.smooth);
         for glyph in glyphs(self.fonts, text, font, spacing) {
             let to_image = transform(glyph.place.then(place).then(self.to_image));
             let size = (self.pixels.width(), self.pixels.height());
@@ -675,29 +708,98 @@ struct Glyph {
     place: Affine,
 }
 
-/// The outlines of a line of text from the origin on, as `fonts` sets it.
-fn glyphs(fonts: &FontBook, text: &str, font: &Font, spacing: f64) -> Vec<Glyph> {
-    struct Pen(PathBuilder);
-    impl ttf_parser::OutlineBuilder for Pen {
-        fn move_to(&mut self, x: f32, y: f32) {
-            self.0.move_to(x, y);
-        }
-        fn line_to(&mut self, x: f32, y: f32) {
-            self.0.line_to(x, y);
-        }
-        fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-            self.0.quad_to(x1, y1, x, y);
-        }
-        fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-            self.0.cubic_to(x1, y1, x2, y2, x, y);
-        }
-        fn close(&mut self) {
-            self.0.close();
+/// Takes a letter's outline from its font.
+struct Pen(PathBuilder);
+impl ttf_parser::OutlineBuilder for Pen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to(x, y);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to(x, y);
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.0.quad_to(x1, y1, x, y);
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        self.0.cubic_to(x1, y1, x2, y2, x, y);
+    }
+    fn close(&mut self) {
+        self.0.close();
+    }
+}
+
+/// Which letter of a font to draw: by its number, as whoever shaped the
+/// text found it, or by the character.
+#[derive(Debug, Clone, Copy)]
+pub enum Letter {
+    Numbered(u32),
+    Char(char),
+}
+
+/// The outline of one letter of `font` in pixels from its place on the
+/// baseline, turned `degrees` clockwise, and the box it takes as left, top,
+/// right and bottom. `None` when the letter has no outline, as a space has
+/// none. A font without a bold or an italic face has its letters made
+/// heavier or slanted, as on a page.
+pub fn letter_outline(
+    fonts: &FontBook,
+    font: &Font,
+    letter: Letter,
+    degrees: f32,
+) -> Option<(Vec<Segment>, [f32; 4])> {
+    let glyph = match letter {
+        Letter::Char(c) => glyphs(fonts, c.encode_utf8(&mut [0; 4]), font, 0.),
+        Letter::Numbered(number) => {
+            // How the font sets any letter tells which face it is.
+            let mut run = fonts.runs("x", font);
+            let mut run = run.pop()?;
+            run.glyphs = vec![(u16::try_from(number).ok()?, 'x')];
+            glyphs_of(fonts, vec![run], font, 0.)
         }
     }
+    .pop()?;
+    let (sin, cos) = f64::from(degrees).to_radians().sin_cos();
+    let turn = Affine {
+        a: cos,
+        b: sin,
+        c: -sin,
+        d: cos,
+        e: 0.,
+        f: 0.,
+    };
+    let path = glyph.place.then(turn).path(&segments(&glyph.path));
+    let mut around = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    let points = path.iter().flat_map(|segment| match *segment {
+        Segment::Move(p) | Segment::Line(p) => vec![p],
+        Segment::Cubic(a, b, p) => vec![a, b, p],
+        Segment::Close => Vec::new(),
+    });
+    for (x, y) in points.map(|(x, y)| (x as f32, y as f32)) {
+        around = [
+            around[0].min(x),
+            around[1].min(y),
+            around[2].max(x),
+            around[3].max(y),
+        ];
+    }
+    (around[0] <= around[2]).then_some((path, around))
+}
+
+/// The outlines of a line of text from the origin on, as `fonts` sets it.
+fn glyphs(fonts: &FontBook, text: &str, font: &Font, spacing: f64) -> Vec<Glyph> {
+    glyphs_of(fonts, fonts.runs(text, font), font, spacing)
+}
+
+/// The outlines of `runs` of glyphs of `font`, one after the other.
+fn glyphs_of(
+    fonts: &FontBook,
+    runs: Vec<crate::pdf::fonts::Run>,
+    font: &Font,
+    spacing: f64,
+) -> Vec<Glyph> {
     let mut out = Vec::new();
     let mut x = 0.;
-    for run in fonts.runs(text, font) {
+    for run in runs {
         let Some(index) = run.face else {
             x += f64::from(run.width) + spacing * run.glyphs.len() as f64;
             continue;

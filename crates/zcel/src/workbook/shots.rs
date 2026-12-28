@@ -229,6 +229,9 @@ pub fn admit() -> Result<Plan, String> {
 /// all were done, with 1 after the first that was not.
 pub fn start(plan: Plan, cx: &mut App) {
     cx.set_global(Screen::Lists(Arc::new(MadeUp)));
+    // Printers that write down what they are given and print nothing.
+    let printers = super::printers::made::Recorder::office();
+    cx.set_global(super::printers::System(Arc::new(printers)));
     cx.spawn(async move |cx| {
         let done = run(plan, cx).await;
         if let Err(why) = &done {

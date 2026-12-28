@@ -174,8 +174,14 @@ pub(super) fn side_line(border: Border, side: Side, x: f32, (w, h): (f32, f32)) 
 impl Workbook {
     /// The border lines of the visible cells of `row`, drawn over the row
     /// (like spilled text) so they can sit on the gridlines they replace,
-    /// and the diagonals across cells.
-    pub(super) fn border_lines(&self, row: u32, cols: &[u32]) -> Vec<AnyElement> {
+    /// and the diagonals across cells. `turned` is what the row draws of
+    /// turned text.
+    pub(super) fn border_lines(
+        &self,
+        row: u32,
+        cols: &[u32],
+        turned: &super::turned::TurnedRow,
+    ) -> Vec<AnyElement> {
         let rtl = self.state.right_to_left();
         let mut lines = Vec::new();
         let h = self.state.row_height(row);
@@ -214,7 +220,19 @@ impl Workbook {
                     .into_any_element(),
                 );
             }
-            let sides = Side::ALL.into_iter();
+            // What a cell with an edge that leans has over it and at that
+            // edge is drawn with the turned text; an upright line it or
+            // turned text runs over is hidden, as in Excel.
+            let hidden = |across: f32| {
+                !turned.hides.is_empty() && turned.hides(self.state.col_left(col) + across)
+            };
+            let leans = turned.leans.contains_key(&col);
+            let sides = Side::ALL.into_iter().filter(|side| match seen(*side, rtl) {
+                Side::Bottom => true,
+                Side::Top => !leans,
+                Side::Left => !hidden(0.),
+                Side::Right => !hidden(w),
+            });
             lines.extend(sides.filter_map(|side| {
                 Some(side_line(borders.get(side)?, seen(side, rtl), x, (w, h)))
             }));

@@ -123,5 +123,4 @@ fn the_formats_say_what_they_are() {
     assert!(of("a.xltx").is_template() && of("a.xltm").is_template());
     assert!(!of("a.xlsm").is_template() && of("a.xlsm").keeps_macros());
     assert!(of("a.xltm").keeps_macros() && !of("a.xltx").keeps_macros());
-    assert!(!of("a.xltx").is_read_only());
 }

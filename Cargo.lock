@@ -7420,6 +7420,7 @@ dependencies = [
  "tempfile",
  "tiny-skia",
  "ttf-parser",
+ "windows 0.62.2",
  "winsafe",
  "zcel_core",
  "zeroize",

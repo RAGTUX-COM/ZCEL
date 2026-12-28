@@ -4,7 +4,7 @@
 //! group holds what is drawn of it (see `shape.rs`); anything else is only
 //! known to be there, so a save keeps it where the file had it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use super::drawing_list::DrawingList;
@@ -642,6 +642,24 @@ pub struct Carried {
     pub parts: Vec<CarriedPart>,
 }
 
+/// What the drawings of a sheet were made of in a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DrawingParts {
+    /// The namespaces declared around their elements.
+    pub names: Vec<(String, String)>,
+    /// All that those name.
+    pub carried: Carried,
+    pub gone: Gone,
+}
+
+/// Which of the relationships a drawing part had are not in the file any
+/// more, or are others now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gone {
+    All,
+    Some(BTreeSet<String>),
+}
+
 /// A relationship of a copied drawing, or of a part it carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CarriedRel {
@@ -1119,6 +1137,17 @@ impl Book {
     pub fn set_drawing_kind(&mut self, sheet: SheetId, id: DrawingId, kind: DrawingKind) {
         if let Some(drawing) = self.drawing_mut(sheet, id) {
             drawing.kind = kind;
+        }
+    }
+
+    /// Gives a drawing the element `xml` in the place of the one it was
+    /// read from, with what that names.
+    pub fn bind_drawing(&mut self, sheet: SheetId, id: DrawingId, xml: Arc<str>, with: Carried) {
+        if let Some(drawing) = self.drawing_mut(sheet, id)
+            && let Some((element, _)) = &mut drawing.source
+        {
+            *element = xml;
+            drawing.carried = Some(Arc::new(with));
         }
     }
 

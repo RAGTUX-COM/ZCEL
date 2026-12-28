@@ -10,7 +10,7 @@
 //! lines and keeps the dependencies to what the app already builds:
 //! fontdb and ttf-parser for fonts, flate2 for compression.
 
-mod fonts;
+pub(crate) mod fonts;
 mod images;
 mod line_tables;
 mod shapes;
@@ -23,6 +23,7 @@ use std::path::Path;
 
 pub use fonts::FontBook;
 pub use line_tables::LineTables;
+pub(crate) use shapes::{EFFECT_DOTS, dots_drawn};
 use zcel_core::print::{
     HeaderContext, Item, PageLayout, PageSetup, PrintWhat, job_pages, layout_page, paginate,
     part_context, print_job,
@@ -128,7 +129,9 @@ pub fn export_job(
     going: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<Exported, Error> {
     let title = match what {
-        PrintWhat::Workbook if !context.file.is_empty() => context.file.clone(),
+        PrintWhat::Workbook | PrintWhat::Sheets(_) if !context.file.is_empty() => {
+            context.file.clone()
+        }
         _ => book.sheet_name(sheet).to_owned(),
     };
     let parts = print_job(book, sheet, what);

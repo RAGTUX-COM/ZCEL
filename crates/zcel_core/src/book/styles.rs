@@ -7,7 +7,8 @@ use super::derived::Derived;
 use super::spatial::held_by;
 use super::{Book, Grid, area, cells_of};
 use crate::{
-    Axis, CellRange, CellRef, CellStyle, HAlign, LineEdit, MAX_COLS, MAX_ROWS, SheetId, StylePatch,
+    Axis, CellRange, CellRef, CellStyle, HAlign, LineEdit, MAX_COLS, MAX_ROWS, Rotation, SheetId,
+    StylePatch,
 };
 
 /// The styles stored for single cells, with what is worked out from them
@@ -40,7 +41,7 @@ impl OfStyles {
 
 /// Whether a style may make its row taller.
 fn is_tall(style: &CellStyle) -> bool {
-    style.wraps() || style.font_size.is_some()
+    style.wraps() || style.font_size.is_some() || style.rotation != Rotation::None
 }
 
 /// Layers up to this many cells, short of whole rows or columns, count
@@ -97,8 +98,8 @@ impl Book {
     }
 
     /// Ranges that between them hold every cell of the sheet whose style
-    /// may ask for more than a line of the default font: text that wraps,
-    /// or a font size of its own. Some of their cells may not, where a
+    /// may ask for more than a line of the default font: text that wraps
+    /// or is turned, or a font size of its own. Some of their cells may not, where a
     /// later layer undid it, so each cell's style still decides. On most
     /// sheets this is a handful of ranges, which is what lets a view fit
     /// rows to their text without reading every cell.
@@ -114,6 +115,7 @@ impl Book {
                 patch.wrap == Some(true)
                     || matches!(patch.h_align, Some(HAlign::Justify | HAlign::Distributed))
                     || matches!(patch.font_size, Some(Some(_)))
+                    || patch.rotation.is_some_and(|r| r != Rotation::None)
             })
             .map(|(range, _)| *range)
             .collect();
