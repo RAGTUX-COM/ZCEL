@@ -1158,6 +1158,11 @@ ordinary code changes meet the optimised build before a tag.
   makes a save fail or lose the file's access rights.
 - Save As with a name typed without its extension asks before it replaces
   the `.xlsx` of that name.
+- A number, a date or a formula in a table's heading becomes the text it
+  shows, as in Excel. It gave the column its name but stayed a number, so
+  that the heading and the name could part when its format changed. Beside a
+  table Undo first takes the new column back, which leaves the number typed,
+  and then the entry.
 - Save As to a second name of the workbook's own file (a hard link) writes
   that one.
 - In a workbook that counts dates from 1904, a date in text used in a
