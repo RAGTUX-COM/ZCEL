@@ -86,7 +86,7 @@ sheet tabs, and the key bindings (`key_bindings()`, documented in
 | `workbook.rs` (file and window) | NewWindow (New), Open, Save, SaveAs, CloseWindow, Quit |
 | `workbook.rs` (sheets, rows, columns, cells) | InsertSheet, RenameSheet, DeleteSheet, NextSheet, PreviousSheet, InsertRows, InsertColumns, DeleteRows, DeleteColumns, InsertLines, DeleteLines, InsertCellsDown, InsertCellsRight, DeleteCellsUp, DeleteCellsLeft, HideRows, UnhideRows, HideColumns, UnhideColumns |
 | `workbook.rs` (view) | FreezePanes, FreezeTopRow, FreezeFirstColumn, UnfreezePanes, ToggleGridlines, ToggleFormulas |
-| `workbook.rs` (number formats) | FormatGeneral, FormatNumber, FormatCurrency, FormatPercent, FormatScientific, FormatDate, FormatTime, IncreaseDecimal, DecreaseDecimal |
+| `workbook.rs` (number formats) | FormatGeneral, FormatNumber, FormatCurrency, FormatPercent, FormatScientific, FormatShortDate, FormatTime, IncreaseDecimal, DecreaseDecimal |
 | `workbook.rs` (data and editing) | SortAscending, SortDescending, ToggleFilter, Undo, Redo, Copy, Cut, Paste, Find, Replace, FindNext, FindPrevious, GoTo, FillDown, FillRight, ClearAll, ClearContents |
 | `styling.rs` | ToggleBold, ToggleItalic, ToggleUnderline, ToggleStrikethrough, AlignLeft, AlignCenter, AlignRight, ToggleWrap, ClearFormatting, FontColorAutomatic, FontColorRed, FontColorGreen, FontColorBlue, FontColorPurple, FillNone, FillYellow, FillGreen, FillBlue, FillOrange, FillGray, AllBorders, OutsideBorders, NoBorders, FontDefault, FontArial, FontCalibri, FontCourierNew, FontGeorgia, FontHelvetica, FontTimesNewRoman, FontVerdana, FontSizeDefault, FontSize8 to FontSize36 (12 sizes), IncreaseFontSize, DecreaseFontSize |
 | `merges.rs` | MergeCells, MergeAndCenter, MergeAcross, UnmergeCells |

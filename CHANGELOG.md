@@ -97,6 +97,24 @@ ordinary code changes meet the optimised build before a tag.
 - The cells' menu has Filter (by the cell's value, colour, font colour or
   icon), Sort (also with the cell's colour, font colour or icon on top),
   Pick From Drop-down List and Define Name.
+- Every box of a dialog that takes a reference takes cells picked on the
+  sheet: data validation, conditional formats, names, print areas and
+  titles, PivotTables, Goal Seek, data tables, scenarios, Solver, Function
+  Arguments and the rest, as charts had it. The mouse, the arrows with
+  Shift and Ctrl, row and column headers and F4 work as in Excel, F2 gives
+  the arrows to the caret, and a button in the box folds the dialog away
+  while you pick. Another sheet's cells come with its name. These boxes
+  show and take R1C1 in a workbook that uses it.
+- The Name Manager shows each name's value, filters the list by scope,
+  errors and tables, lists the tables' names, and changes what a name
+  refers to in the box under the list.
+- The Conditional Formatting Rules Manager lists the rules of the
+  selection, of this sheet or of another, changes the cells a rule applies
+  to in its row, and keeps every change until OK or Apply. Cancel leaves
+  the workbook as it was.
+- The messages of Data Validation take several lines, with Enter between
+  them, and "Apply these changes to all other cells with the same
+  settings" selects those cells and changes them with the one edited.
 - Turned and stacked text is drawn turned in the sheet, at any angle, over
   the cells beside it as Excel draws it: wrapped, shrunk, in runs, merged
   and aligned both ways. The sides and the fill of a cell with borders lean
@@ -177,6 +195,30 @@ ordinary code changes meet the optimised build before a tag.
   and the time it was made, as Excel's does. They were lost with each save.
   A save through a symbolic link replaces the file it leads to and not the
   link.
+- Sort by Color in the AutoFilter list puts the cells of a fill, a font
+  colour or an icon on top, or those with none, and Custom Sort after the
+  colours opens the Sort dialog on the list. The cell menu has Sort, with
+  Put Selected Cell Color, Font Color and Formatting Icon On Top, which ask
+  before they part cells from the data beside them, as in Excel. In the
+  Sort dialog No Cell Color, Automatic and No Cell Icon sort too, and the
+  colours conditional formats paint count wherever a sort goes by colour.
+  Excel reads the font colour a saved filter was sorted by, which it took
+  for black.
+- A formula typed into a cell gives it the format Excel gives it. Money
+  times a number is money, two times subtracted are a time, a date and a
+  time added are both, a percentage or a number with decimals shows those
+  its value has; PMT, PV, NPV and the depreciation functions give currency,
+  IRR and RATE a percentage, TIME `h:mm AM/PM`, and TODAY, DATE and NOW the
+  short date, which was `yyyy-mm-dd`. EDATE, EOMONTH and WORKDAY give none.
+  Only entering a formula does this, F2 and Enter over one that is there
+  too: a paste, undo, a calculation and opening a file leave each cell the
+  format it had. A cell that has a format already keeps it from money
+  times a number and the like, and gives it up for `=TODAY()` or a cell
+  read, where it is one of Excel's own for percentages, dates, times,
+  fractions or money.
+- Ctrl+Shift+3 formats as `d-mmm-yy` and Ctrl+; types the short date
+  (`11/9/2026`), as in Excel; both had `yyyy-mm-dd`. The Number Format box
+  has Short Date for `m/d/yyyy`.
 - The AutoFilter list shows a column's dates as Excel does, by year, month,
   day, hour, minute and second, with groups that open and close (Left and
   Right on the keyboard) and tick all the dates in them.
@@ -1280,6 +1322,31 @@ ordinary code changes meet the optimised build before a tag.
 - The fill handle goes on as Excel's does from a number beside texts (it
   counts), from a lone time (by the hour), from dates at month ends (at
   month ends), and from a lone number with Ctrl held (it counts).
+- A conditional formatting rule that compares with a division such as
+  `=3/4/2024` was shown without its `=` in Edit Rule, and OK made it a
+  date.
+- Relative references of a name are shown and typed in the Name Manager
+  as from the active cell, as Excel has them: with C5 active, `=B5` is the
+  cell to the left wherever the name is used. They were counted from A1. A
+  reference typed without a sheet gets the sheet shown.
+- A name keeps its comment when it is renamed or given another scope, and
+  gets it back when its deletion is undone.
+- The Name Manager and the Rules Manager scroll to the name or rule
+  selected, and thousands of names no longer make the Name Manager slow.
+- The messages of Data Validation take no more characters than Excel's:
+  32 for a title, 255 for an input message and 225 for an error message.
+- "Apply these changes to all other cells with the same settings" no
+  longer takes minutes for a rule over thousands of separate ranges.
+- The font and size lists of Format Cells open at the font and the size of
+  the cell.
+- A pivot table's conditional format stays the table's when it is edited in
+  the Rules Manager.
+- New Name no longer goes over a name that is there already without a
+  word; it says so and leaves the name as it was, as Excel does.
+- Format Cells opens the Custom list on the cell's own code, and the
+  opening text of Insert Function is no longer cut off.
+- F4 turns a reference of whole rows or columns, such as `$2:$2`, through
+  its forms.
 - Pictures in `.xls` and `.ods` files keep their images when the workbook
   is saved more than once: after a drawing was deleted, others showed its
   neighbours' pictures from the second save on, and shapes with a picture
@@ -1334,6 +1401,11 @@ ordinary code changes meet the optimised build before a tag.
   makes a save fail or lose the file's access rights.
 - Save As with a name typed without its extension asks before it replaces
   the `.xlsx` of that name.
+- A number, a date or a formula in a table's heading becomes the text it
+  shows, as in Excel. It gave the column its name but stayed a number, so
+  that the heading and the name could part when its format changed. Beside a
+  table Undo first takes the new column back, which leaves the number typed,
+  and then the entry.
 - Save As to a second name of the workbook's own file (a hard link) writes
   that one.
 - In a workbook that counts dates from 1904, a date in text used in a

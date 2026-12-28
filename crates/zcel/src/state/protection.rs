@@ -19,7 +19,7 @@ use super::{Change, GridState, LinesStep, SizeStep};
 
 pub const LOCKED: &str = "The cell you're trying to change is on a protected sheet. Unprotect \
                           the sheet (Sheet > Unprotect Sheet) to change it.";
-const FORMAT: &str = "Formatting cells isn't allowed on this protected sheet.";
+pub(super) const FORMAT: &str = "Formatting cells isn't allowed on this protected sheet.";
 const MERGE: &str = "Cells can't be merged or unmerged on a protected sheet.";
 const INSERT_ROWS: &str = "Rows can't be inserted on this protected sheet.";
 const INSERT_COLUMNS: &str = "Columns can't be inserted on this protected sheet.";
@@ -119,7 +119,7 @@ impl GridState {
             }
         }
         match &change.data {
-            Some(DataStep::UndoSort(undo))
+            Some(DataStep::UndoSort(undo, _))
                 if !p.sort || self.book.first_locked_in(sheet, undo.range()).is_some() =>
             {
                 return Some(SORT);

@@ -64,12 +64,13 @@ impl GridState {
     }
 
     /// The current sheet's conditional formats, highest priority first.
+    #[cfg(test)]
     pub fn conditional_rules(&self) -> &[ConditionalRule] {
         self.book.conditional_rules(self.sheet)
     }
 
     /// Refuses what Excel does not take in a rule's formula.
-    fn check_rule_formulas(&self, rule: &Rule) -> Result<(), String> {
+    pub(super) fn check_rule_formulas(&self, rule: &Rule) -> Result<(), String> {
         rule.formulas()
             .into_iter()
             .try_for_each(|f| self.book.check_rule_formula(f))
@@ -102,79 +103,6 @@ impl GridState {
         result
     }
 
-    /// Changes the rule at `index`, keeping its ranges, as one undoable
-    /// step.
-    pub fn replace_conditional_rule(
-        &mut self,
-        index: usize,
-        rule: Rule,
-        format: StylePatch,
-        stop_if_true: bool,
-    ) -> Result<(), String> {
-        self.check_rule_formulas(&rule)?;
-        let mut result = Ok(());
-        self.restyle_if(|book, sheet, _| {
-            let Some(existing) = book.conditional_rules(sheet).get(index).cloned() else {
-                result = Err("That rule is gone".to_owned());
-                return false;
-            };
-            let mut replaced = ConditionalRule::new(existing.ranges, rule, format);
-            // What the dialog does not show of the format stays, unless
-            // the format is cleared.
-            if replaced.rule.has_format() && (!format.is_empty() || existing.format.is_empty()) {
-                replaced.number_format = existing.number_format;
-                replaced.kept = existing.kept;
-            }
-            replaced.stop_if_true = stop_if_true && replaced.rule.has_format();
-            match book.replace_conditional_rule(sheet, index, replaced) {
-                Ok(()) => true,
-                Err(e) => {
-                    result = Err(e.to_string());
-                    false
-                }
-            }
-        });
-        result
-    }
-
-    /// Removes the rule at `index`, as one undoable step.
-    pub fn remove_conditional_rule(&mut self, index: usize) {
-        self.restyle_if(|book, sheet, _| book.remove_conditional_rule(sheet, index).is_some());
-    }
-
-    /// Copies the rule at `index`, the copy going in just before it as
-    /// Excel's Duplicate Rule puts it, as one undoable step. A pivot
-    /// table's rule is copied as a rule of the cells.
-    pub fn duplicate_conditional_rule(&mut self, index: usize) {
-        self.restyle_if(|book, sheet, _| {
-            let Some(mut copy) = book.conditional_rules(sheet).get(index).cloned() else {
-                return false;
-            };
-            copy.pivot = None;
-            book.insert_conditional_rule(sheet, index, copy).is_ok()
-        });
-    }
-
-    /// Raises (or lowers) the rule at `index` past its neighbour, as one
-    /// undoable step.
-    pub fn move_conditional_rule(&mut self, index: usize, up: bool) {
-        self.restyle_if(|book, sheet, _| book.move_conditional_rule(sheet, index, up));
-    }
-
-    /// Switches "stop if true" for the rule at `index`, as one undoable step.
-    pub fn toggle_stop_if_true(&mut self, index: usize) {
-        self.restyle_if(|book, sheet, _| {
-            let Some(mut rule) = book.conditional_rules(sheet).get(index).cloned() else {
-                return false;
-            };
-            if !rule.rule.has_format() {
-                return false;
-            }
-            rule.stop_if_true ^= true;
-            book.replace_conditional_rule(sheet, index, rule).is_ok()
-        });
-    }
-
     /// Takes the selection out of every rule's ranges (or with
     /// `whole_sheet`, removes every rule of the sheet), as one undoable
     /// step. Returns whether there was anything to clear.
@@ -194,6 +122,7 @@ impl GridState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::RuleDraft;
     use zcel_core::{Book, Color, Comparison};
 
     fn at(s: &str) -> CellRef {
@@ -322,11 +251,16 @@ mod tests {
         assert!(s.conditional_rules()[0].stop_if_true);
         assert_eq!(s.style_at(at("B2")).fill, None, "stopped by the first");
 
-        s.toggle_stop_if_true(0);
+        let step = |s: &mut GridState, change: fn(&mut RuleDraft, SheetId)| {
+            let mut draft = s.rule_draft();
+            change(&mut draft, s.sheet());
+            assert!(s.apply_rule_draft(&mut draft));
+        };
+        step(&mut s, |d, sheet| d.toggle_stop(sheet, 0));
         assert_eq!(s.style_at(at("B2")).fill, Some(RED));
-        s.move_conditional_rule(1, true);
+        step(&mut s, |d, sheet| d.move_to(sheet, 1, 0));
         assert_eq!(s.conditional_rules()[0].rule, over("10"));
-        s.remove_conditional_rule(1);
+        step(&mut s, |d, sheet| d.remove(sheet, 1));
         assert_eq!(s.conditional_rules().len(), 1);
 
         for _ in 0..3 {

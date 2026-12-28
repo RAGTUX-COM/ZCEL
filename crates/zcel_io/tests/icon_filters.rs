@@ -135,3 +135,52 @@ fn a_filter_over_a_sheet_without_cells_is_kept() {
     zcel_io::save(&book, s, &path).unwrap();
     assert_eq!(load(&path).auto_filter(s).map(|f| f.range), Some(range));
 }
+
+/// A sort by colour a filter remembers. By a font's colour it refers to a
+/// font: Excel 16.0 read a fill there as black, and sorted by that when the
+/// filter was applied again.
+#[test]
+fn sorts_by_colors_are_saved_as_excel_reads_them() {
+    use zcel_core::Color;
+    let dir = tempfile::tempdir().unwrap();
+    let red = Some(Color::rgb(0xFF0000));
+    for (color, font, wanted) in [
+        (red, true, r#"<font><color rgb="FFFF0000"/></font>"#),
+        (None, true, r#"<font><color auto="1"/></font>"#),
+        (red, false, r#"<fgColor rgb="FFFF0000"/>"#),
+        (None, false, r#"patternType="none""#),
+    ] {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let all = CellRange::new(CellRef::new(0, 0), CellRef::new(4, 0));
+        let data = CellRange::new(CellRef::new(1, 0), all.end);
+        for row in 0..5 {
+            let at = CellRef::new(row, 0);
+            book.set_input(sheet, at, &row.to_string()).unwrap();
+        }
+        book.add_auto_filter(sheet, all);
+        let mut filter = book.auto_filter(sheet).unwrap().clone();
+        let by = SortBy::Color { color, font };
+        filter.sort_state = Some(SortState {
+            keys: vec![SortCondition {
+                by,
+                ..SortCondition::by_value(data, false)
+            }],
+            ..SortState::new(data)
+        });
+        book.set_filter_in(sheet, &zcel_core::FilterScope::Sheet, Some(filter));
+        for kind in ["xlsx", "xlsb"] {
+            let path = dir.path().join(format!("sorted.{kind}"));
+            zcel_io::save(&book, sheet, &path).unwrap();
+            let back = load(&path);
+            let filter = back.auto_filter(back.first_sheet()).unwrap();
+            let sort = filter.sort_state.as_ref().unwrap();
+            assert_eq!(sort.keys[0].by, by, "{kind}");
+            if kind == "xlsx" {
+                let styles = part(&path, "xl/styles.xml");
+                let formats = styles.split("<dxfs").nth(1).unwrap();
+                assert!(formats.contains(wanted), "{formats}");
+            }
+        }
+    }
+}

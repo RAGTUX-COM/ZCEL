@@ -883,9 +883,9 @@ lost; see M0):
   reference part lacking `$` is stored relative to A1 and read relative
   to the cell using the name, round the sheet's edges (`Sheet1!A1048576`
   is the cell above), exactly as Excel does it (checked with a resaved
-  workbook); dependencies follow the cell too. The Name Manager still
-  shows the definition as stored, where Excel shows it relative to the
-  active cell.
+  workbook); dependencies follow the cell too. Since 2026-12-28 the
+  Name Manager shows and takes the definition relative to the active
+  cell, as Excel does.
 - **S** ~~Excel limits: 8192 characters, 64 nesting levels, 255 arguments.~~
   Done 2026-11-09; the parser reports each as a formula error.
 
@@ -9366,8 +9366,8 @@ Excel does without saying so.
   `workbook/sort_warning.rs`), and as Excel does leaves the headings
   selected with the data where they are, and names the columns by
   headings just over the selection. The tests are in both files, by keys
-  and a click in a window. Left: the command that puts a cell's colour on
-  top, which zcel has only in the Sort dialog.
+  and a click in a window. The commands that put a cell's colour on
+  top came with D8.
 - **L** ~~A6. Printing on Windows. Excel prints to a chosen printer with
   copies, a range of pages, collation and two sides. zcel writes a PDF
   and asks Windows for the verb Print, which the standard handler of
@@ -9470,16 +9470,30 @@ Excel does without saying so.
   watcher looks in the background, and takes the file again when a scanner
   had it after a save; an owner file is not read through a link, and the
   name in it is shown without what turns the writing round.
-- **M** A11. The formats formulas give their cells. 14 of 30 formulas
+- **M** ~~A11. The formats formulas give their cells. 14 of 30 formulas
   differ from Excel, among them TODAY, DATE, times subtracted, PMT and
   IRR (the table is in the survey). Needs: a table of what each function
   gives or passes on, the subtraction of times, and dates in the
   locale's short date rather than `yyyy-mm-dd`. Ctrl+Shift+3 gives
-  `yyyy-mm-dd` too, where Excel documents `d-mmm-yy`.
-  Test: a probe script in `tools/oracle/windows/` over all functions that
-  return dates, times, money or rates, and a corpus as
-  `make-entry-cases` has. Files: `zcel_core/src/formula/` (where a
-  format is guessed), `zcel/src/state.rs`.
+  `yyyy-mm-dd` too, where Excel documents `d-mmm-yy`.~~ Done 2026-12-28
+  (`zcel_core/src/book/formula_format.rs`): some 14,700 formulas were
+  typed into Excel by `tools/oracle/windows/formula-formats.ps1`, over
+  every function, the operators, nesting and cells with a format already,
+  and are the corpus `zcel_core/tests/oracle/formula-formats/`, which
+  tests in the engine and in the grid (`zcel/src/state/formula_formats.rs`)
+  follow; 25 are known to differ. A formula gives a format only when it is
+  entered; undo and moves carry the one it gave (`CellInput::Formatted`).
+  The short date is built-in format 14 in a file, `d-mmm-yy` 15 and the
+  date with a time 22 (`zcel_io/tests/number_formats.rs`). Ctrl+Shift+3
+  gives `d-mmm-yy`, Ctrl+; types the short date, and the menus have Short
+  Date. Left: the 25, other locales than English (United States), and
+  what Excel's own commands give the formulas they write.
+  Read again 2026-12-28: a thousand more entries over cells with a format
+  (`typed-over.txt`) showed that what the operators give is for cells in
+  General alone, and which built-in formats give way; F2 and Enter gives
+  the format too; AutoSum, table columns and Subtotal were watched in
+  Excel. Files of all three Excel kinds were opened in Excel and show the
+  formats.
 - **M** ~~A12. Workbook settings a file carries. Excel follows a file's
   Precision as displayed (`fullPrecision`), R1C1 references (`refMode`)
   and 1904 dates, and Options changes them. zcel calculates 1904 dates,
@@ -9705,13 +9719,19 @@ Exit: hands trained on Excel do not stop.
   the context menu, order, reset). Test: settings saved, read, reset; an
   unknown command in the settings is skipped. Files:
   `zcel/src/ribbon/`, `settings.rs`, `workbook/backstage/`.
-- **M** D8. The AutoFilter list by year, month and day for dates, Sort by
-  Color in it, ~~and "Oldest to Newest" in the Sort dialog, which calls
-  dates "Smallest to Largest"~~ (done 2026-12-27, `workbook/sort.rs`).
-  Excel has all three; zcel's date list is
-  flat. Test: a filter by year saved as `dateGroupItem` and read by
-  Excel. Files: `zcel/src/workbook/filter.rs`, `sort.rs`,
-  `zcel_core/src/book/filter.rs`.
+- **M** ~~D8. The AutoFilter list by year, month and day for dates, Sort by
+  Color in it, and "Oldest to Newest" in the Sort dialog, which calls
+  dates "Smallest to Largest". Excel has all three; zcel's date list is
+  flat.~~ Done 2026-12-28: the dialog's words and the tree of dates
+  (`workbook/filter_dates.rs`) came first, then Sort by Color in the
+  filter's list with Custom Sort after the colours
+  (`workbook/filter.rs`), and Sort in the cell menu with Put Selected
+  Cell Color, Font Color and Formatting Icon On Top, which ask the Sort
+  Warning where Excel does. No Fill, Automatic and No Icon sort too, in
+  the Sort dialog as well, and colours of conditional formats count. The
+  orders are those `tools/oracle/windows/sort-by-color.ps1` read in Excel,
+  tests in `state/data.rs`, by keys in `workbook/filter.rs`. Left: Excel's
+  names for colours and icons.
 - **S** ~~D9. Find and Copy on big sheets. Typing in Find searches the
   whole sheet at every letter to show "3 of 12" (`match_count` in
   `find.rs`), 1.6 s a letter over 2 million cells. Excel searches when
@@ -9755,29 +9775,62 @@ Exit: hands trained on Excel do not stop.
 Exit: no everyday dialog needs a reference typed by hand or a second
 dialog to do what Excel does in one.
 
-- **M** E1. Ranges picked on the sheet from every box that takes a
+- **M** ~~E1. Ranges picked on the sheet from every box that takes a
   reference: validation, conditional formats, names, print areas and
   titles, PivotTable, Goal Seek, Subtotal, the functions' arguments.
   zcel has it for charts and a few more. Needs: the one of the charts
   made a part of `dialog_field`, folding the dialog away while picking.
   Test: one shared test run over every such box. Files:
-  `zcel/src/workbook/dialog_field.rs`, then one line in each dialog.
+  `zcel/src/workbook/dialog_field.rs`, then one line in each dialog.~~
+  Done 2026-12-28: `Workbook::dialog_ref_field`
+  (`zcel/src/workbook/range_pick.rs`) is the box, and what is written
+  into it is in `zcel/src/state/range_pick.rs`: other sheets' names, R1C1
+  and the formula language, F4, the arrows, Shift and Ctrl, whole rows and
+  columns. The charts' own picker is gone. Every such box has it, those of
+  Solver, scenarios, Consolidate, Advanced Filter, Text to Columns, the
+  Analysis ToolPak, forecasts, sparklines, tables, watches, editable
+  ranges, custom lists and form controls too. Subtotal has no reference
+  box, in Excel either. Held by
+  `every_box_that_takes_a_reference_takes_cells_from_the_sheet`
+  (`range_pick_tests.rs`), which a new dialog's boxes are added to.
 - **M** E2. Find by format, in notes and comments, and by columns; the
   format chosen from a cell. Test: Excel's `Find` with
   `SearchFormat`. Files: `zcel/src/workbook/find.rs`, the search in
   `zcel_core`.
-- **S** E3. Rules Manager: "Applies to" changed in place, the rules of
+- **S** ~~E3. Rules Manager: "Applies to" changed in place, the rules of
   the selection or another sheet, Apply. Test: a rule's range changed,
-  saved, read by Excel. Files: `zcel/src/workbook/conditional.rs`.
-- **S** E4. Validation messages of several lines, and "Apply these
+  saved, read by Excel. Files: `zcel/src/workbook/conditional.rs`.~~
+  Done 2026-12-28: `zcel/src/workbook/conditional/manager.rs` over
+  `zcel/src/state/rule_manager.rs`, where every change is made in a copy
+  of the rules that OK and Apply put into the workbook as one step. The
+  dialog opens on the rules of the selection, as Excel's does. A rule
+  given other cells has its formulas rewritten as Excel rewrites them. A
+  rule of plain division, `=3/4/2024`, keeps its `=` in Edit Rule, where
+  OK turned it into a date. Held by the tests of both files and by
+  `zcel_io/tests/conditional_ranges.rs`, whose files Excel read.
+- **S** ~~E4. Validation messages of several lines, and "Apply these
   changes to all other cells with the same settings". Test: a message
   with a line break read by Excel. Files:
-  `zcel/src/workbook/validation.rs`.
-- **S** E5. Names and small faults: values and the filter in Name
+  `zcel/src/workbook/validation.rs`.~~
+  Done 2026-12-28, as Excel was seen to do both: Enter breaks the line in
+  either message, and the box ticked selects every cell of the sheet with
+  exactly the same settings, which OK then changes in one step
+  (`GridState::select_same_validation`). Held by the tests of
+  `workbook/validation.rs` and by `zcel_io/tests/excel_validation.rs`;
+  Excel read the line breaks from an .xlsx and an .xlsb.
+- **S** ~~E5. Names and small faults: values and the filter in Name
   Manager, a question before Define Name overwrites a name, the cell's
   own code shown and selected in the Custom list, Insert Function's
   opening text cut off. Files: `zcel/src/workbook/names.rs`,
-  `format_cells/number.rs`, `function_dialogs.rs`.
+  `format_cells/number.rs`, `function_dialogs.rs`.~~
+  Done 2026-12-28, each as Excel was seen to do it. The Name Manager has
+  the Value column, the Filter menu, the tables' names and the box under
+  the list in which a reference is changed (`zcel/src/state/name_manager.rs`
+  and `workbook/names.rs`). New Name refuses a name that is there: Excel
+  leaves that name as it was and comes back to the dialog, so there is no
+  question to answer. Format Cells opens the Custom list on the cell's own
+  code, and Insert Function's box wraps its text on two lines. Held by the
+  tests of those files. Left: a name's comment is not edited.
 - **L** E6. Sheets moved or copied to another open workbook, and copies
   that keep PivotTables, slicers and timelines. Excel does both; zcel's
   dialog has no "To book" and a copied sheet loses them. Needs styles,

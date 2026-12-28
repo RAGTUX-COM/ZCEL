@@ -17,9 +17,16 @@ impl GridState {
     /// The cells `text` stands for, a reference or a name of some, or
     /// what is wrong with it.
     pub fn cells_named(&self, text: &str) -> Result<(SheetId, CellRange), String> {
-        self.reference_target(text.trim())
+        let text = text.trim();
+        self.reference_target(text.strip_prefix('=').unwrap_or(text))
             .1
             .ok_or_else(|| BAD_REFERENCE.to_owned())
+    }
+
+    /// The cells `text` names, when they are of the sheet shown.
+    pub fn range_here(&self, text: &str) -> Option<CellRange> {
+        let (sheet, range) = self.cells_named(text).ok()?;
+        (sheet == self.sheet).then_some(range)
     }
 
     /// What the Advanced Filter dialog starts with: the list the selection

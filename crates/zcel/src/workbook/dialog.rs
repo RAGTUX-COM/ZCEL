@@ -36,13 +36,14 @@ use gpui::{
     canvas, div, point, prelude::*, px,
 };
 
-use zcel_core::TextBuffer;
+use zcel_core::{Direction, TextBuffer};
 
 use super::a11y_shell::{Access, Made, Press, on_press, on_set, widget_id};
 use super::controls::{self, Button, Glyph};
 use super::dialog_keys::{self, Key, Kind, Outcome};
 use super::formula_aids::ToggleAbsolute;
 use super::keyboard::{self, Part};
+use super::range_pick::{self, Offer, Shown};
 use super::text_input::TextTarget;
 use super::validation::ShowListChoices;
 use super::{
@@ -187,6 +188,8 @@ pub(super) struct Keys {
     covering: Option<usize>,
     /// The names of the panels under that one.
     covered: Vec<SharedString>,
+    /// The panels drawn, and in which dialog.
+    panels: Vec<Shown>,
     /// Whether a key has just moved the focus, so that the next frame
     /// scrolls the control into view where the dialog's body scrolls.
     reveal: bool,
@@ -217,6 +220,12 @@ impl Keys {
     /// Puts the focus back on a control [`Keys::held`] named.
     pub(super) fn hold(&mut self, held: Option<(ElementId, bool)>) {
         self.focus = held;
+    }
+
+    /// The panel of `dialog` the last frame drew.
+    pub(super) fn shown(&self, dialog: Option<usize>) -> Option<Shown> {
+        let mut panels = self.panels.iter();
+        panels.rfind(|p| Some(p.dialog) == dialog).cloned()
     }
 
     /// Gives the focus back to the dialog's current text field: for a
@@ -298,7 +307,12 @@ struct Frame {
     /// The last of them to have a [`backdrop`], the panels of each, and
     /// those another one covered in the frame before.
     covering: Option<usize>,
-    panels: Vec<(usize, SharedString)>,
+    panels: Vec<Shown>,
+    /// The current box of the dialog being drawn, when it takes cells.
+    offer: Option<Offer>,
+    /// The part of the window the sheet and its tabs have, while a box
+    /// takes the cells picked there: from the top, and up to the right.
+    in_reach: Option<(f32, f32)>,
     covered: Vec<SharedString>,
     /// How many sets of radio buttons and lists the frame has so far.
     sets: usize,
@@ -346,11 +360,13 @@ thread_local! {
 }
 
 /// Starts listing the controls of a frame of `keys`' window, whose own
-/// title bar is `title_bar` high.
-pub(super) fn begin_frame(keys: &Keys, title_bar: f32) {
+/// title bar is `title_bar` high; `in_reach` is what a dialog leaves in
+/// reach of the mouse (see [`Frame::in_reach`]).
+pub(super) fn begin_frame(keys: &Keys, title_bar: f32, in_reach: Option<(f32, f32)>) {
     FRAME.with(|f| {
         *f.borrow_mut() = Frame {
             title_bar,
+            in_reach,
             focus: keys.focus.clone(),
             reveal: keys.reveal,
             moved: keys.moved.clone(),
@@ -446,6 +462,12 @@ pub(super) fn scope_as<T>(part: Part, draw: impl FnOnce() -> T) -> T {
 /// later whether another covers it ([`Workbook::is_covered`]).
 pub(super) fn drawn_now() -> Option<usize> {
     FRAME.with(|f| f.borrow().open.last().copied())
+}
+
+/// Says that the current box of the dialog being drawn takes the cells
+/// picked on the sheet.
+pub(super) fn offer(offer: Offer) {
+    FRAME.with(|f| f.borrow_mut().offer = Some(offer));
 }
 
 /// Lists a control of the dialog being drawn: `press` is what a press of
@@ -610,18 +632,25 @@ impl Workbook {
     /// on to a control still there (see [`Keys::successor`]). Either way
     /// the window is drawn once more to show it.
     pub(super) fn end_dialog_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (drawn, names, covering, panels) = FRAME.with(|f| {
+        let (drawn, names, covering, panels, offer) = FRAME.with(|f| {
             let mut f = f.borrow_mut();
             (
                 std::mem::take(&mut f.dialogs),
                 std::mem::take(&mut f.drawn),
                 f.covering.take(),
                 std::mem::take(&mut f.panels),
+                f.offer.take(),
             )
         });
         self.dialog_keys.covering = covering;
-        let under = panels.into_iter().filter(|(d, _)| Some(*d) < covering);
-        let covered: Vec<SharedString> = under.map(|(_, name)| name).collect();
+        let under = panels.iter().filter(|p| Some(p.dialog) < covering);
+        let covered: Vec<SharedString> = under.map(|p| p.title.clone()).collect();
+        self.dialog_keys.panels = panels;
+        // Drawn again, for the sheet to come into reach or go out of it.
+        let offer = offer.filter(|o| o.dialog >= covering);
+        if self.range_pick.set_offer(offer) {
+            cx.defer_in(window, |_, _, cx| cx.notify());
+        }
         if covered != self.dialog_keys.covered {
             // Drawn again, for the panels to know (see `panel`).
             self.dialog_keys.covered = covered;
@@ -632,9 +661,10 @@ impl Workbook {
         self.dialog_keys.closed_by_press = None;
         // A dialog that is gone opens where it opens next time, and a
         // list whose combo box is gone is closed.
+        let folded = self.range_pick.is_folded();
         self.dialog_keys
             .moved
-            .retain(|name, _| names.contains(name));
+            .retain(|name, _| folded || names.contains(name));
         if self
             .dialog_keys
             .drag
@@ -775,6 +805,17 @@ impl Workbook {
         if self.combo_key(key, window, cx) {
             return;
         }
+        // In a box that takes a reference the arrows pick cells.
+        let dir = match key {
+            Key::Up => Some(Direction::Up),
+            Key::Down => Some(Direction::Down),
+            Key::Left => Some(Direction::Left),
+            Key::Right => Some(Direction::Right),
+            _ => None,
+        };
+        if dir.is_some_and(|dir| self.pick_key(dir, false, false, window, cx)) {
+            return;
+        }
         let kinds: Vec<Kind> = match self.dialog_keys.dialogs.get(dialog) {
             Some(stops) => stops.iter().map(|s| s.kind).collect(),
             None => Vec::new(),
@@ -881,7 +922,12 @@ impl Workbook {
         // label names, a field or a list only takes the focus.
         let lone = matches!(kind, Kind::Radio { group: None, .. });
         let keyed = own && matches!(kind, Kind::Radio { .. });
-        if matches!(kind, Kind::Button | Kind::Default | Kind::Check) || lone || keyed {
+        if matches!(
+            kind,
+            Kind::Button | Kind::Default | Kind::Check | Kind::Menu
+        ) || lone
+            || keyed
+        {
             self.press_stop(dialog, at, window, cx);
         }
         true
@@ -918,7 +964,10 @@ impl Workbook {
         let Some((dialog, at)) = self.dialog_keys.focused() else {
             return false;
         };
-        if self.dialog_keys.dialogs[dialog][at].kind != Kind::Combo {
+        if !matches!(
+            self.dialog_keys.dialogs[dialog][at].kind,
+            Kind::Combo | Kind::Menu
+        ) {
             return false;
         }
         self.press_stop(dialog, at, window, cx);
@@ -982,6 +1031,7 @@ fn keyed(panel: Stateful<Div>, dialog: usize, cx: &mut Context<Workbook>) -> Sta
                 cx.propagate();
             }
         }));
+    let panel = range_pick::keys(panel, false, cx);
     // Escape closes the list of a combo box before it cancels the dialog.
     let panel = panel.on_action(cx.listener(|this, _: &Cancel, _, cx| {
         if !this.close_combo(cx) {
@@ -1032,9 +1082,20 @@ fn keyed(panel: Stateful<Div>, dialog: usize, cx: &mut Context<Workbook>) -> Sta
 
 /// The full-window layer under a dialog, which keeps clicks off the
 /// window behind it. A click outside the dialog does nothing, as Excel's
-/// dialogs are modal: only its buttons and keys close it.
+/// dialogs are modal: only its buttons and keys close it. While the
+/// dialog's current box takes a reference, the sheet and its tabs are left
+/// in reach (`range_pick.rs`).
 pub(super) fn modal_backdrop(cx: &mut Context<Workbook>) -> Div {
-    backdrop(cx, |_, _, _| {})
+    let Some((top, right)) = FRAME.with(|f| f.borrow().in_reach) else {
+        return backdrop(cx, |_, _, _| {});
+    };
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .child(backdrop(cx, |_, _, _| {}).h(px(top)))
+        .child(backdrop(cx, |_, _, _| {}).left(px(right)))
 }
 
 /// A full-window layer that swallows clicks, running `on_click`: under a
@@ -1085,7 +1146,12 @@ pub(super) fn panel(
         let mut f = f.borrow_mut();
         f.drawn.push(name.clone());
         if let Some(&dialog) = f.open.last() {
-            f.panels.push((dialog, name.clone()));
+            f.panels.push(Shown {
+                dialog,
+                title: name.clone(),
+                width,
+                top,
+            });
         }
         let covered = f.covered.contains(&name);
         (
@@ -1938,11 +2004,8 @@ mod tests {
                 .filter(|a| a.role == Role::ListBoxOption)
                 .position(|a| a.selected == Some(true))
         };
-        // Nothing is selected as the dialog opens. Tab enters the list and
-        // selects its first row; Down and Up move the selection and stop
-        // at the ends.
-        assert_eq!(selected(), None);
-        assert!(after(vcx, "tab").starts_with("Alpha"));
+        // The first is selected as the dialog opens, and the keys start in
+        // the list; Down and Up move the selection and stop at the ends.
         assert_eq!(selected(), Some(0));
         assert!(after(vcx, "down").starts_with("Beta"));
         assert!(after(vcx, "down").starts_with("Gamma"));
@@ -2042,20 +2105,22 @@ mod tests {
         }
         vcx.dispatch_action(NameManager);
         vcx.run_until_parked();
-        assert!(after(vcx, "tab").starts_with("Alpha"));
         assert_eq!(after(vcx, "tab"), "New\u{2026}");
         assert_eq!(after(vcx, "tab"), "Edit\u{2026}");
         assert_eq!(after(vcx, "tab"), "Delete");
-        // Delete leaves nothing selected, so Edit and Delete go; the focus
-        // goes on to Close rather than to nothing.
+        // While a name is left Delete stays. Without one Edit and Delete
+        // go, and the focus goes on to Filter rather than to nothing.
+        vcx.simulate_keystrokes("space");
+        vcx.run_until_parked();
+        assert_eq!(focused(), ["Delete"]);
         vcx.simulate_keystrokes("space");
         vcx.run_until_parked();
         let names = wb.read_with(vcx, |wb, _| wb.state.book.names().len());
-        assert_eq!(names, 1);
-        assert_eq!(focused(), ["Close"]);
+        assert_eq!(names, 0);
+        assert_eq!(focused(), ["Filter"]);
         assert!(wb.read_with(vcx, |wb, _| wb.dialog_keys.on_control()));
         // And the keys go on from there.
-        assert!(after(vcx, "tab").starts_with("Beta"));
+        assert_eq!(after(vcx, "tab"), "Close");
     }
 
     #[gpui::test]
@@ -2798,7 +2863,9 @@ mod tests {
                 {
                     faults.push(format!("{name}: Enter does not press its default button"));
                 }
-                for at in (0..kinds.len()).filter(|i| kinds[*i] != Kind::Button) {
+                // A button, or one with a menu, has its own.
+                let pressed = [Kind::Button, Kind::Menu];
+                for at in (0..kinds.len()).filter(|i| !pressed.contains(&kinds[*i])) {
                     if own_enter(at) {
                         continue;
                     }

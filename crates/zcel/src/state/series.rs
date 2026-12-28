@@ -112,7 +112,7 @@ impl GridState {
     /// when it names no cells: Custom Lists > Import asks which of them
     /// are the lists when they are several of both.
     pub fn named_size(&self, text: &str) -> Option<(u32, u32)> {
-        let (_, range) = self.reference_target(text.trim()).1?;
+        let (_, range) = self.cells_named(text).ok()?;
         Some((range.rows(), range.cols()))
     }
 
@@ -121,7 +121,7 @@ impl GridState {
     /// as Excel's Import takes them, only text that was typed counts, not
     /// numbers and not what formulas give.
     pub fn lists_in_cells(&self, text: &str, by_row: bool) -> Option<(Vec<Vec<String>>, bool)> {
-        let (sheet, range) = self.reference_target(text.trim()).1?;
+        let (sheet, range) = self.cells_named(text).ok()?;
         let (mut lists, mut ignored) = (Vec::new(), false);
         let Some(range) = self
             .book

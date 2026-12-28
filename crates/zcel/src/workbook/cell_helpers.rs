@@ -17,7 +17,7 @@ use zcel_core::{Axis, CellRange, CellRef};
 use super::a11y_shell::{Access, Press, on_expand};
 use super::document::Notice;
 use super::ribbon_actions::missing_item;
-use super::{Drag, Workbook, colors, sheet_look, sort};
+use super::{Drag, Workbook, colors, sheet_look};
 use crate::ribbon::letters::{
     AUTOFILL_OPTIONS, DROP_MENU, FILL_MENU, INSERT_OPTIONS, PASTE_OPTIONS,
 };
@@ -61,12 +61,6 @@ pub struct DropCells {
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = zcel, no_json)]
 pub struct FilterByCell {
-    pub by: CellTrait,
-}
-
-#[derive(Clone, PartialEq, Debug, Action)]
-#[action(namespace = zcel, no_json)]
-pub struct SortLikeCell {
     pub by: CellTrait,
 }
 
@@ -255,10 +249,6 @@ impl Workbook {
         .on_action(cx.listener(|this, filter: &FilterByCell, _, cx| {
             let by = filter.by;
             this.refusable(cx, |s| s.filter_by_cell(by));
-        }))
-        .on_action(cx.listener(|this, sort: &SortLikeCell, _, cx| {
-            let by = sort.by;
-            this.refusable(cx, |s| s.sort_like_cell(by));
         }))
         .on_action(cx.listener(|this, _: &PickFromList, window, cx| {
             this.open_column_list(window, cx);
@@ -618,7 +608,6 @@ impl Workbook {
         let s = &self.state;
         let look = s.book.shown_look(s.sheet(), s.active());
         let filter = |name: &'static str, by| MenuItem::action(name, FilterByCell { by });
-        let sort = |name: &'static str, by| MenuItem::action(name, SortLikeCell { by });
         let (up, down) = match s.sort_scope(true) {
             Ok(scope) => match s.sort_column_kind(scope.range, s.active().col, scope.header, false)
             {
@@ -645,21 +634,7 @@ impl Workbook {
                         .disabled(look.icon.is_none()),
                 ],
             }),
-            MenuItem::submenu(Menu {
-                disabled: false,
-                name: "Sort".into(),
-                items: vec![
-                    MenuItem::action(up, super::SortAscending),
-                    MenuItem::action(down, super::SortDescending),
-                    sort("Put Selected Cell Color On Top", CellTrait::Color)
-                        .disabled(look.fill.is_none()),
-                    sort("Put Selected Font Color On Top", CellTrait::FontColor)
-                        .disabled(look.font.is_none()),
-                    sort("Put Selected Formatting Icon On Top", CellTrait::Icon)
-                        .disabled(look.icon.is_none()),
-                    MenuItem::action("Custom Sort\u{2026}", sort::SortDialog),
-                ],
-            }),
+            super::filter::sort_submenu(s, up, down),
             MenuItem::action("Pick From Drop-down List\u{2026}", PickFromList),
             MenuItem::action("Define Name\u{2026}", super::names::DefineName),
         ]

@@ -1,8 +1,7 @@
 //! What the cells' context menu does by the active cell: Filter shows the
-//! rows like it, Sort puts cells that look like it on top, and Pick From
-//! Drop-down List lists the texts of its column.
+//! rows like it, and Pick From Drop-down List lists the texts of its column.
 
-use zcel_core::{CellRef, CellValue, ColumnFilter, Criteria, MAX_ROWS, SortKey};
+use zcel_core::{CellRef, CellValue, ColumnFilter, Criteria, MAX_ROWS};
 
 use super::GridState;
 
@@ -85,32 +84,6 @@ impl GridState {
             })
         });
         result
-    }
-
-    /// Sorts so that the cells of the active cell's column that look like
-    /// it come first, as one undoable step.
-    pub fn sort_like_cell(&mut self, by: CellTrait) -> Result<(), &'static str> {
-        if !self.commit() {
-            return Ok(());
-        }
-        let look = self.book.shown_look(self.sheet, self.active);
-        let key = SortKey::ascending(self.active.col);
-        let key = match by {
-            CellTrait::Value => key,
-            CellTrait::Color => SortKey {
-                color: Some(look.fill.ok_or("The cell has no colour to sort by")?),
-                ..key
-            },
-            CellTrait::FontColor => SortKey {
-                font_color: Some(look.font.ok_or("The cell has no font colour to sort by")?),
-                ..key
-            },
-            CellTrait::Icon => SortKey {
-                icon: Some(look.icon.ok_or("The cell shows no icon")?),
-                ..key
-            },
-        };
-        self.sort_by_key(key)
     }
 
     /// What there is to pick for the active cell: what its validation list
@@ -207,19 +180,6 @@ mod tests {
         assert!(s.filter_by_cell(CellTrait::Icon).is_err());
         assert!(s.auto_filter().is_none());
         assert_eq!(s.undo_len(), undo);
-    }
-
-    #[test]
-    fn cells_of_the_active_ones_colour_go_on_top() {
-        let mut s = state();
-        s.select(at("A4"), false);
-        s.sort_like_cell(CellTrait::Color).unwrap();
-        let col: Vec<_> = (0..5)
-            .map(|row| s.input(CellRef::new(row, 1)).unwrap().into_owned())
-            .collect();
-        assert_eq!(col, ["n", "2", "3", "1", "4"]);
-        s.select(at("A3"), false);
-        assert!(s.sort_like_cell(CellTrait::Color).is_err());
     }
 
     #[test]

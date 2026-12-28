@@ -322,7 +322,8 @@ impl GridState {
                 None => r.to_string(),
             })
             .unwrap_or_default();
-        Some((data, location, own))
+        let shown = |text: String| self.shown_reference(&text);
+        Some((shown(data), shown(location), shown(own)))
     }
 
     /// Edit Group Location & Data: the selected sparkline's group is drawn
@@ -332,13 +333,14 @@ impl GridState {
         let Some(at) = self.sparkline_cell() else {
             return Err("Select a cell with a sparkline first".to_owned());
         };
+        let (data, location) = (self.typed_range(data), self.typed_range(location));
         let name = self.book.sheet_name(self.sheet).to_owned();
-        let location = zcel_core::print::parse_ranges(location, |s| s.eq_ignore_ascii_case(&name))
+        let location = zcel_core::print::parse_ranges(&location, |s| s.eq_ignore_ascii_case(&name))
             .and_then(|r| (r.len() == 1).then(|| r[0]))
             .ok_or_else(|| range_error(SparklineRangeError::Location))?;
         let mut outcome = Ok(());
         self.sparkline_step(|s| {
-            outcome = s.book.edit_sparkline_group(s.sheet, at, data, location);
+            outcome = s.book.edit_sparkline_group(s.sheet, at, &data, location);
             outcome.is_ok()
         });
         outcome.map_err(range_error)
@@ -350,9 +352,10 @@ impl GridState {
         let Some(at) = self.sparkline_cell() else {
             return Err("Select a cell with a sparkline first".to_owned());
         };
+        let data = self.typed_range(data);
         let mut outcome = Ok(());
         self.sparkline_step(|s| {
-            outcome = s.book.edit_sparkline_data(s.sheet, at, data);
+            outcome = s.book.edit_sparkline_data(s.sheet, at, &data);
             outcome.is_ok()
         });
         outcome.map_err(range_error)

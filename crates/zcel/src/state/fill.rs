@@ -733,6 +733,10 @@ impl GridState {
                         let input = book.input(sheet, from).unwrap_or_default();
                         Some(match input.strip_prefix('=') {
                             Some(src) => {
+                                // The copies take the format the formula
+                                // gave its cell when it was entered.
+                                format =
+                                    format.or_else(|| book.implied_format(sheet, from).cloned());
                                 let rows = i64::from(to.row) - i64::from(from.row);
                                 let cols = i64::from(to.col) - i64::from(from.col);
                                 let input = format!("={}", shift_references(src, rows, cols));
