@@ -422,6 +422,9 @@ stop; loops that spend their steps up front (matrices) ask
 a run nothing is asked, and nothing else differs either way: the room of a
 formula and the order of work are the same.
 
+Formulas worked out by themselves (rules for entries and formats) are not
+part of a run: nobody would go on with one (`meter::alone`).
+
 A formula cut short gives nothing. What was worked out before the stop stays,
 and all else goes to `Calc.pending`, as formulas do in manual mode, and to
 `Calc.left` (`book/put_off.rs`), showing its earlier value. A data table or a
@@ -442,7 +445,8 @@ is left, a copy of the book goes on with it on another thread, and
 place. It does so only if the revision is the same and the cells are still
 those the copy was made of; otherwise the copy is dropped and the work starts
 again from the book as it is, whose `left` still names everything to do. So
-no edit is lost to a calculation.
+no edit is lost to a calculation. As soon as the revision is another one the
+copy is stopped: `settle_calculation` looks after each command and each frame.
 
 While a book has something `left`:
 
@@ -451,12 +455,19 @@ While a book has something `left`:
   after putting its part in place, so that the entry costs none of it;
 - all other commands wait (sorting, filtering, copying, formats, printing,
   Goal Seek), as they would work on a book half calculated: `update` refuses,
-  the root has only `calculating_handlers`, and the bars take no press;
+  `is_modal` is true, so that no dialog opens, the root has only
+  `calculating_handlers`, and the bars and panes take no press. What asks
+  whether a dialog is open, and not whether commands wait, asks `is_held`;
+- a press on a form control is an entry in its cell, and is let through as
+  one. The end of a drag of a line's edge is too, since the line has its new
+  size by then, but none begins;
+- values are handed on to workbooks linked to this one when it is done;
 - a save waits, and so does closing the window with a save. The recovery copy
   does not wait: it is calculated when it is opened;
 - Esc clears `left` but not `pending`. The status bar says "Calculate" and
   every command is there again, as in a workbook calculated manually. F9
-  or the next change goes on;
+  or the next change that calculates (`Book::calculations`) goes on, also one
+  made before the copy has noticed Esc;
 - of several windows on a workbook the first calculates. Any of them can end
   it.
 

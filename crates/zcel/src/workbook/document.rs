@@ -1123,6 +1123,7 @@ impl Workbook {
         let sheet = self.state.sheet();
         let source = self.save_source();
         let revision = self.state.revision();
+        let not_calculated = self.state.has_pending_calculation();
         let options = self.keys.save_options(self.text_files.bom);
         let password = options.password.clone();
         self.saving = true;
@@ -1247,6 +1248,11 @@ impl Workbook {
                         if formulas {
                             text +=
                                 " CSV keeps values only, so formulas were saved as their results.";
+                        }
+                        // Any other file is calculated when it is opened.
+                        if formulas && not_calculated {
+                            text += " Some were not calculated and have the results they had \
+                                     before: press F9 and save again.";
                         }
                         // Only a workbook's file can be under a password.
                         let csv = Format::from_path(&path).is_ok_and(|f| f == Format::Csv);

@@ -164,7 +164,7 @@ impl Workbook {
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
                             window.focus(&this.focus, cx);
-                            this.update(cx, |s| s.accept_completion(name));
+                            this.update_at_once(cx, |s| s.accept_completion(name));
                         }),
                     )
             });

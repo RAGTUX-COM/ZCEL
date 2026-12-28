@@ -1218,11 +1218,17 @@ impl Workbook {
 
     /// Whether a dialog is open over the grid, which then waits, or in
     /// another window of the workbook.
-    fn is_modal(&self) -> bool {
+    fn is_held(&self) -> bool {
         self.loading.is_some()
             || self.backstage_open()
             || self.modal_dialog_open()
             || self.waits_for_sibling()
+    }
+
+    /// Whether commands wait, for that or for a calculation
+    /// (`calculating.rs`). None opens a dialog then.
+    fn is_modal(&self) -> bool {
+        self.is_held() || self.is_calculating()
     }
 
     /// Whether a dialog that floats over the window is open: the modal
@@ -1282,7 +1288,7 @@ impl Workbook {
     /// over the grid or a calculation is under way: the grid's own commands
     /// wait then. Dialogs apply their work with [`Workbook::apply`].
     fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
-        if self.is_modal() || self.is_calculating() {
+        if self.is_modal() {
             return;
         }
         // Whatever is done next, a picture being cropped is cropped first.
@@ -1293,17 +1299,21 @@ impl Workbook {
     /// Runs `f`, which changes only what of the sheet is seen, unless a
     /// dialog is open: what is under way on the sheet goes on.
     fn look(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
-        if !self.is_modal() {
+        if !self.is_held() {
             self.apply(cx, f);
         }
     }
 
     /// Runs `f` on the grid state and re-renders, dialog or no dialog.
     fn apply(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
-        let revision = self.state.revision();
+        let (revision, calculations) = (self.state.revision(), self.state.book.calculations());
         f(&mut self.state);
         if self.state.revision() != revision {
             self.notice = None;
+        }
+        // What was stopped with Esc goes on with the next change.
+        if self.state.book.calculations() != calculations {
+            self.state.take_up_calculation();
         }
         // What protection refused is said, not done.
         if let Some(refusal) = self.state.take_refusal() {
@@ -1466,6 +1476,13 @@ impl Workbook {
                 && !self.state.editing_points();
             if in_entry {
                 self.text_mouse_down(Surface::Cell, event, window, cx);
+            } else if event.modifiers.control
+                && !event.modifiers.shift
+                && event.click_count == 1
+                && self.state.editor().is_none()
+            {
+                self.update_at_once(cx, |s| s.add_area(cell));
+                self.drag = Drag::Cells;
             } else {
                 self.update_at_once(cx, |s| s.click(cell, event.modifiers.shift));
                 self.drag = Drag::Cells;
@@ -1629,7 +1646,7 @@ impl Workbook {
     ) {
         cx.stop_propagation();
         window.focus(&self.focus, cx);
-        if self.state.editor().is_some() {
+        if self.state.editor().is_some() || self.is_modal() {
             return;
         }
         // A double-click fills down as far as the data beside the selection.
@@ -1689,7 +1706,7 @@ impl Workbook {
             Drag::Cells | Drag::Lines => {
                 // Cells a Ctrl+drag marked leave the selection now.
                 if self.state.removing_range().is_some() {
-                    self.update(cx, GridState::end_selecting);
+                    self.update_at_once(cx, GridState::end_selecting);
                 }
                 self.paint_selection(cx);
             }
@@ -1753,7 +1770,8 @@ impl Workbook {
             Drag::Timeline(run) => self.drop_timeline_run(run, cx),
             // Pressed and let go: what a drag hides beside it comes back.
             Drag::Drawing { .. } => self.released_drawing(cx),
-            Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
+            // The line has its new size already.
+            Drag::Resize { line, before, .. } => self.apply(cx, |s| match (line, before) {
                 (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
                 (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
                 _ => {}
@@ -1779,7 +1797,7 @@ impl Workbook {
         window.focus(&self.focus, cx);
         // Ctrl+click adds the line to the selection as another area.
         let add = event.modifiers.control && !extend;
-        self.update(cx, |s| match line {
+        self.update_at_once(cx, |s| match line {
             Line::Column(col) if add => s.add_columns(col),
             Line::Row(row) if add => s.add_rows(row),
             Line::Column(col) => s.select_columns(col, extend),
@@ -1802,7 +1820,7 @@ impl Workbook {
             self.chart_pick_line(line, true, window, cx);
             return;
         }
-        self.update(cx, |s| match line {
+        self.update_at_once(cx, |s| match line {
             Line::Column(col) => s.select_columns(col, true),
             Line::Row(row) => s.select_rows(row, true),
         });
@@ -1819,6 +1837,10 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
+        // Dragging changes the size as it goes.
+        if self.is_modal() {
+            return;
+        }
         if event.click_count >= 2 {
             match line {
                 Line::Column(col) => {
@@ -2770,7 +2792,7 @@ impl Workbook {
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
                 window.focus(&this.focus, cx);
-                this.update(cx, GridState::select_all);
+                this.update_at_once(cx, GridState::select_all);
             }),
         );
         let column_headers: Vec<_> = cols
@@ -3591,7 +3613,7 @@ impl Workbook {
                         window.focus(&this.focus, cx);
                         if this.state.editing_points() {
                             let extend = event.modifiers.shift;
-                            this.update(cx, |s| s.click(active, extend));
+                            this.update_at_once(cx, |s| s.click(active, extend));
                         } else {
                             this.text_mouse_down(Surface::Cell, event, window, cx);
                         }
@@ -3788,6 +3810,8 @@ impl Render for Workbook {
         self.settle_title_bar(window, cx);
         self.settle_desk(window, cx);
         self.settle_links(window, cx);
+        // For what changed without a command.
+        self.settle_calculation(cx);
         self.settle_shell();
         self.sync_chart_styles(window);
         self.sync_smartart_samples(window, cx);
@@ -3927,7 +3951,7 @@ impl Workbook {
         let menus = self.menu.focus.as_ref();
         if (self.focus.is_focused(window) || menus.is_some_and(|f| f.is_focused(window)))
             && self.state.editor().is_none()
-            && !self.is_modal()
+            && !self.is_held()
         {
             context.add(GRID);
         }
@@ -4108,6 +4132,22 @@ impl Workbook {
                 this.update_at_once(cx, GridState::escape);
             }
         }))
+        // While a calculation is under way they are for the text of an entry.
+        .on_action(cx.listener(|this, _: &Copy, _, cx| {
+            if !this.calculation_holds() {
+                this.copy(false, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &Cut, _, cx| {
+            if !this.calculation_holds() {
+                this.copy(true, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &Paste, _, cx| {
+            if !this.calculation_holds() {
+                this.paste_with(crate::state::PasteSpecial::default(), cx);
+            }
+        }))
         .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
             this.step_completion_or(-1, cx, |s| s.arrow(Direction::Up, false));
         }))
@@ -4151,8 +4191,6 @@ impl Workbook {
                 };
                 this.cell_context_menu(this.state.active(), &event, window, cx);
             }))
-            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
-            .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
             .on_action(cx.listener(|this, _: &Paste, _, cx| {
                 this.paste_with(crate::state::PasteSpecial::default(), cx);
             }))

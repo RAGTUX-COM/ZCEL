@@ -745,15 +745,17 @@ impl Workbook {
         let extend = event.modifiers.shift;
         match event.click_count {
             1 => match target {
-                TextTarget::Cell => self.update(cx, |s| s.place_caret(pos, extend)),
+                TextTarget::Cell => self.update_at_once(cx, |s| s.place_caret(pos, extend)),
                 _ => self.edit_text_of(target, cx, |b| b.move_to(pos, extend)),
             },
             2 => match target {
-                TextTarget::Cell => self.update(cx, |s| s.select_word_at(pos)),
+                TextTarget::Cell => self.update_at_once(cx, |s| s.select_word_at(pos)),
                 _ => self.edit_text_of(target, cx, |b| b.select_word_at(pos)),
             },
             _ => match target {
-                TextTarget::Cell => self.update(cx, |s| s.edit_text(TextBuffer::select_all)),
+                TextTarget::Cell => {
+                    self.update_at_once(cx, |s| s.edit_text(TextBuffer::select_all))
+                }
                 _ => self.edit_text_of(target, cx, TextBuffer::select_all),
             },
         }
@@ -781,7 +783,7 @@ impl Workbook {
             return;
         }
         match target {
-            TextTarget::Cell => self.update(cx, |s| s.place_caret(pos, true)),
+            TextTarget::Cell => self.update_at_once(cx, |s| s.place_caret(pos, true)),
             _ => self.edit_text_of(target, cx, |b| b.move_to(pos, true)),
         }
     }

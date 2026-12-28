@@ -84,7 +84,7 @@ ordinary code changes meet the optimised build before a tag.
   values, the status bar says "Calculate", and F9 or the next change goes
   on. This holds for F9, for typing, clearing, filling, pasting, inserting
   and deleting cells, for Undo, and for opening a file; a save waits for the
-  values.
+  values, and a text file saved after Esc says when some were not calculated.
 - A save asks before it goes over a file another program has written since
   zcel read or saved it, with Excel's choices: save a copy, or overwrite
   the changes. zcel looks as the save begins and again just before the

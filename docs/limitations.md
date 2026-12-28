@@ -435,7 +435,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   cells, a name, Calculation Options, a pivot table) or that Goal Seek or
   making a data table takes cannot be stopped, and the window waits for it.
   In Excel any key stops a calculation unless it is set otherwise; in zcel
-  Esc ends it, typing pauses it and moving about does neither. A formula cut
+  Esc ends it, typing pauses it and moving about does neither. A workbook
+  saved after Esc is calculated when it is opened, in Excel too, but CSV and
+  OpenDocument files hold the earlier values; for CSV zcel says so. A formula cut
   short starts from its beginning, so one that takes minutes alone needs
   them without a pause. The percentage counts formulas, not time. When
   the calculation of a file being opened is stopped, a FORECAST.ETS whose

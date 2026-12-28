@@ -201,6 +201,13 @@ impl Workbook {
             return;
         }
         let clip = self.copy_on(item.as_ref(), cx);
+        if self.is_calculating() && self.state.editor().is_some() {
+            // Into the text of the entry.
+            self.update_at_once(cx, |s| {
+                let _ = s.try_paste_from(clip, text.as_deref(), &special);
+            });
+            return;
+        }
         self.refusable_in_a_moment(cx, |s| s.try_paste_from(clip, text.as_deref(), &special));
     }
 

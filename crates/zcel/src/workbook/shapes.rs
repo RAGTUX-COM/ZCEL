@@ -221,7 +221,7 @@ impl Workbook {
     /// where it draws something, any other anywhere in its frame.
     pub(super) fn drawing_at(&self, position: Point<Pixels>) -> Option<DrawingId> {
         // Only shapes let a press through to what is under them.
-        if self.drawings.shapes.shown.is_empty() || self.is_modal() {
+        if self.drawings.shapes.shown.is_empty() || self.is_held() {
             return None;
         }
         let (dx, dy) = self.pane_shift();

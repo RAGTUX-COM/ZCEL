@@ -31,8 +31,12 @@ const TICK: Duration = Duration::from_millis(200);
 /// One under way on another thread. Dropped, it ends.
 pub(super) struct Calculating {
     run: CalcRun,
-    /// Whether what is left is not to be gone on with.
-    ended: bool,
+    /// Of the state it is of. Once that is another one, nothing it finds is
+    /// used.
+    revision: u64,
+    /// Set by Esc to the state it was pressed at: what is left of that one
+    /// is not to be gone on with.
+    ended: Option<u64>,
     /// Whether it lasted long enough to be told of.
     told: bool,
     _tasks: [Task<()>; 2],
@@ -50,6 +54,12 @@ struct TestMoment(Duration);
 
 #[cfg(test)]
 impl gpui::Global for TestMoment {}
+
+/// Every calculation goes on beside the window from here on.
+#[cfg(test)]
+pub(super) fn all_last_long(cx: &mut gpui::App) {
+    cx.set_global(TestMoment(Duration::ZERO));
+}
 
 /// In tests calculations have all the time they take, unless one sets a
 /// moment: how fast the machine is decides nothing.
@@ -84,21 +94,14 @@ impl Workbook {
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut GridState),
     ) {
-        if self.is_modal() {
+        if self.is_held() {
             return;
         }
         self.finish_crop(cx);
         let run = moment(cx).map(CalcRun::lasting);
-        self.apply(cx, |s| {
-            let before = s.revision();
-            match run {
-                Some(run) => run.watch(|| f(s)),
-                None => f(s),
-            }
-            // What was stopped with Esc goes on with the next change.
-            if s.revision() != before {
-                s.take_up_calculation();
-            }
+        self.apply(cx, |s| match run {
+            Some(run) => run.watch(|| f(s)),
+            None => f(s),
         });
     }
 
@@ -118,7 +121,8 @@ impl Workbook {
     pub(super) fn settle_calculation(&mut self, cx: &mut Context<Self>) {
         let typing = self.state.editor().is_some();
         if let Some(calculating) = &self.calculating {
-            if typing {
+            // It begins again when it has ended.
+            if typing || calculating.revision != self.state.revision() {
                 calculating.run.stop();
             }
             return;
@@ -166,7 +170,8 @@ impl Workbook {
         });
         self.calculating = Some(Calculating {
             run,
-            ended: false,
+            revision,
+            ended: None,
             told: false,
             _tasks: [work, telling],
         });
@@ -195,8 +200,9 @@ impl Workbook {
     /// `revision` found, all of it or as much as it came to.
     fn calculated(&mut self, revision: u64, was: Book, mut book: Book, cx: &mut Context<Self>) {
         // The task this is called from is dropped with it, and is at its
-        // end.
-        let ended = self.calculating.take().is_some_and(|c| c.ended);
+        // end. A change made since Esc has it go on.
+        let ended = self.calculating.take().and_then(|c| c.ended);
+        let ended = ended == Some(self.state.revision());
         self.state.take_results(revision, &was, &mut book);
         if ended {
             self.state.leave_calculation();
@@ -239,7 +245,7 @@ impl Workbook {
 
     fn end_own_calculation(&mut self) -> bool {
         if let Some(calculating) = &mut self.calculating {
-            calculating.ended = true;
+            calculating.ended = Some(self.state.revision());
             calculating.run.stop();
         }
         self.calculating.is_some()
@@ -327,7 +333,7 @@ mod tests {
     fn open(cx: &mut TestAppContext) -> (Entity<Workbook>, &mut VisualTestContext) {
         cx.update(|cx| {
             cx.bind_keys(key_bindings());
-            cx.set_global(TestMoment(Duration::ZERO));
+            super::all_last_long(cx);
         });
         cx.add_window_view(|window, cx| {
             let wb = Workbook::new(Book::new(), None, None, cx);
@@ -477,6 +483,244 @@ mod tests {
         pass(vcx, HELD);
         vcx.dispatch_action(InsertRows);
         assert_ne!(revision(vcx), before);
+    }
+
+    /// Everything an entry is made with is there while the calculation
+    /// pauses for it.
+    #[gpui::test]
+    fn an_entry_is_typed_as_ever_meanwhile(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        enter(vcx, "=A1*2");
+        assert!(calculates(&wb, vcx));
+        vcx.simulate_input("=A1+7");
+        vcx.simulate_input("8");
+        let text = |vcx: &VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let editor = wb.state.editor()?;
+                Some(editor.buffer.text().to_owned())
+            })
+        };
+        assert_eq!(text(vcx).as_deref(), Some("=A1+78"));
+        vcx.simulate_keystrokes("backspace");
+        assert_eq!(text(vcx).as_deref(), Some("=A1+7"));
+        vcx.simulate_keystrokes(primary("z"));
+        assert_eq!(text(vcx).as_deref(), Some(""));
+        vcx.simulate_keystrokes(primary("y"));
+        assert_eq!(text(vcx).as_deref(), Some("=A1+7"));
+        vcx.simulate_input("8");
+        // The formula bar's Enter.
+        press(&wb, vcx, "Enter");
+        assert_eq!(text(vcx), None);
+        pass(vcx, HELD * 3);
+        assert_eq!(shown(&wb, vcx, "A3"), "83");
+        // It stays on the cell. Its Cancel.
+        enter(vcx, "=A1*3");
+        assert!(calculates(&wb, vcx));
+        vcx.simulate_input("9");
+        press(&wb, vcx, "Cancel");
+        assert_eq!(text(vcx), None);
+        pass(vcx, HELD * 3);
+        assert_eq!(shown(&wb, vcx, "A3"), "15");
+        assert_eq!(shown(&wb, vcx, "A4"), "");
+    }
+
+    /// Presses the button drawn last called `name`.
+    fn press(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, name: &str) {
+        let presses = super::super::a11y_shell::seen::presses().into_iter();
+        let (_, press) = presses.rev().find(|(n, _)| n.as_ref() == name).unwrap();
+        wb.update_in(vcx, |wb, window, cx| press(wb, window, cx));
+        vcx.run_until_parked();
+    }
+
+    /// An entry its rule has a question about, asked while others are
+    /// worked out.
+    #[gpui::test]
+    fn the_answer_about_an_entry_is_taken_meanwhile(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        enter(vcx, "=A1*2");
+        assert!(calculates(&wb, vcx));
+        // One bracket too many: whether to take it out.
+        enter(vcx, "=A1+7)");
+        assert!(vcx.has_pending_prompt());
+        vcx.simulate_prompt_answer("Yes");
+        vcx.run_until_parked();
+        assert!(!vcx.has_pending_prompt());
+        assert!(wb.read_with(vcx, |wb, _| wb.state.editor().is_none()));
+        pass(vcx, HELD * 3);
+        assert_eq!(shown(&wb, vcx, "A3"), "12");
+    }
+
+    #[gpui::test]
+    fn one_of_an_earlier_state_does_not_go_on(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        pass(vcx, HELD * 2);
+        enter(vcx, "=A1*2");
+        let run = wb.read_with(vcx, |wb, _| wb.calculating.as_ref().unwrap().run.clone());
+        assert!(!run.is_stopped());
+        // No entry, for which it would pause.
+        wb.update(vcx, |wb, cx| {
+            wb.update_at_once(cx, |s| {
+                s.select(at("A1"), false);
+                s.delete();
+            });
+        });
+        assert!(run.is_stopped());
+        pass(vcx, HELD * 3);
+        assert_eq!(shown(&wb, vcx, "A2"), "0");
+    }
+
+    #[gpui::test]
+    fn a_change_just_after_escape_is_calculated(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        enter(vcx, "=A1*2");
+        vcx.simulate_keystrokes("escape");
+        // Before the calculation ended has put away its things.
+        vcx.simulate_keystrokes("f9");
+        pass(vcx, HELD * 3);
+        assert_eq!(shown(&wb, vcx, "A2"), "10");
+        assert_eq!(hint(&wb, vcx), None);
+    }
+
+    /// Commands that calculate where the window is drawn are changes too.
+    #[gpui::test]
+    fn what_escape_left_goes_on_with_any_command_that_calculates(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        enter(vcx, "=A1*2");
+        vcx.simulate_keystrokes("escape");
+        pass(vcx, HELD * 2);
+        assert_eq!(hint(&wb, vcx).as_deref(), Some("Calculate"));
+        // How a cell looks is none.
+        vcx.dispatch_action(super::super::styling::ToggleBold);
+        assert!(!calculates(&wb, vcx));
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| s.define_name("Rate", None, "=3").unwrap());
+        });
+        pass(vcx, HELD * 2);
+        assert_eq!(shown(&wb, vcx, "A2"), "10");
+        assert_eq!(hint(&wb, vcx), None);
+    }
+
+    /// A size dragged is the sheet's as it is dragged: without its step it
+    /// could not be undone.
+    #[gpui::test]
+    fn a_column_is_not_dragged_meanwhile(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        let width = |vcx: &VisualTestContext| wb.read_with(vcx, |wb, _| wb.state.col_width(0));
+        let before = width(vcx);
+        let drag = |vcx: &mut VisualTestContext, command: &str| {
+            wb.update_in(vcx, |wb, window, cx| {
+                let event = |x: f32| gpui::MouseDownEvent {
+                    position: gpui::point(gpui::px(x), gpui::px(0.)),
+                    click_count: 1,
+                    ..Default::default()
+                };
+                wb.resize_mouse_down(super::super::Line::Column(0), &event(100.), window, cx);
+                if command == "f9" {
+                    wb.update_at_once(cx, |s| s.type_text("=1+1"));
+                    wb.update_at_once(cx, |s| s.confirm(true));
+                }
+                let moved = gpui::MouseMoveEvent {
+                    position: gpui::point(gpui::px(150.), gpui::px(0.)),
+                    pressed_button: Some(gpui::MouseButton::Left),
+                    ..Default::default()
+                };
+                wb.on_mouse_move(&moved, window, cx);
+                wb.end_drag((false, false), cx);
+            });
+        };
+        enter(vcx, "=A1*2");
+        assert!(calculates(&wb, vcx));
+        drag(vcx, "");
+        assert_eq!(width(vcx), before);
+        pass(vcx, HELD * 2);
+        // One begun before the calculation is made whole.
+        drag(vcx, "f9");
+        assert!(calculates(&wb, vcx));
+        assert_eq!(width(vcx), before + 50.);
+        vcx.simulate_keystrokes(primary("z"));
+        assert_eq!(width(vcx), before);
+    }
+
+    /// What opens a dialog or acts from a pane, however it is reached.
+    #[gpui::test]
+    fn dialogs_and_panes_wait_for_it(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        pass(vcx, HELD * 2);
+        let sheet = wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| drop(s.add_watches("A1")));
+            wb.state.sheet()
+        });
+        enter(vcx, "=A1*2");
+        assert!(calculates(&wb, vcx));
+        let act = |vcx: &mut VisualTestContext| {
+            wb.update_in(vcx, |wb, window, cx| {
+                wb.task_panes.watch = Some((sheet, at("A1")));
+                wb.delete_watch(cx);
+                wb.open_define_name(window, cx);
+                (wb.state.watches().len(), wb.modal_dialog_open())
+            })
+        };
+        assert_eq!(act(vcx), (1, false));
+        pass(vcx, HELD * 2);
+        assert_eq!(act(vcx), (0, true));
+    }
+
+    /// Whole lines, and cells one by one with Ctrl.
+    #[gpui::test]
+    fn cells_are_selected_with_the_mouse_meanwhile(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "=1+1");
+        assert!(calculates(&wb, vcx));
+        wb.update_in(vcx, |wb, window, cx| {
+            let line = super::super::Line::Column(2);
+            let press = |control: bool| gpui::MouseDownEvent {
+                click_count: 1,
+                modifiers: gpui::Modifiers {
+                    control,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            wb.header_mouse_down(line, &press(false), window, cx);
+            assert_eq!(wb.state.selection().start.to_string(), "C1");
+            assert!(wb.state.selection().rows() > 1000);
+            wb.cell_mouse_down(at("B2"), &press(false), window, cx);
+            wb.cell_mouse_down(at("D4"), &press(true), window, cx);
+            assert!(wb.state.several_areas());
+            wb.end_drag((false, false), cx);
+        });
+        assert!(calculates(&wb, vcx));
+    }
+
+    #[gpui::test]
+    fn a_text_file_saved_with_earlier_values_says_so(cx: &mut TestAppContext) {
+        let dir = Folder::new("save-stopped");
+        let path = dir.join("Book.csv");
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        enter(vcx, "=A1*2");
+        pass(vcx, HELD * 2);
+        vcx.simulate_keystrokes("up up");
+        enter(vcx, "6");
+        vcx.simulate_keystrokes("escape");
+        pass(vcx, HELD * 2);
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.save_to(path.clone(), window, cx).detach();
+        });
+        vcx.run_until_parked();
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(written.lines().collect::<Vec<_>>(), ["6", "10"]);
+        let said = wb.read_with(vcx, |wb, _| {
+            wb.notice.as_ref().map(|n| n.text.clone()).unwrap()
+        });
+        assert!(said.contains("not calculated"), "{said}");
     }
 
     #[gpui::test]
