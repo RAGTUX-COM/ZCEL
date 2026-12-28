@@ -817,8 +817,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   other mixtures are in Excel; that one was not asked of Excel.
   Accounting's list offers the dollar and not Excel's other currencies.
 - **Orientation.** Home > Orientation sets the angle, toggles it off
-  when chosen again and writes it to the file, but the grid still draws
-  turned and stacked text level (see Text drawing below).
+  when chosen again and writes it to the file. Wrapped text standing
+  upright in a fixed-width font can give a row one line less than Excel
+  does, and rows of level text keep their own rule on a screen that is not
+  at 100%, where Excel's differ by a pixel.
 - **AutoFit, Default Width, Move or Copy.** AutoFit Column Width
   measures with zcel's own text shaping, so a column may come out a
   pixel or two from Excel's. Default Width refuses 0, where Excel hides
@@ -914,7 +916,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   end a line, which is not always where Excel's do, and Excel's fitted rows sometimes keep a
   blank line that zcel's do not. Fitted rows come out up to about 4%
   taller than Excel's.
-- **Text drawing.** Rotated text is kept but drawn level. An underline of
+- **Text drawing.** Turned text follows Excel's to a pixel or two; its
+  letters are drawn as outlines, without the hints that sharpen level text.
+  An underline of
   justified or distributed text stops between the words it spreads, and
   text distributed from the top of a cell to its bottom is drawn as
   centred. A plain double underline is drawn as one thick line under
@@ -2149,7 +2153,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - SVG pictures are left out of printed pages.
 - Rich text prints as one run. There is no complex-script shaping or
   right-to-left text. CFF-outline fonts are passed over for TrueType ones.
-- Rotated text is level in the print preview, though turned in the PDF.
+- The sides and fills of a bordered cell with turned text print upright,
+  where Excel and the sheet on the screen have them lean with the text.
 - A gradient fill prints in strips of one colour, at most 64 across a
   cell.
 - Dates in headers and footers print as `yyyy-mm-dd`.

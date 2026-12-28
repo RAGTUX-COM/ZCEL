@@ -359,6 +359,11 @@ impl Workbook {
         let Some(at) = self.shell.at else {
             return false;
         };
+        if keystroke.key == "f10" && keystroke.modifiers.shift && at.pane() == Pane::Status {
+            self.shell.at = None;
+            self.open_stats_picker_by_keys(window, cx);
+            return true;
+        }
         match key {
             Key::Pass => return false,
             Key::Other => {

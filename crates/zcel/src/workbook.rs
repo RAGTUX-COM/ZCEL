@@ -1106,7 +1106,7 @@ impl Workbook {
             scroll_repeat: None,
             control_ui: form_controls::ControlUi::default(),
             tab_ratio: h_scroll::TAB_RATIO,
-            stats_shown: status::default_stats(),
+            stats_shown: settings::status_stats(),
             stats_due: None,
             frame_stats: Default::default(),
             zoom_track_left: None,

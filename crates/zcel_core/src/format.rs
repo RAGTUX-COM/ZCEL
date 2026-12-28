@@ -584,6 +584,25 @@ impl NumberFormat {
         self.render(n, system).text
     }
 
+    /// What the status bar shows for `n`, an average or a sum of cells,
+    /// under the format of the active cell, as Excel 365 has it: times are
+    /// hours that go on past a day, minutes and seconds whatever parts of
+    /// a time the format has, a zero the format has no digits for is 0,
+    /// and `None` is a number it shows nothing for or cannot show, a sum
+    /// of dates past the calendar's end.
+    pub fn summary(&self, n: f64, system: DateSystem) -> Option<String> {
+        if self.is_date() && !self.has_calendar_date() {
+            return (n >= 0.).then(|| Self::new("[h]:mm:ss").format_in(n, system));
+        }
+        // The room a format keeps for a bracket shows nowhere at the end.
+        let mut text = self.format_in(n, system);
+        text.truncate(text.trim_end().len());
+        if n == 0. && !text.contains(|c: char| c.is_ascii_digit()) {
+            return Some("0".to_owned());
+        }
+        (!text.is_empty() && !text.starts_with("###")).then_some(text)
+    }
+
     /// What text shows as under the format: inside the format's text
     /// section, which is the fourth section whatever it holds (`"none"`
     /// alone shows every text as none, an empty one shows nothing) or,
@@ -2513,6 +2532,41 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_status_bar_shows_numbers_as_excels_does() {
+        // Averages and sums read off the status bar of Excel 365.
+        let shown = |code: &str, n: f64| {
+            let text = NumberFormat::new(code).summary(n, DateSystem::From1900);
+            text.unwrap_or_default()
+        };
+        for (code, n, text) in [
+            ("$#,##0.00", 103.75, "$103.75"),
+            ("m/d/yyyy", 135_011., "8/23/2269"),
+            ("m/d/yyyy h:mm", 45_004.166_666_666_6, "3/19/2023 4:00"),
+            ("General", 1_000_003. / 3., "333334.3333"),
+            ("General", 123_456_789_015., "1.23457E+11"),
+            ("0.00%", 0.655, "65.50%"),
+            (
+                "_($* #,##0.00_);[Red]_($* (#,##0.00);_($* \"-\"??_);_(@_)",
+                -13.,
+                " $(13.00)",
+            ),
+            ("h:mm", 2.15, "51:36:00"),
+            ("h:mm AM/PM", 2.15 / 3., "17:12:00"),
+            ("mm:ss", 2.15, "51:36:00"),
+            ("h:mm", -1.25, ""),
+            ("# ?/?", 3.75, "3 3/4"),
+            ("0.00E+00", 528., "5.28E+02"),
+            ("@", 18., "18"),
+            ("m/d/yyyy", 5_915_997., ""),
+            ("0\" units\"", 19., "19 units"),
+            (";;;", 19., ""),
+            ("0.00;-0.00;\"zero\"", 0., "0"),
+        ] {
+            assert_eq!(shown(code, n), text, "{code} of {n}");
+        }
+    }
 
     fn f(code: &str, n: f64) -> String {
         NumberFormat::new(code).format(n)

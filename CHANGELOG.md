@@ -25,6 +25,7 @@ and their files can rely on.
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
+    `status-bar` (the statistics it shows, or `none`),
     `custom-lists` (the lists of the Custom Lists dialog),
     `user-name` (Options > General > User name),
     `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
@@ -76,6 +77,18 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Turned and stacked text is drawn turned in the sheet, at any angle, over
+  the cells beside it as Excel draws it: wrapped, shrunk, in runs, merged
+  and aligned both ways. The sides and the fill of a cell with borders lean
+  with its text. Setting an angle or typing grows the row to the height
+  Excel gives it, unless somebody set the row's height; opening a file
+  changes no height.
+- The status bar shows the average, the least, the largest and the sum of
+  the selection in the active cell's number format, as Excel does. A right
+  click anywhere on it, or Shift+F10 on its controls, chooses which are
+  shown, and the choice is kept (`status-bar` in the settings).
+- Long text whose column is scrolled out of sight, or that the freeze line
+  cuts, shows where it runs on over the empty cells in view.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature

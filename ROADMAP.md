@@ -9319,20 +9319,38 @@ places at every scale.
   apart from what is saved); hashes at 100% to 150% where the text is a
   hair wider than its column, as zcel's digits are not whole pixels; and
   a measurement of Excel at any scale but 175%.
-- **M** C2. Turned and stacked text on the grid. Excel draws it turned,
+- **M** ~~C2. Turned and stacked text on the grid. Excel draws it turned,
   spills it over borders at an angle, and grows the row to fit. zcel draws
   it level, though its PDF pages turn it, and does not grow the row, so
-  the PDF cuts it. Needs: glyphs drawn turned (as chart axes do it, if
-  they do; else through a path), row heights that count the angle, and
-  the slanted borders and fills. Test: row heights against Excel's for 45,
-  90, -90 and stacked, and a picture through F1. Files: the grid's
-  drawing in `zcel/src/`, `state/sizes.rs` (the row fit).
-- **S** C3. Status bar results in the active cell's number format, as
+  the PDF cuts it. Test: row heights against Excel's for 45, 90, -90 and
+  stacked, and a picture through F1.~~ Done 2026-12-28:
+  `zcel_core/src/turned.rs` places the lines of a turned cell for the
+  sheet and the pages alike, and `workbook/turned.rs` draws them, a letter
+  at a time from its outline, as GPUI sets text level only (chart axes and
+  the print preview draw theirs the same way now). An edge between two
+  cells leans as the one at its right does, or else as the one at its
+  left, and the fills on both sides follow it, as measured in Excel. Row
+  heights are held to 624 of Excel's (Calibri, Segoe UI and Courier New,
+  13 settings of the angle; `tools/themes/turned-row-heights.tsv`):
+  616 are the same and eight a pixel off. A file's heights stay until the
+  row's turned contents change. Text runs on from cells out of sight too,
+  on each side of the freeze line where that pane has them
+  (`workbook/run_on.rs`), which was not in the plan. A window of 1700 by
+  1080 at 175%, every cell in it turned and scrolling, takes 25 to 32 ms a
+  frame where the same sheet drawn level took 14 to 23 (optimised, with
+  debug assertions on). Left: borders and fills that lean on printed
+  pages, and turned cells laid out once and not on every frame, if sheets
+  full of them turn up.
+- **S** ~~C3. Status bar results in the active cell's number format, as
   Excel shows them ("Sum: 10,520.00 €"), and a menu on the status bar
   that chooses which are shown (Numerical Count, Minimum and Maximum
   too). Test: the bar's text for a currency, a date and a General
-  selection. Files: `zcel/src/workbook/status.rs`,
-  `state/stats.rs`.
+  selection.~~ Done 2026-12-28: `NumberFormat::summary` has what Excel's
+  bar was seen to do with some thirty formats: times are `[h]:mm:ss` whatever the
+  format, and a number the format cannot show, a sum of dates past the
+  year 9999, is left out. The menu opens from anywhere on the bar and its
+  choice is kept in the settings. Left: Excel's other status bar items
+  (Caps Lock, Zoom and so on) and its copying of a result by a click.
 
 ### 0.5-D. Every day, by key and mouse
 

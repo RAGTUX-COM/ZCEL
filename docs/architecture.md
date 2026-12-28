@@ -547,7 +547,16 @@ in a row reduced to one blank element for hit testing
 text, data bars, icons and links are full elements (`render_cell`). Text
 overflowing into empty neighbours, borders, filter buttons, sparklines
 and drawings are drawn as layers above the cells. `ZCEL_FRAME_STATS=1`
-prints frame timings (`workbook/frames.rs`).
+prints frame timings (`workbook/frames.rs`). Text runs on from cells out
+of sight too: each pane lays a text out where it has the cell
+(`workbook/run_on.rs`).
+
+GPUI sets text level only. Turned text is placed by `zcel_core::turned`,
+for the grid and the printed pages, and `workbook/turned.rs` paints it on
+the plain cells' canvas letter by letter, from outlines `zcel_io::raster`
+turns and that are kept as small pictures by font, size and angle. It also
+works out which edges between cells lean with their text; `plain.rs` fills
+the cells between those, and `border_lines.rs` leaves their lines to it.
 
 Everything is placed by four functions of `GridState`: `row_offset` and
 `col_offset` (where a line starts in the cell area) and `row_span` and
