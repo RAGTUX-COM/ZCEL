@@ -212,7 +212,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   title of a chart that is the name of its only series becomes words, and no
   longer changes with the series; a chart series that reads a name reads the
   cells the name stands for, or keeps its last values where the name is of no
-  cells, as in Excel's `.ods`. Some of a chart is written in words only
+  cells, as in Excel's `.ods`; a cell with an empty text in it is an empty one
+  when the file is opened, so that COUNTA no longer counts it, and Excel reads
+  a tab in a text as a space, both as in its own `.ods`. Some of a chart is
+  written in words only
   LibreOffice and zcel know, and Excel passes over it as it does in
   LibreOffice's files: turned text, where a data label was moved to, a title
   or legend that lies over the plot, how far a trendline goes past the

@@ -521,6 +521,61 @@ though nothing was scrolled away. Left:
 - Dragging the edge of one of several selected columns or rows sizes that
   one only, and no tip says the size (S).
 
+### What breaks where the branches meet, 2026-12-28
+
+Thirty jobs that each cross several of the branches merged on December 27
+and 28 were done by script in the app's window: typed, clicked, saved in
+four formats, undone to the start and redone. Excel read the 119 files and
+calculated them. What was small is mended (see `CHANGELOG.md`). Left, the
+most harmful first; "seen in Excel" means that Excel read the file or was
+asked, the rest was seen in zcel alone:
+
+1. **Copying in a filtered list takes the hidden rows.** Type `k`, `a`,
+   `b`, `a` in A1:A4 and numbers beside them, filter A for `a`, select
+   B2:B4, Ctrl+C, select E1, Ctrl+V: three cells come, with the hidden one
+   between them. Microsoft documents that Excel copies the visible rows of a
+   filtered list. Format Painter does the same as Copy here. Not asked in
+   Excel, as that needs its clipboard (M).
+2. **Replace in a selection changes the hidden rows of a filtered list.**
+   The same list, select B2:B4, Ctrl+H, replace `2` by `9`, Replace All.
+   Excel leaves the hidden row alone (seen in Excel) (S).
+3. **The formulas of conditional formats and data validation refuse R1C1
+   references in a workbook in A1.** `=C>5` or `=R1C1>5` there: Excel
+   takes both as references. Before, zcel took them and Excel refused the
+   whole file (seen in Excel) (S).
+4. **Inserting rows in a filtered list counts the hidden ones.** Filter as
+   above, select rows 2 to 4, of which row 3 is hidden, Ctrl+Shift+=:
+   three rows are inserted; Excel inserts as many as are to be seen (seen
+   in Excel) (S).
+5. **Commands typed while a long calculation runs are dropped.** While the
+   status bar says "Calculating", Ctrl+B or Ctrl+C does nothing and says
+   nothing. Excel does not answer meanwhile and carries keys out
+   afterwards. A key pressed right after an entry that calculates longer
+   than 0.3 s is lost this way: enter a number many formulas read, then
+   Ctrl+B at once, and the cell is not bold. `docs/architecture.md`, "Long
+   calculations", has the design; a notice, or a queue of the commands,
+   would do (M).
+6. **Stock charts with volumes in `.xls`** open in Excel as lines or as
+   mixed charts, and smooth scatter lines without marks as straight
+   ones. Save `chart-ods.xlsx` and `chart-ods-more.xlsx` of the fixtures as
+   `.xls` (seen in Excel) (M).
+7. **Conditional formats in `.xls`.** Of the 13 rules of the fixture
+   `cf-options.xlsx` 11 arrive, of the 12 in `cf-shown.xlsx` 11 (seen in
+   Excel). Which are left out and whether Excel would keep them was not
+   looked into (S).
+8. **Notes in `.ods`** stand a row lower in Excel than they did, and a link
+   over three cells becomes three links (seen in Excel) (S).
+
+Where commands were given one after another without waiting, and every
+calculation was made to go on beside the window, all jobs ended with the
+same files but for the commands of item 5.
+
+**Speed**, optimised builds, other builds running on the machine. A million
+cells saved: 4.17 to 4.34 s before the merges of December 27, 4.83 to
+5.18 s after them, 4.40 to 4.55 s now. The half second came with the row
+heights and column widths kept as the file had them, which wrote and packed
+every sheet twice; it now does so only for sheets that have some.
+
 ### Counts of the 0.5 plan
 
 | Group | S | M | L | Items |

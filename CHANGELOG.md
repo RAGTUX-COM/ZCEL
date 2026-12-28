@@ -1222,6 +1222,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A formula that gives a function by its name, such as
+  `=GROUPBY(A1:A9,B1:B9,SUM)` or `=MAP(A1:A3,SQRT)`, works in Excel after
+  saving as `.ods`. It was `#NAME?` or `#VALUE!`.
 - A formula that says `=R2C2`, `=R*2` or `=C` in a workbook in A1 means
   the cells it names in the R1C1 style, as in Excel, in cells, in names
   and in Go To. It was `#NAME?`, and Excel refused to open the whole
