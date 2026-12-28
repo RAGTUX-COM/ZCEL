@@ -14,6 +14,9 @@ mod looks;
 mod numbers;
 mod page;
 mod rules;
+mod shapes;
+
+pub(super) use shapes::natural_size;
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -23,6 +26,7 @@ use std::rc::Rc;
 
 use zcel_core::DateSystem;
 use zcel_core::formula::{StructuredRef, map_structured, quote_sheet_name};
+use zcel_core::shape::ShapeTheme;
 
 use super::super::model::attr;
 use super::super::source::{
@@ -37,7 +41,7 @@ use cells::Strings;
 use looks::Styles;
 
 /// The namespaces all parts declare.
-const SPACES: &str = r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" xmlns:ooo="http://openoffice.org/2004/office" xmlns:tableooo="http://openoffice.org/2009/table" xmlns:calcext="urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" xmlns:css3t="http://www.w3.org/TR/css3-text/" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" office:version="1.3""#;
+const SPACES: &str = r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:chart="urn:oasis:names:tc:opendocument:xmlns:chart:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:number="urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0" xmlns:of="urn:oasis:names:tc:opendocument:xmlns:of:1.2" xmlns:ooo="http://openoffice.org/2004/office" xmlns:tableooo="http://openoffice.org/2009/table" xmlns:drawooo="http://openoffice.org/2010/draw" xmlns:calcext="urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" xmlns:css3t="http://www.w3.org/TR/css3-text/" xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" office:version="1.3""#;
 const DECLARATION: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
 const KIND: &str = "application/vnd.oasis.opendocument.spreadsheet";
 
@@ -517,6 +521,8 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         theme.as_deref(),
     );
     drop(style_root);
+    let shape_theme = shapes::theme(theme.as_deref());
+    let colors = styles.theme();
     let strings = Strings::read(&archive);
     if strings.phonetic {
         lost.add("phonetic guides");
@@ -563,6 +569,9 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         formats: HashMap::new(),
         objects: drawings::Objects::default(),
         shown: 0,
+        linked: 0,
+        shapes: shape_theme,
+        colors,
         names: &names,
         sheet_names: sheets.iter().map(|s| s.name.as_str()).collect(),
     };
@@ -663,6 +672,10 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         zip.start_file(name.as_str(), packed).map_err(failed)?;
         let copied = archive.stream(source, |r| std::io::copy(r, &mut zip));
         copied.transpose()?;
+    }
+    for (name, data) in &objects.made {
+        zip.start_file(name.as_str(), stored).map_err(failed)?;
+        zip.write_all(data)?;
     }
     let mut listed = String::new();
     let objects = objects.listed();
@@ -783,9 +796,6 @@ fn unsaid(archive: &Archive, sheets: &[Sheet], lost: &mut Lost) {
         if setup.is_some_and(|p| is_set(p, "blackAndWhite", false)) {
             lost.add("printing in black and white");
         }
-        if sheet.root.child("picture").is_some() {
-            lost.add("the backgrounds of sheets");
-        }
         if sheet.root.child("legacyDrawingHF").is_some() {
             lost.add("pictures in headers and footers");
         }
@@ -848,8 +858,14 @@ struct Writer<'a> {
     pages: page::Pages,
     formats: HashMap<u32, Rc<cells::Shown>>,
     objects: drawings::Objects,
-    /// How many pictures and charts there were.
+    /// How many drawings there were.
     shown: usize,
+    /// How many empty cells have links.
+    linked: u32,
+    /// What of the theme shapes take, and its colours in the order files
+    /// number them.
+    shapes: ShapeTheme,
+    colors: [u32; 12],
     names: &'a [Name],
     sheet_names: Vec<&'a str>,
 }

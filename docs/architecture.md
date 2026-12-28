@@ -109,7 +109,8 @@ does not model and what was not understood, so the user is told once.
   pull reader (`ods/xml.rs`) that knows no entities but XML's own, and
   writes the same package; `ods/formula.rs` turns OpenFormula into
   Excel's formulas, and the other files each write one part of it (looks,
-  number formats, rules, pages, drawings, charts). Repeated rows and cells
+  number formats, rules, pages, drawings, shapes and the formulas of
+  their outlines, charts). Repeated rows and cells
   stay runs, clipped to the grid, and are written out up to a limit.
 - The converters take their files as untrusted: every read is checked
   (`binary/reader.rs`), what a record repeats or points at is read once,

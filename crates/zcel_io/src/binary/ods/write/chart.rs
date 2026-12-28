@@ -474,7 +474,15 @@ pub(super) fn document(
             "",
         ),
     ] {
-        if node.is_none() && (name == "secondary-y" || (round && inner.is_empty())) {
+        if node.is_none() && name == "secondary-y" {
+            continue;
+        }
+        if node.is_none() && round && inner.is_empty() {
+            // Of a pie without both axes Excel shows nothing.
+            let _ = write!(
+                body,
+                r#"<chart:axis chart:dimension="{dimension}" chart:name="{name}"/>"#
+            );
             continue;
         }
         let empty = Node::default();

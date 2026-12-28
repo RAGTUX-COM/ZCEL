@@ -390,6 +390,7 @@ pub(super) fn draw(
             Key::Box(surface) => {
                 let surface = Surface {
                     shadow: None,
+                    glow: None,
                     // A line that only parts slices is not seen.
                     line: surface
                         .line

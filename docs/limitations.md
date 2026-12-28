@@ -89,60 +89,94 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   refused and zcel offers a `.xlsx` name instead.
 - **Data-loss risk: saving as `.xlsb`.** The file holds what the `.xlsx`
   would, except for these, which Excel's own `.xlsb` files do hold:
-  PivotTables (their cells stay, as plain values and formats), slicers and
-  timelines, data connections, scenarios, custom views, the sort a table
-  or sheet remembers, embedded objects, links to other programs, pictures
-  and data types in cells and the errors newer than the format, such as
-  `#SPILL!` (which become `#VALUE!`), phonetic guides, ActiveX controls,
-  the cells of an array formula past the two million a sheet's arrays are
-  written out for (they keep their values), sheets of macros and dialogs, and the newer kind of password on a chart
-  sheet. zcel says which of them a workbook has and asks before it saves,
-  each time, also for what it left out when it opened the `.xlsb` it
-  saves into; Excel, which loses nothing, does not ask.
-- **Data-loss risk: what the `.xlsb` question does not name.** Phonetic
-  guides in notes are left out of an `.xlsb` without a word.
-- **Data-loss risk: saving as `.ods`.** Much of a workbook has no place in
-  the format, for Excel either. Not in the file are: shapes, text boxes,
-  form controls and embedded objects, PivotTables, slicers and what-if
-  tables (their cells stay, as plain values), charts of the newest kinds
-  and diagrams, sparklines, macros, scenarios, data connections, links to
-  other files (the values of formulas with one stay) and names for them,
-  pictures and data types in cells, errors such as `#SPILL!` (which
-  become `#VALUE!`), backgrounds of sheets, the styles of
-  tables, patterns and gradients of fills, how pictures are cropped,
-  turned, recoloured, outlined and given effects, pictures in headers and
-  footers, checkboxes in cells (which stay `TRUE` and `FALSE`), a link's
-  screen tip, links on empty cells, the company and the manager among the
-  properties, the advice to open the workbook read-only and the password
-  to modify it, manual calculation, whether an outline's summary rows are
-  above, phonetic guides, custom views, the sort a table or sheet remembers, panes that
-  are split and not frozen, and the ranges of a protected sheet that may
-  be edited. Names of tables in formulas become cells, conditional formats
-  stop at the first rule that holds, formulas that spill become arrays of
-  the size they had, threads of comments become notes, and a sheet only a
-  macro can show becomes a hidden one. Colour scales,
-  data bars and icon sets are written in LibreOffice's way, which Excel
-  does not read. Saving in place asks each time, as Excel does; Save As
-  asks only when something is left out, and names each of the things
-  above that the workbook has, where Excel does not ask. Not named in the
-  question, since nearly every workbook has them or little is lost: theme
-  colours become plain ones; what of a chart is neither its kind, its
-  cells, its titles, its legend, its axes nor its colours is left out; a
-  chart series that reads a name reads the cells the name stands for, or
-  keeps its last values where the name is of no cells, as in Excel's
-  `.ods`. A cell with an error is written as Excel writes it, with a kind
-  of value (`error`) that ODF does not list. A workbook with a password, to open it or on a
-  protected sheet, is refused, as in Excel.
-- **Data-loss risk: converting `.ods` to `.xlsx`.** An `.ods` workbook is
-  read much like the `.xlsx` Excel saves of it, except for these, which the
-  `.xlsx` you save does not contain: shapes, text boxes and form controls,
-  PivotTables and what-if tables (their cells stay, as plain values), links
-  to other files (the last values stay), macros, tracked changes and the
-  passwords of protected sheets, which are then protected without one. The
-  message shown on opening names those the file has. Cells past Excel's
-  last row or column are left out, and of cells that a file only repeats,
-  those past about three million. An `.ods` file with a password to open
-  is refused.
+  PivotTables of a cube or a Data Model (their cells stay, as plain
+  values and formats) with their slicers and timelines, the connections
+  through which a Data Model has its data, but for those to cells of the
+  workbook, embedded objects, links to other programs, pictures and data
+  types in cells and the errors newer than the format, such as `#SPILL!`
+  (which become `#VALUE!`), ActiveX controls, the cells of an array
+  formula past the two million a sheet's arrays are written out for
+  (they keep their values), scenarios with more than 32 cells and what a
+  value in one has past 255 letters (Excel refuses the first in an
+  `.xlsx` too, and cuts the second), sheets of macros and dialogs, and
+  the newer kind of password on a chart sheet. zcel says which of them a
+  workbook has and asks before it saves, each time, also for what it
+  left out when it opened the `.xlsb` it saves into; Excel, which loses
+  nothing, does not ask.
+- **Sources of Consolidate in an `.xlsb` file.** Excel notes beside each
+  range that Data > Consolidate remembers the file it is in, also when that
+  is the workbook itself. zcel does not compare that with the name of the
+  file, so it takes the ranges for another workbook's: the dialog starts
+  empty, and what Excel wrote stays in the file.
+- **Refreshing PivotTables of an `.xlsb` file.** A PivotTable zcel made or
+  changed is refreshed when Excel opens the file. In an `.xlsx` zcel notes
+  whether you asked for that yourself; an `.xlsb` has no place for the
+  note, so there PivotTable Options shows Refresh data when opening the
+  file as chosen.
+- **Data-loss risk: saving as `.ods`.** Much of a workbook has no place in the
+  format, for Excel either. Not in the file are: form controls and embedded
+  objects, PivotTables, slicers and what-if tables (their cells stay, as plain
+  values), charts of the newest kinds and diagrams, sparklines, macros,
+  scenarios, data connections, links to other files (the values of formulas
+  with one stay) and names for them, pictures and data types in cells, errors
+  such as `#SPILL!` (which become `#VALUE!`), the styles of tables, patterns
+  and gradients of fills, pictures in headers and footers, checkboxes in cells
+  (which stay `TRUE` and `FALSE`), a link's screen tip, links on empty cells
+  past 50,000 of them, the company and the manager among the properties, the
+  advice to open the workbook read-only and the password to modify it, manual
+  calculation, whether an outline's summary rows are above, phonetic guides,
+  custom views, the sort a table or sheet remembers, panes that are split and
+  not frozen, and the ranges of a protected sheet that may be edited. Of
+  shapes these are left out: glows, reflections, soft edges and 3-D looks,
+  lines of several strokes, WordArt's forms and the outlines and gradients of
+  its letters, columns of text, the links of shapes and pictures, and of the
+  text in them, the cell a shape takes its text from, highlighted letters,
+  small capitals, underlines other than one or two lines, text that runs from
+  the right, what of a shape or picture is locked, the handles that change the
+  form of a freeform, and that a hidden shape would not be printed if it was
+  shown; an equation becomes text, a pattern a picture of it, and letters made
+  smaller to fit stay as small as they are. A picture kept as drawn lines
+  (SVG) is only the image beside them. Of pictures, the form one is cut to and
+  recolouring other than brightness, contrast, greyscale and black and white
+  at the half are left out. Names of tables in formulas become cells,
+  conditional formats stop at the first rule that holds, formulas that spill
+  become arrays of the size they had, threads of comments become notes, and a
+  sheet only a macro can show becomes a hidden one. Colour scales, data bars
+  and icon sets are written in LibreOffice's way, which Excel does not read.
+  Saving in place asks each time, as Excel does; Save As asks only when
+  something is left out, and names each of the things above that the workbook
+  has, where Excel does not ask. Not named in the question, since nearly every
+  workbook has them or little is lost: theme colours become plain ones; what
+  of a chart is neither its kind, its cells, its titles, its legend, its axes
+  nor its colours is left out (shadows, glows, transparency, the kinds of
+  markers, turned text, slices pulled out, callouts, and labels with words of
+  their own or from cells); a chart series that reads a name reads the
+  cells the name stands for, or keeps its last values where the name is of no
+  cells, as in Excel's `.ods`. A cell with an error is written as Excel writes
+  it, with a kind of value (`error`) that ODF does not list. That a shape,
+  picture or chart sizes with its cells or is not printed is written for
+  LibreOffice and zcel; Excel passes over it, and the drawing keeps its size.
+  Pictures behind the cells of a sheet are written as Excel writes them,
+  though Excel does not read them again. A workbook with a password, to open
+  it or on a protected sheet, is refused, as in Excel.
+- **Data-loss risk: converting `.ods` to `.xlsx`.** An `.ods` workbook is read
+  much like the `.xlsx` Excel saves of it, except for these, which the `.xlsx`
+  you save does not contain: form controls, the links of shapes and pictures,
+  the text of lines and of pictures, tables in text boxes, reflections, 3-D
+  looks, letters drawn along a path, slants, fading that is a gradient,
+  columns of text and highlighted letters, that a shape is behind the cells,
+  that one is only printed or that a member of a group is not, PivotTables and
+  what-if tables (their cells stay, as plain values), links to other files
+  (the last values stay), macros, tracked changes and the passwords of
+  protected sheets, which are then protected without one. The message shown on
+  opening names those the file has. Cells past Excel's last row or column are
+  left out, and of cells that a file only repeats, those past about three
+  million; of links, those past the 65,530 a sheet of Excel's can have. An
+  `.ods` file with a password to open is refused. A shape that is neither one
+  of Excel's presets by name nor a rectangle becomes a freeform, as in Excel.
+  Named there too: the lines a shape is hatched with become the pattern
+  nearest to them, and a gradient of LibreOffice's that is oval or square one
+  that is round or rectangular.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,
@@ -161,16 +195,17 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   published description, which could not be checked against Excel: it
   blocks them (Trust Center > File Block). Workbooks of Excel 4.0
   (`.xlw`), which hold their sheets another way, are refused.
-- **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook is
-  read like the `.xlsx` Excel saves of it, with its charts, pictures,
+- **Data-loss risk: converting `.xlsb` to `.xlsx`.** An `.xlsb` workbook
+  is read like the `.xlsx` Excel saves of it, with its charts, pictures,
   shapes and macros, except for these, which the `.xlsx` you save does
-  not contain: PivotTables (their cells stay, as plain values and
-  formats) and slicers, connections and queries, custom views, the sort a
-  table or sheet remembers, phonetic guides, and
-  which Windows accounts may edit a protected range without its password.
-  Form controls of an `.xlsb` are not drawn; the `.xlsx` you save has
-  them, and Excel shows them. A formula zcel cannot decode keeps its
-  value. The message shown on opening names those the file has.
+  not contain: PivotTables of a cube or a Data Model (their cells stay,
+  as plain values and formats) with their slicers and timelines, the
+  connections through which a Data Model has its data, but for those to
+  cells of the workbook, and which Windows accounts may edit a protected
+  range without its password. Form controls of an `.xlsb` are not drawn;
+  the `.xlsx` you save has them, and Excel shows them. A formula zcel
+  cannot decode keeps its value. The message shown on opening names
+  those the file has.
 - **Data-loss risk: saving as CSV or TSV.** A delimited file holds one sheet
   of values. Saving writes the current sheet's displayed values only:
   other sheets, formulas, formatting and merges are not written. A number
@@ -1506,8 +1541,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   one colour; an inner shadow, a bevel and the light on a contour are not
   drawn, nor is a picture used as a fill, which leaves the series' own
   colour; patterns of dots and shapes are one colour between their two;
-  letters are not spaced out, and the labels of an axis are level however
-  Excel has them turned (axis titles and data labels are turned). The theme's dark 2
+  letters are not spaced out, and letters one under another are drawn
+  level. The theme's dark 2
   and light 2 are Office's whatever the workbook's. An element shown on
   a chart that did not have it has the chart's plain text until the chart
   is saved and opened. A combination is of columns, lines and areas; Excel also lets one hold
@@ -1591,30 +1626,52 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   A legend entry can be selected and not deleted.
   The arrow keys go through the parts in the order of the Chart Elements
   box, which may not be the order Excel's go in. A part takes a solid
-  fill or none, an outline's colour, weight and dashes, and for its text
-  bold, italics, underline, a font, a size and a colour: no gradients,
-  pictures or effects. A single point of a line takes no outline of its
+  fill, a gradient or none, an outline's colour, weight and dashes, and
+  for its text bold, italics, underline, a font, a size, a colour and an
+  angle: no pictures or patterns. A shadow and a glow are set on the
+  chart area, the plot area, the legend, a series and a point, not on
+  words or lines alone, nor on what is in three dimensions. What is seen
+  through a part is the ground of the chart, not the gridlines behind it.
+  A gradient of a file whose colours are not the theme's accents keeps
+  them as plain colours once it is changed. A single point of a line takes no outline of its
   own. The plot area of a 3-D or a surface chart cannot be dragged, and a
   place Excel gave it is met roughly. A legend entry cannot be dragged on
   its own, as in Excel.
 - **The Format pane of a chart's part** shows what Excel's does, and what
-  zcel does not have there is off: the Effects pages, transparency,
-  gradients, pictures and patterns, compound lines, caps and joins, text
-  outlines, how a title, labels or an axis' text sit, the Top Right place
-  of a legend, the type of a category axis and the intervals of its marks
-  and labels, the angle and explosion of a pie, labels from cells, legend
-  keys in labels, the borders of a data table, and custom error bars'
-  cells. Automatic, as the choice of a fill, is offered for a series of
+  zcel does not have there is off: soft edges and shadows inside a part,
+  the effects of text, gradient lines, how much of text is seen through,
+  pictures and patterns, compound lines, caps and joins, text
+  outlines, letters one under another, the Top Right place
+  of a legend, the units and intervals of an axis of dates or words,
+  legend keys in labels, the borders of a data table, and custom error
+  bars' cells. Automatic, as the choice of a fill, is offered for a series of
   bars or slices only; for other parts the pane says what is drawn, where
   Excel's says Automatic until a fill is set. What a bound of an axis is
   worked out from is a check box beside it, where Excel has a button that
   says Auto or Reset. A number format is typed or picked by its kind, with
-  no list of the formats of a kind and no Add. One label of a series
-  cannot say something else than the others. The markers of a line have
-  no page. Charts of the kinds Excel 2016 brought show their options and
+  no list of the formats of a kind and no Add. What a label says of its
+  own is typed in the pane (Label Text), and
+  the cells labels are read from in a box under Value From Cells, where
+  Excel has the chart itself and a dialog; a label linked to a cell shows
+  what the file says of it. The explosion set on a pie is that of every
+  slice. Markers have no gradients, pictures or automatic choice, and a
+  single one of a line cannot be formatted. Charts of the kinds Excel 2016 brought show their options and
   cannot change them there.
-- **Chart elements.** There are no data callouts (a label takes a fill
-  and an outline, but no shape of its own). Data tables are drawn in the default look and leave out text
+- **Axes of dates** have a place for each day, month or year, whichever
+  the dates are apart, in flat charts without a data table; with a table
+  or in 3-D the dates stand side by side, where Excel keeps them apart. In
+  a few narrow charts the labels are turned less or more than Excel turns
+  them. A label with spaces stays on one line, where Excel breaks it. The
+  intervals between labels and tick marks a file sets for an axis of words
+  are kept and not followed, also where its cells are dates. Of the
+  secondary axes' dates none are read: their points go by the primary
+  axis. An exponential or power trendline over dates of today is not
+  drawn, as in Excel, and its equation is not shown, where Excel shows
+  one of zeros. Lines start half a category in, and areas at the edge,
+  also where a file has it the other way (Axis position).
+- **Chart elements.** Data Callout gives labels the rectangular callout
+  alone; other shapes of labels are kept from a file and drawn as boxes.
+  Data tables are drawn in the default look and leave out text
   wider than a cell. An element added to a chart in a dark style is
   written in the default style's look. Quick Layout lists the layouts by
   number and by what they show, where Excel has a picture of each; the

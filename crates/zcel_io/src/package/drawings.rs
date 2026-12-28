@@ -37,7 +37,7 @@ mod adjust;
 pub(crate) mod copies;
 pub(crate) mod diagrams;
 pub mod edits;
-pub(crate) use edits::paint_xml;
+pub(crate) use edits::{gradient_text, paint_xml};
 mod looks;
 mod mend;
 mod omml;

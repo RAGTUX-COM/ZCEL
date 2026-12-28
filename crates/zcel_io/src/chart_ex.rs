@@ -341,6 +341,7 @@ fn labels(node: &Node) -> DataLabels {
             node.all("dataLabelHidden")
                 .filter_map(|l| l.attr("idx")?.parse().ok()),
         ),
+        ..DataLabels::default()
     }
 }
 
