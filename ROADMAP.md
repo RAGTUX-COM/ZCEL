@@ -9246,7 +9246,7 @@ Excel does without saying so.
   headings just over the selection. The tests are in both files, by keys
   and a click in a window. Left: the command that puts a cell's colour on
   top, which zcel has only in the Sort dialog.
-- **L** A6. Printing on Windows. Excel prints to a chosen printer with
+- **L** ~~A6. Printing on Windows. Excel prints to a chosen printer with
   copies, a range of pages, collation and two sides. zcel writes a PDF
   and asks Windows for the verb Print, which the standard handler of
   Windows 11 (Edge) does not have; copies, pages and collation are
@@ -9255,8 +9255,19 @@ Excel does without saying so.
   smallest first), the settings of the Print page, and an error that says
   what happened. Until then the button should open the PDF. Test: a
   printer behind a trait, the test one recording pages, copies and order;
-  never a real printer in a test or probe. Files:
-  `zcel/src/workbook/print.rs`, `preview.rs`, a new `printers.rs`.
+  never a real printer in a test or probe.~~ Done 2026-12-28, by GDI:
+  zcel paints each page at the printer's resolution
+  (`zcel_io/src/raster/paper.rs`, held against the PDF by
+  `zcel_io/tests/printed_page.rs`) and hands the driver bitmaps; the ways
+  there are were compared in `docs/architecture.md`, "Printing on
+  Windows". `workbook/printers.rs` has the traits, the order of pages, the
+  driver's settings and the messages, tested with printers that write down
+  what they are given; `printers/gdi.rs` is a new audited module of
+  `unsafe` calls, and what starts a job in it is not compiled for tests.
+  The page's settings are in `workbook/printing.rs`. Left: no page has
+  come out of a real printer yet, which the owner is to try; Printer
+  Properties and Ignore Print Area are not there; and a printer that makes
+  a PDF gets pictures of the letters.
 - **M** ~~A7. Undo inside an entry. Excel takes back the last typing with
   Ctrl+Z and puts it again with Ctrl+Y. zcel's `undo` cancels the entry,
   so a long formula being edited is lost.~~ Done 2026-12-27: a history of

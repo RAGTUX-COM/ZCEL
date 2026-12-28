@@ -419,10 +419,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel's Save As > General Options are not offered. A CSV or TSV file
   cannot be encrypted, nor can a PDF: saving or exporting an encrypted
   workbook as one says so and writes it readable. Printing goes through a
-  PDF too, in a folder of zcel's in your temporary folder (on Linux beside
-  the recovery copies); it is deleted at the next print or start ten
-  minutes or more later, as zcel is not told when the program that prints
-  it is done.
+  PDF too (on Windows only where there is no printer), in a folder of
+  zcel's in your temporary folder (on Linux beside the recovery copies);
+  it is deleted at the next print or start ten minutes or more later, as
+  zcel is not told when the program that prints it is done. A page sent to
+  a printer on Windows lies readable in Windows' own print queue until it
+  is printed, as with any program.
 - **Recovery copies of encrypted workbooks** are encrypted with the
   workbook's password, so they hold nothing of the workbook unprotected,
   and recovering one asks for that password. Cancelling the question
@@ -872,7 +874,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   copies within the book: there is no "To book" list, since a sheet
   cannot yet be carried to another workbook.
 - **Page Layout's lists.** Size lists twelve common papers where Excel
-  lists those of the printer. Margins has Normal, Wide and Narrow and no
+  lists those of the printer; on Windows the Print page says when the
+  printer does not list the one chosen. Margins has Normal, Wide and Narrow and no
   Last Custom Setting; the three presets' inches (0.7/0.75/0.3,
   1/1/0.5, 0.25/0.75/0.3) are Excel's as documented and were not read
   from a running Excel, whose page setup cannot be read without a
@@ -1250,11 +1253,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   small window the Save As form does not scroll
   sideways and the navigation does not scroll, so part of them can be
   out of reach.
-- **Printing from the backstage.** The Print page leaves copies, the
-  choice of printer, a range of pages, two-sided printing and
-  collation to the system's print dialog and shows them disabled. Its
-  settings are one line each, without Excel's pictures. There is no
-  Show Margins and no Zoom to Page.
+- **Printing from the backstage.** On macOS and Linux the Print page
+  leaves copies, the choice of printer, a range of pages, two-sided
+  printing and collation to the system's print dialog and shows them
+  disabled. On Windows it has them, but not Printer Properties, so
+  what only the driver knows (trays, colour, staples) is as set in
+  Windows. The range of pages counts the pages as the preview does, from
+  1, whatever first page number the sheet has; that Excel does the same
+  was not checked. There is no Ignore Print Area, no Show Margins and no
+  Zoom to Page, and the settings are one line each, without Excel's
+  pictures.
 - **Options.** The dialog has four of Excel's categories and only the
   settings zcel has: the ribbon's display and the Office Theme
   (General), calculation and the formula language (Formulas),
@@ -2265,8 +2273,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - A theme colour in a header or footer (`&K04+000`) is kept and drawn in
   the text's own colour.
 - Printing to a real printer has not been tested on any platform; zcel
-  hands a PDF to Preview on macOS, `lp` on Linux and the PDF viewer's print
-  command on Windows.
+  hands a PDF to Preview on macOS and to `lp` on Linux, and prints by
+  itself on Windows.
+- On Windows pages go to the printer as bitmaps, at its own resolution up
+  to 600 dots to the inch. A printer that makes a PDF therefore makes one
+  whose text cannot be searched or copied; Export as PDF writes letters. A
+  job takes more room in the queue than Excel's, and what lies outside the
+  part of the paper a printer reaches is cut, as in Excel.
 
 ## Platform and packaging
 

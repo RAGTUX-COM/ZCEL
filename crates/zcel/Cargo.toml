@@ -56,10 +56,12 @@ tempfile = "3.27.0"
 # in the graph at this version.
 win-screenshot = "4.0.14"
 # Which windows are open, and how large each is without the borders it does
-# not draw: safe calls, as zcel_io has it for. MIT.
+# not draw; and which printers there are (`workbook/printers/spooler.rs`):
+# safe calls, as zcel_io has it for. MIT.
 winsafe = { version = "0.0.29", default-features = false, features = [
     "dwm",
     "user",
+    "winspool",
 ] }
 # Reads the contrast theme and the animation setting (`workbook/system.rs`):
 # already in the graph through gpui-pre, and safe, where `unsafe` is denied.
@@ -70,9 +72,11 @@ raw-window-handle = "0.6.2"
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_Printing",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_Xps",
     "Win32_System_IO",
     "Win32_System_Pipes",
     "Win32_System_RemoteDesktop",

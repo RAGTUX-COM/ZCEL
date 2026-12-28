@@ -479,7 +479,8 @@ Excel from memory and `docs/design.md`, not side by side:
 - Insert Function's opening text is cut at "then click Go" (E5).
 - Rules Manager says "This Worksheet" and cannot be changed (E3).
 - The Print page has a disabled printer list that says "Chosen in the
-  system's Print dialog", which no longer comes up on Windows (A6).
+  system's Print dialog", which no longer comes up on Windows (A6; since
+  2026-12-28 zcel prints by itself there).
 - The context menu of a cell has no Sort, Filter, Quick Analysis, Pick
   From Drop-down List or Define Name (D4).
 - The Open page has no search box and no pinned files (D7).

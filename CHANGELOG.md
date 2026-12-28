@@ -76,6 +76,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- On Windows zcel prints on a printer chosen on the Print page, with
+  copies, a range of pages, one or both sides and collation, on the paper
+  and the way round each sheet is set up for. The default printer comes
+  first, and one that is offline, paused or out of paper says so. Printing
+  goes on beside the work, can be cancelled, and prints the workbook as it
+  was when the button was pressed; closing the window waits for it. When
+  it fails, zcel says why. Where there is no printer the pages open as a
+  PDF. Before, Print asked Windows for a program that prints PDF files,
+  which Windows 11 has not.
+- Print Active Sheets prints all the sheets whose tabs are selected.
 - A save asks before it goes over a file another program has written since
   zcel read or saved it, with Excel's choices: save a copy, or overwrite
   the changes. zcel looks as the save begins and again just before the

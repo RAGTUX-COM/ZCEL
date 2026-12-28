@@ -423,7 +423,7 @@ impl Workbook {
         }
         self.close_backstage(window, cx);
         if format == SaveFormat::Pdf {
-            self.export_to(path, false, window, cx);
+            self.export_to(path, None, window, cx);
             return;
         }
         let before = self.text_files.bom;

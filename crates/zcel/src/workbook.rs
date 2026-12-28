@@ -465,6 +465,10 @@ mod pivots;
 mod plain;
 mod preview;
 mod print;
+// Elsewhere the system's own print dialog does it.
+#[cfg_attr(not(any(test, all(windows, not(feature = "shots")))), allow(dead_code))]
+mod printers;
+mod printing;
 mod prompt;
 mod protection;
 mod recent;
