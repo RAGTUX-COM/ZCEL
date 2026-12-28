@@ -142,7 +142,7 @@ fn is_same(a: &Arc<Picture>, b: &Arc<Picture>) -> bool {
 }
 
 /// The dots of the largest picture in `marks`.
-fn largest(marks: &[Mark]) -> u64 {
+pub(super) fn largest(marks: &[Mark]) -> u64 {
     let of = |mark: &Mark| match mark {
         Mark::Fill { paint, .. } | Mark::Stroke { paint, .. } => match paint {
             Paint::Picture { picture, .. } => dots_of(picture).unwrap_or(0),

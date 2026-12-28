@@ -292,7 +292,7 @@ impl Workbook {
     /// ring alone) brings the keyboard into the pane.
     fn follow_pane_ring(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A file being read holds everything as a dialog would.
-        if self.task_pane_has_keyboard(window) || self.is_modal() {
+        if self.task_pane_has_keyboard(window) || self.is_held() {
             return;
         }
         if self.task_panes.had_keyboard {

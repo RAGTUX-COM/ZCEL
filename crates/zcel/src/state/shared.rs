@@ -97,6 +97,9 @@ impl History {
     }
 }
 
+/// See [`GridState::doc_stamp`].
+pub type DocStamp = (u64, usize, usize, bool, bool, bool);
+
 /// What a workbook's windows share, as one of them has it now.
 #[derive(Debug, Clone)]
 pub struct Document {
@@ -114,15 +117,16 @@ pub struct Document {
 
 impl GridState {
     /// What changes when the document does: its revision and the depth of
-    /// its history, whether cells are marked for copying, and whether
-    /// the file is signed.
-    pub fn doc_stamp(&self) -> (u64, usize, usize, bool, bool) {
+    /// its history, whether cells are marked for copying, whether the file
+    /// is signed, and whether a calculation is under way.
+    pub fn doc_stamp(&self) -> DocStamp {
         (
             self.revision,
             self.undo.len(),
             self.redo.len(),
             self.clip.is_some(),
             self.is_signed(),
+            self.book.has_calculation_left(),
         )
     }
 

@@ -54,12 +54,16 @@ impl GoToUi {
 }
 
 impl Workbook {
-    pub(super) fn go_to_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
+    pub(super) fn go_to_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &GoTo, window, cx| this.open_go_to(window, cx)))
     }
 
+    /// Going somewhere waits for no calculation, and an entry taken first
+    /// starts one as it does without the dialog.
     fn open_go_to(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modal() || !self.state.commit() {
+        let mut taken = false;
+        self.update_at_once(cx, |s| taken = s.commit());
+        if !taken {
             cx.notify();
             return;
         }
@@ -329,6 +333,10 @@ mod tests {
             wb.go_to_ui.dialog.as_ref().and_then(|d| d.error.clone())
         });
         assert_eq!(error.as_deref(), Some("Reference isn't valid."));
+        // Said to a screen reader as it appears.
+        let frame = seen::last_frame();
+        let alert = frame.iter().find(|a| a.role == Role::Alert);
+        assert_eq!(alert.unwrap().label, "Reference isn't valid.");
         // Typing takes its place: a reference selects its cells.
         vcx.simulate_input("B2:C5");
         vcx.simulate_keystrokes("enter");

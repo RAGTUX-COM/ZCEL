@@ -170,6 +170,8 @@ pwsh tools/oracle/windows/make-chart-part-layouts.ps1   # charts before and afte
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-wordart.ps1 [-Out dir] [-Pdf dir]  # letters with every fill, outline, effect and transform, wordart.xlsx; measure-wordart.py dir turns the PDFs into wordart.measured.txt
 pwsh tools/oracle/windows/read-wordart.ps1 file.xlsx ...  # the style, transform, paint and effects of the letters of every shape, as the object model tells them, to compare a file of zcel's with one of Excel's
+pwsh tools/oracle/windows/make-chart-text.ps1 [-Out dir]  # charts whose texts are turned, struck through, raised and in several looks, saved as .xlsx and .xls, chart-text
+pwsh tools/oracle/windows/make-xls-shapes.ps1 [-Out dir]  # pictures, shapes, a group, a connector, links and a note, saved as .xlsx and .xls, old-shapes
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
 pwsh tools/oracle/windows/make-objects.ps1 [-Acts dir]   # that object, two ActiveX controls and a form control on one sheet, objects.xlsx
 pwsh tools/oracle/windows/make-linked-objects.ps1 -Folder dir  # three objects linked to documents, two of them to one, saved by Excel, linked-objects.xlsx

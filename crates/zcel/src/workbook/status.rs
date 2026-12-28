@@ -17,7 +17,7 @@ use gpui::{
 };
 use zcel_core::format_general;
 
-use super::a11y_shell::{Access, Press};
+use super::a11y_shell::{Access, Press, on_expand};
 use super::chrome::{BarButton, Look, icon};
 use super::shell_keys::Control;
 use super::title_bar::CornerSides;
@@ -46,7 +46,7 @@ pub enum Stat {
 }
 
 impl Stat {
-    const ALL: [Self; 6] = [
+    pub(super) const ALL: [Self; 6] = [
         Self::Average,
         Self::Count,
         Self::NumericalCount,
@@ -54,7 +54,31 @@ impl Stat {
         Self::Max,
         Self::Sum,
     ];
+    /// Those shown until somebody chooses, as Excel has them.
+    pub(super) const DEFAULT: [Self; 3] = [Self::Average, Self::Count, Self::Sum];
 
+    /// The word for it in the settings.
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Self::Average => "average",
+            Self::Count => "count",
+            Self::NumericalCount => "numerical-count",
+            Self::Min => "minimum",
+            Self::Max => "maximum",
+            Self::Sum => "sum",
+        }
+    }
+
+    /// Its name in the menu, where there is room.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Min => "Minimum",
+            Self::Max => "Maximum",
+            other => other.label(),
+        }
+    }
+
+    /// Its name on the bar.
     fn label(self) -> &'static str {
         match self {
             Self::Average => "Average",
@@ -65,12 +89,6 @@ impl Stat {
             Self::Sum => "Sum",
         }
     }
-}
-
-/// The statistics shown unless the picker says otherwise, as Excel has
-/// them.
-pub(super) fn default_stats() -> Vec<Stat> {
-    vec![Stat::Average, Stat::Count, Stat::Sum]
 }
 
 /// Height of the bar.
@@ -180,7 +198,10 @@ impl Workbook {
                     this.stats_shown
                         .sort_by_key(|s| Stat::ALL.iter().position(|a| a == s));
                 }
+                let shown = this.stats_shown.clone();
                 cx.notify();
+                // Deferred: this window is being updated now.
+                cx.defer(move |cx| super::settings::set_status_stats(&shown, cx));
             }))
     }
 
@@ -224,8 +245,10 @@ impl Workbook {
         self.state.selection_is_cell() && !self.state.several_areas()
     }
 
-    /// The statistics of the selection the picker shows, as text; none
-    /// while those of a large selection are still to be worked out.
+    /// The statistics of the selection the picker shows, as text, numbers
+    /// in the active cell's number format; none while those of a large
+    /// selection are still to be worked out. One the format cannot show
+    /// is left out.
     pub(super) fn stat_texts(&self) -> Vec<String> {
         if self.one_cell_selected() {
             return Vec::new();
@@ -236,42 +259,66 @@ impl Workbook {
         if stats.count == 0 {
             return Vec::new();
         }
+        let format = self.state.shown_format(self.state.active());
+        let system = self.state.book.date_system();
+        let shown = |n: f64| match &format {
+            Some(format) => format.summary(n, system),
+            None => Some(format_general(n)),
+        };
         self.stats_shown
             .iter()
             .filter_map(|stat| {
                 let value = match stat {
                     Stat::Count => stats.count.to_string(),
                     Stat::NumericalCount => stats.numbers.to_string(),
-                    _ if stats.numbers == 0 => return None,
-                    Stat::Average => format_general(stats.sum / stats.numbers as f64),
-                    Stat::Min => format_general(stats.min),
-                    Stat::Max => format_general(stats.max),
-                    Stat::Sum => format_general(stats.sum),
+                    // As in Excel, with an error among them there is
+                    // nothing to say of the numbers but how many.
+                    _ if stats.numbers == 0 || stats.errors => return None,
+                    // A sum past what a number can be.
+                    Stat::Average | Stat::Sum if !stats.sum.is_finite() => return None,
+                    Stat::Average => shown(stats.sum / stats.numbers as f64)?,
+                    Stat::Min => shown(stats.min)?,
+                    Stat::Max => shown(stats.max)?,
+                    Stat::Sum => shown(stats.sum)?,
                 };
                 Some(format!("{}: {value}", stat.label()))
             })
             .collect()
     }
 
-    /// Opens the picker of statistics where the status bar was clicked.
+    /// Opens the picker of statistics with its foot at `position`, where the
+    /// status bar was clicked.
     fn open_stats_picker(&mut self, position: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
         let items: Vec<MenuItem> = Stat::ALL
             .iter()
             .map(|stat| {
                 // Checked items draw their tick, and read as checked.
                 let on = self.stats_shown.contains(stat);
-                MenuItem::action(stat.label(), ToggleStat { stat: *stat }).checked(on)
+                MenuItem::action(stat.name(), ToggleStat { stat: *stat }).checked(on)
             })
             .collect();
         let at = gpui::point(position.x, position.y - px(24. * items.len() as f32 + 12.));
         self.open_menu(items, at, cx);
     }
 
+    /// Opens the picker from the keyboard, over the zoom controls.
+    pub(super) fn open_stats_picker_by_keys(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let y = window.viewport_size().height - px(STATUS_H);
+        let x = px(self.zoom_track_left.unwrap_or_default());
+        self.open_stats_picker(gpui::point(x, y), cx);
+        self.show_menu_cues();
+    }
+
     /// The right side of the status bar: the statistics, the view
     /// buttons, then the zoom.
     fn render_status_right(&self, cx: &mut Context<Self>) -> Div {
         let stats = self.stat_texts();
-        let stats_el = div()
+        let open: Press = Rc::new(|this, window, cx| this.open_stats_picker_by_keys(window, cx));
+        let stats_el = Access::new(Role::Button, "Selection Statistics")
+            .value(stats.join(", "))
+            .popup(gpui::accesskit::HasPopup::Menu)
+            .apply(div().id("selection-statistics"));
+        let stats_el = on_expand(stats_el, false, cx, open)
             .flex()
             .gap(px(ITEM_GAP))
             .mr(px(ITEM_GAP))
@@ -280,13 +327,6 @@ impl Workbook {
             .when(self.stats_shown.is_empty(), |d| d.child("\u{2026}"))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.open_stats_picker(event.position, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
                 cx.listener(|this, event: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     this.open_stats_picker(event.position, cx);
@@ -491,6 +531,14 @@ impl Workbook {
             .radius_window(self.window_corners().bottom())
             .type_caption()
             .text_color(colors::fg1())
+            // The bar's menu opens from anywhere on it.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.open_stats_picker(event.position, cx);
+                }),
+            )
             .child(
                 div()
                     .flex()
@@ -507,7 +555,7 @@ impl Workbook {
                                 false => "Marked as Final",
                             }),
                     )
-                    .children(self.calculate_hint())
+                    .children(self.calculating_hint().or_else(|| self.calculate_hint()))
                     .children(self.circular_hint().map(|h| {
                         div()
                             .text_color(colors::warning_fg())
@@ -584,6 +632,98 @@ mod tests {
         }
         assert_eq!(percent(1.), "100%");
         assert_eq!(percent(0.25), "25%");
+    }
+
+    #[gpui::test]
+    fn the_statistics_are_in_the_active_cells_number_format(cx: &mut TestAppContext) {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for (at, input) in [
+            ("A1", "$1.50"),
+            ("A2", "$2.25"),
+            ("A3", "$100.00"),
+            ("B1", "3/15/2023"),
+            ("B2", "3/16/2023"),
+            ("B3", "3/25/2023"),
+            ("C1", "1.5"),
+            ("C2", "x"),
+            ("C3", "2"),
+            ("D1", "1"),
+            ("D2", "2"),
+            ("D3", "#N/A"),
+            ("E1", "1e308"),
+            ("E2", "1e308"),
+            ("E3", "1e308"),
+        ] {
+            book.set_input(sheet, at.parse().unwrap(), input).unwrap();
+        }
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
+        vcx.run_until_parked();
+        let texts = |vcx: &mut gpui::VisualTestContext, from: &str, to: &str| {
+            wb.update(vcx, |wb, cx| {
+                wb.update(cx, |s| {
+                    s.select(from.parse().unwrap(), false);
+                    s.select(to.parse().unwrap(), true);
+                });
+            });
+            vcx.run_until_parked();
+            wb.read_with(vcx, |wb, _| wb.stat_texts())
+        };
+        assert_eq!(
+            texts(vcx, "A1", "A3"),
+            ["Average: $34.58", "Count: 3", "Sum: $103.75"]
+        );
+        assert_eq!(
+            texts(vcx, "B1", "B3"),
+            ["Average: 3/18/2023", "Count: 3", "Sum: 8/23/2269"]
+        );
+        assert_eq!(
+            texts(vcx, "C1", "C3"),
+            ["Average: 1.75", "Count: 3", "Sum: 3.5"]
+        );
+        // With an error among them only the count is left, and with a sum
+        // past the largest number.
+        assert_eq!(texts(vcx, "D1", "D3"), ["Count: 3"]);
+        assert_eq!(texts(vcx, "E1", "E3"), ["Count: 3"]);
+        // The active cell's, whatever the others have.
+        assert_eq!(texts(vcx, "C1", "A3")[2], "Sum: 135118.25");
+
+        // The menu says which are shown, all of them if asked.
+        vcx.update(|window, cx| window.focus(&wb.read(cx).focus.clone(), cx));
+        texts(vcx, "A1", "A3");
+        for stat in [Stat::NumericalCount, Stat::Min, Stat::Max] {
+            vcx.dispatch_action(ToggleStat { stat });
+        }
+        vcx.run_until_parked();
+        let all = [
+            "Average: $34.58",
+            "Count: 3",
+            "Numerical Count: 3",
+            "Min: $1.50",
+            "Max: $100.00",
+            "Sum: $103.75",
+        ];
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.stat_texts()), all);
+        assert_eq!(
+            find("Selection Statistics").value.as_deref(),
+            Some(all.join(", ").as_str())
+        );
+    }
+
+    #[gpui::test]
+    fn the_status_bars_menu_opens_from_its_controls_by_keys(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys(key_bindings()));
+        let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+        vcx.update(|window, cx| window.focus(&wb.read(cx).focus.clone(), cx));
+        vcx.simulate_keystrokes("f6 shift-f10");
+        vcx.run_until_parked();
+        let on = |name: &str| find(name).toggled == Some(gpui::Toggled::True);
+        assert!(on("Average") && on("Count") && on("Sum"));
+        assert!(!on("Numerical Count") && !on("Minimum") && !on("Maximum"));
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let shown = wb.read_with(vcx, |wb, _| wb.stats_shown.clone());
+        assert_eq!(shown, [Stat::Count, Stat::Sum]);
     }
 
     fn find(name: &str) -> Access {

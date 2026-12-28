@@ -871,7 +871,7 @@ impl Workbook {
                 };
                 let _ = this.update(cx, |wb, cx| {
                     wb.validation.prompting = false;
-                    wb.update(cx, |s| s.resolve_alert(choice));
+                    wb.update_at_once(cx, |s| s.resolve_alert(choice));
                 });
             })
             .detach();
@@ -920,7 +920,7 @@ impl Workbook {
         };
         window.focus(&self.focus, cx);
         if let Some(item) = menu.items.get(i) {
-            self.update(cx, |s| s.pick_choice(item));
+            self.update_at_once(cx, |s| s.pick_choice(item));
         }
     }
 

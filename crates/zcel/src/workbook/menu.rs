@@ -975,7 +975,7 @@ impl Workbook {
             && keystroke.modifiers.alt
             && !keystroke.modifiers.shift
             && wants_menu_bar()
-            && !self.is_modal()
+            && !self.is_held()
             && !self.dialog_has_keyboard(window)
         {
             self.menu.alt_letter(c, &self.menu_bar, &mut enabled)
@@ -995,7 +995,7 @@ impl Workbook {
 
     /// Alt or F10 on its own.
     pub(super) fn toggle_menu_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !wants_menu_bar() || self.is_modal() {
+        if !wants_menu_bar() || self.is_held() {
             cx.propagate();
             return;
         }

@@ -452,7 +452,7 @@ impl Workbook {
                     return;
                 }
                 window.focus(&this.focus, cx);
-                this.update(cx, |s| s.click_sheet(sheet));
+                this.update_at_once(cx, |s| s.click_sheet(sheet));
             });
             // The tabs of a group are all selected, the sheet shown
             // among them.
@@ -591,7 +591,7 @@ impl Workbook {
                         });
                         return;
                     }
-                    this.update(cx, |s| s.click_sheet(sheet));
+                    this.update_at_once(cx, |s| s.click_sheet(sheet));
                     if event.click_count >= 2 {
                         this.start_rename(window, cx);
                     } else {

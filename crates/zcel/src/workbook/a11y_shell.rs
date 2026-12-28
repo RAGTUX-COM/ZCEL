@@ -492,10 +492,16 @@ impl Workbook {
     /// Whether a press of a control made in `part` waits: while a part
     /// above it is open (a dialog over the backstage view or a pane, any
     /// of them over the bars and the grid), while a file is read (which
-    /// holds the bars and the grid), and any while the
-    /// question box asks or another window of the workbook has a dialog
-    /// open.
+    /// holds the bars and the grid) or a calculation is under way (which
+    /// holds the panes too), and any while the question box asks or another
+    /// window of the workbook has a dialog open.
     pub(super) fn press_waits(&self, part: Option<Part>, window: &Window) -> bool {
+        let calculates = self.calculation_holds().then_some(Part::Backstage);
+        keyboard::press_waits(part, calculates) || self.press_waits_for_part(part, window)
+    }
+
+    /// [`Self::press_waits`] for what a calculation holds nobody from.
+    pub(super) fn press_waits_for_part(&self, part: Option<Part>, window: &Window) -> bool {
         if self.waits_for_sibling() && !window.has_active_prompt() {
             return true;
         }

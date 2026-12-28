@@ -319,7 +319,7 @@ fn new_lines_are_written_as_excel_reads_them() {
 }
 
 #[test]
-fn a_binary_workbook_keeps_them_and_an_ods_says_it_does_not() {
+fn a_binary_workbook_keeps_them_and_others_say_they_do_not() {
     let folder = Folder::new();
     let book = made();
     let sheet = book.first_sheet();
@@ -334,9 +334,11 @@ fn a_binary_workbook_keeps_them_and_an_ods_says_it_does_not() {
         all.map(|(_, l)| (l.id, l.setup)).collect()
     };
     assert_eq!(setups(&again), setups(&book));
-    let path = folder.file("lines.ods");
-    let made = zcel_io::prepare_with(&book, sheet, &path, None, options()).unwrap();
-    assert_eq!(made.left_out(), ["signature lines"]);
+    for name in ["lines.ods", "lines.xls"] {
+        let path = folder.file(name);
+        let made = zcel_io::prepare_with(&book, sheet, &path, None, options()).unwrap();
+        assert_eq!(made.left_out(), ["signature lines"], "{name}");
+    }
 }
 
 /// The fixture with `change` made to its part `name`.

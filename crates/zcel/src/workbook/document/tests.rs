@@ -410,6 +410,54 @@ fn saving_as_xlsb_asks_nothing(cx: &mut TestAppContext) {
     assert_eq!(held().as_deref(), Some("second"));
 }
 
+/// An .xls is saved where it is without a question while it holds all there
+/// is; for what it cannot hold it says so first, and No leaves the file as
+/// it was.
+#[gpui::test]
+fn saving_as_xls_says_what_is_lost(cx: &mut TestAppContext) {
+    let (_dir, file) = file_in("xls", "Plan.xls");
+    let _ = std::fs::remove_file(&file);
+    let (window, vcx) = open(cx);
+    vcx.update(|_, cx| cx.reset_prompt_builder());
+    let save = |vcx: &mut VisualTestContext, cell: &str, value: &str, to: Option<&Path>| {
+        let _ = window.update(vcx, |wb, window, cx| {
+            wb.apply(cx, |s| {
+                s.select(cell.parse().unwrap(), false);
+                s.type_text(value);
+                s.commit();
+            });
+            match to {
+                Some(path) => wb.save_to(path.to_owned(), window, cx).detach(),
+                None => wb.save(false, window, cx).detach(),
+            }
+        });
+        vcx.run_until_parked();
+    };
+    let held = |at: &str| {
+        let book = zcel_io::load(&file).unwrap().book;
+        let input = book.input(book.first_sheet(), at.parse().unwrap());
+        input.map(|text| text.into_owned())
+    };
+    save(vcx, "A1", "first", Some(&file));
+    assert!(!vcx.has_pending_prompt());
+    save(vcx, "A1", "second", None);
+    assert!(!vcx.has_pending_prompt());
+    assert_eq!(held("A1").as_deref(), Some("second"));
+
+    // Past the last column the format has.
+    save(vcx, "IW1", "far", None);
+    let (question, detail) = vcx.pending_prompt().unwrap();
+    assert!(question.starts_with("Plan.xls may contain features"));
+    assert!(detail.contains("column IV"), "{detail}");
+    vcx.simulate_prompt_answer("No");
+    vcx.run_until_parked();
+    save(vcx, "A1", "third", None);
+    vcx.simulate_prompt_answer("Yes");
+    vcx.run_until_parked();
+    assert_eq!(held("A1").as_deref(), Some("third"));
+    assert_eq!(held("IW1"), None);
+}
+
 /// Before a save that writes a damaged part anew the question says what
 /// goes; No leaves the file as it was, and once saved it asks nothing.
 #[gpui::test]
@@ -471,6 +519,43 @@ fn saving_a_damaged_file_says_what_is_lost(cx: &mut TestAppContext) {
     assert!(zcel_io::load(&file).unwrap().report.is_empty());
     save(vcx);
     assert!(!vcx.has_pending_prompt());
+}
+
+/// What the drawings of a deleted sheet were made of is remembered when the
+/// workbook is saved: the copy of the sheet has its shapes at every save.
+#[gpui::test]
+fn a_copy_of_a_deleted_sheet_keeps_its_shapes(cx: &mut TestAppContext) {
+    let (dir, file) = file_in("copied-shapes", "Shapes.xlsx");
+    let from = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../zcel_io/tests/fixtures/excel-oracle/old-shapes.xlsx");
+    std::fs::copy(from, &file).unwrap();
+    let (window, vcx) = open(cx);
+    let path = file.clone();
+    let _ = window.update(vcx, |wb, window, cx| wb.load_in_place(path, window, cx));
+    vcx.run_until_parked();
+    let first = window.read_with(vcx, |wb, _| wb.state.sheet()).unwrap();
+    let count = window
+        .update(vcx, |wb, _, cx| {
+            wb.apply(cx, |s| {
+                s.book.duplicate_sheet(first).unwrap();
+            });
+            wb.state.book.drawings(first).count()
+        })
+        .unwrap();
+    for round in 0..3 {
+        let to = dir.join("Saved.xlsx");
+        let _ = window.update(vcx, |wb, window, cx| {
+            if round == 1 {
+                wb.apply(cx, |s| s.book.remove_sheet(first).unwrap());
+            }
+            wb.save_to(to, window, cx).detach();
+        });
+        vcx.run_until_parked();
+        let book = zcel_io::load(&dir.join("Saved.xlsx")).unwrap().book;
+        let last = *book.sheet_ids().last().unwrap();
+        assert_eq!(book.sheet_ids().len(), if round == 0 { 2 } else { 1 });
+        assert_eq!(book.drawings(last).count(), count, "{round}");
+    }
 }
 
 /// A workbook whose file was deleted meanwhile is saved without what only

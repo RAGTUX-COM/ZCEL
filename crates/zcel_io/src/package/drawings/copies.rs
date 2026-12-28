@@ -90,7 +90,7 @@ fn carry(package: &[u8], sheet_id: u32, drawing: &Drawing) -> Option<(Arc<str>, 
 /// A relationship of `owner` with the part it names, and what that names
 /// in turn, added to `parts`. `done` has the parts added, by name; a chain
 /// of more than `links` of them is not carried.
-fn carry_rel(
+pub(super) fn carry_rel(
     sources: &mut Sources<'_>,
     rel: &super::super::Rel,
     owner: &str,
@@ -99,7 +99,8 @@ fn carry_rel(
     links: usize,
 ) -> Option<CarriedRel> {
     let links = links.checked_sub(1)?;
-    let target = if rel.external {
+    // A place in the workbook is no part either.
+    let target = if rel.external || rel.target.starts_with('#') {
         CarriedTarget::External(rel.target.clone())
     } else {
         let name = rel.part(dir_of(owner));
@@ -132,6 +133,11 @@ fn carry_rel(
         kind: rel.kind.clone(),
         target,
     })
+}
+
+/// How large a part is; 0 for one that is not there.
+fn size_of(zip: &mut Zip<'_>, name: &str) -> usize {
+    zip.by_name(name).map_or(0, |entry| entry.size() as usize)
 }
 
 /// Whether the part `rel` names can be carried; for the tests.
@@ -297,15 +303,17 @@ impl Carrier<'_, '_, '_> {
         for rel in first.into_iter().chain(last) {
             let id = match &rel.target {
                 CarriedTarget::External(target) => {
-                    let held = self
-                        .rels
-                        .all()
-                        .into_iter()
-                        .find(|r| r.external && r.kind == rel.kind && r.target == *target);
+                    let is_place = target.starts_with('#');
+                    let held = self.rels.all().into_iter().find(|r| {
+                        r.external != is_place && r.kind == rel.kind && r.target == *target
+                    });
                     held.map_or_else(
                         || {
                             let id = self.rels.fresh_id();
-                            self.rels.add_external(&id, &rel.kind, target);
+                            match is_place {
+                                true => self.rels.add(&id, &rel.kind, target),
+                                false => self.rels.add_external(&id, &rel.kind, target),
+                            }
                             id
                         },
                         |r| r.id,
@@ -354,6 +362,8 @@ impl Carrier<'_, '_, '_> {
             r.kind == rel.kind
                 && !r.external
                 && (image || !self.claimed.contains(&r.id))
+                // An image of another size is another, without unpacking it.
+                && (!image || size_of(self.zip, &r.part(dir_of(self.part))) == part.bytes.len())
                 && bytes_of(self.zip, &r.part(dir_of(self.part))).is_ok_and(|bytes| {
                     bytes[..] == part.bytes[..]
                         || chart.is_some() && {
@@ -434,6 +444,9 @@ impl Carrier<'_, '_, '_> {
             let mut rels = Rels::empty();
             for rel in &part.rels {
                 match &rel.target {
+                    CarriedTarget::External(target) if target.starts_with('#') => {
+                        rels.add(&rel.id, &rel.kind, target);
+                    }
                     CarriedTarget::External(target) => {
                         rels.add_external(&rel.id, &rel.kind, target);
                     }

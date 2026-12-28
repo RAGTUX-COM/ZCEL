@@ -125,7 +125,7 @@ impl Workbook {
             cx.notify();
             return true;
         }
-        self.apply(cx, |s| s.select_drawing(None));
+        self.update_at_once(cx, |s| s.select_drawing(None));
         let Some((control, size, at, items)) = self.control_under(id, event.position) else {
             return true;
         };
@@ -143,7 +143,7 @@ impl Workbook {
                     Picks::Extended if event.modifiers.control => Pick::Toggle,
                     Picks::Extended => Pick::Only,
                 };
-                self.apply(cx, |s| {
+                self.update_at_once(cx, |s| {
                     s.work_control(id, Work::Item(item, pick), false);
                 });
             }
@@ -175,7 +175,7 @@ impl Workbook {
 
     /// Presses a check box or an option button.
     fn press_choice(&mut self, id: DrawingId, cx: &mut Context<Self>) {
-        self.apply(cx, |s| {
+        self.update_at_once(cx, |s| {
             s.work_control(id, Work::Press, false);
         });
     }
@@ -248,11 +248,11 @@ impl Workbook {
         };
         if control.kind == ControlKind::List {
             let last = (items as i32 - Control::rows_shown(size.1)).max(0);
-            self.apply(cx, |s| s.scroll_control(held.id, value.clamp(0, last)));
+            self.update_at_once(cx, |s| s.scroll_control(held.id, value.clamp(0, last)));
             return true;
         }
         let mut stands = None;
-        self.apply(cx, |s| {
+        self.update_at_once(cx, |s| {
             stands = s.work_control(held.id, Work::Value(value), held.more);
         });
         match stands {
@@ -399,7 +399,7 @@ impl Workbook {
             cx.notify();
             return;
         }
-        self.apply(cx, |s| {
+        self.update_at_once(cx, |s| {
             s.work_control(id, work, false);
         });
     }
@@ -487,7 +487,7 @@ impl Workbook {
         };
         window.focus(&self.focus, cx);
         let item = i32::try_from(i + 1).unwrap_or(0);
-        self.apply(cx, |s| {
+        self.update_at_once(cx, |s| {
             s.work_control(list.id, Work::Item(item, Pick::Only), false);
         });
     }
@@ -734,6 +734,33 @@ mod tests {
         let place = at(&wb, vcx, "Box one", (130., 80.));
         vcx.simulate_click(place, Modifiers::default());
         wb.read_with(vcx, |wb, _| assert_ne!(wb.state.active(), active));
+    }
+
+    /// It is an entry in its cell, and what reads the cell is worked out
+    /// beside the window.
+    #[gpui::test]
+    fn a_control_is_pressed_while_a_calculation_goes_on(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                let sheet = s.sheet();
+                let cell = "M12".parse().unwrap();
+                s.book.set_input(sheet, cell, "=K12*2").unwrap();
+            });
+        });
+        vcx.update(|_, cx| super::super::calculating::all_last_long(cx));
+        let up = at(&wb, vcx, "Spin", (10., 10.));
+        for (pressed, read) in [("25", "40"), ("30", "40")] {
+            vcx.simulate_click(up, Modifiers::default());
+            assert_eq!(shown(&wb, vcx, "K12"), pressed);
+            assert_eq!(shown(&wb, vcx, "M12"), read);
+        }
+        for _ in 0..3 {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(2));
+            vcx.run_until_parked();
+        }
+        assert_eq!(shown(&wb, vcx, "M12"), "60");
     }
 
     #[gpui::test]

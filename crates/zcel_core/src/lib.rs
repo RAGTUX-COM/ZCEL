@@ -7,6 +7,7 @@ mod address;
 pub mod autocorrect;
 pub mod autosum;
 mod book;
+mod calc_run;
 pub mod chart;
 pub mod checkbox;
 pub mod conditional;
@@ -39,6 +40,7 @@ pub mod spelling;
 pub mod style;
 pub mod theme;
 pub mod toolpak;
+pub mod turned;
 pub mod validation;
 mod value;
 
@@ -91,6 +93,7 @@ pub use book::CHART_SHEET_SIZE;
 pub use book::FileResult;
 pub use book::StoredValue;
 pub use book::ThemeSnapshot;
+pub use book::calc_threads;
 pub use book::marked_decorative;
 pub use book::picture_place;
 pub use book::{AccessIssue, AccessPlace, AccessRule, contrast, readable_colors};
@@ -109,8 +112,8 @@ pub use book::{
 };
 pub use book::{
     Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Diagram, Drawing, DrawingId,
-    DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, LoadedDrawing,
-    Marker, Picture, PictureFormat, Rules,
+    DrawingKind, DrawingParts, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, Gone,
+    LoadedDrawing, Marker, Picture, PictureFormat, Rules,
 };
 pub use book::{
     AxisBound, EmptyAs, SPARKLINE_STYLES, Sparkline, SparklineColors, SparklineGroup,
@@ -144,6 +147,7 @@ pub use book::{
 };
 pub use book::{SpecialCells, SpecialValues};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};
+pub use calc_run::CalcRun;
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
     IconLook, IconSet, IconStyle, IconThreshold, KeptFormat, Rule, ScalePoint, TextMatch,

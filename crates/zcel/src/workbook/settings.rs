@@ -30,7 +30,9 @@
 //! - who new workbooks, notes and comments are by (Options > General),
 //!   `user-name = Jo Doe`: the system's account when it is not there;
 //! - whether the formula bar shows (View > Formula Bar), `formula-bar =
-//!   on` or `off`.
+//!   on` or `off`;
+//! - the statistics of the selection in the status bar (its menu),
+//!   `status-bar = average, count, sum`, or `none`.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -43,6 +45,7 @@ use zcel_core::{ErrorCheck, ErrorCheckOptions};
 
 use super::recent::config_dir;
 use super::spelling::SpellingChoices;
+use super::status::Stat;
 use super::theme::Choice;
 use crate::ribbon::display::Mode;
 
@@ -634,6 +637,53 @@ pub fn set_formula_bar(show: bool, cx: &mut App) {
     }
 }
 
+const STATUS_BAR: &str = "status-bar";
+
+/// The statistics the settings have the status bar show, in its order;
+/// Average, Count and Sum unless they say otherwise.
+fn status_stats_in(settings: Vec<(String, String)>) -> Vec<Stat> {
+    let Some((_, value)) = settings.into_iter().rev().find(|(k, _)| k == STATUS_BAR) else {
+        return Stat::DEFAULT.to_vec();
+    };
+    let words: Vec<&str> = value.split(',').map(str::trim).collect();
+    let shown = |stat: &Stat| words.iter().any(|w| w.eq_ignore_ascii_case(stat.word()));
+    Stat::ALL.into_iter().filter(shown).collect()
+}
+
+/// The setting [`status_stats_in`] reads.
+fn status_stats_value(stats: &[Stat]) -> String {
+    if stats.is_empty() {
+        return "none".to_owned();
+    }
+    let words: Vec<&str> = stats.iter().map(|s| s.word()).collect();
+    words.join(", ")
+}
+
+/// The statistics the status bar shows. Tests have the default, whatever
+/// the settings of the machine say.
+pub fn status_stats() -> Vec<Stat> {
+    if cfg!(test) {
+        return Stat::DEFAULT.to_vec();
+    }
+    status_stats_in(read_settings(settings_file()))
+}
+
+/// Keeps the statistics the status bar shows, and has the other windows
+/// show them; the one that asked does already.
+pub fn set_status_stats(stats: &[Stat], cx: &mut App) {
+    if cfg!(not(test)) {
+        write_setting(settings_file(), STATUS_BAR, &status_stats_value(stats));
+    }
+    for handle in cx.windows() {
+        if let Some(handle) = handle.downcast::<super::Workbook>() {
+            let _ = handle.update(cx, |wb, _, cx| {
+                wb.stats_shown = stats.to_vec();
+                cx.notify();
+            });
+        }
+    }
+}
+
 const CUSTOM_LISTS: &str = "custom-lists";
 const RECENT_FUNCTIONS: &str = "recent-functions";
 
@@ -971,6 +1021,18 @@ mod tests {
                 .collect();
             assert_eq!(spelling_in(parse_settings(&text)), choices, "{text}");
         }
+    }
+
+    #[test]
+    fn the_status_bars_statistics_round_trip_through_one_setting() {
+        assert_eq!(status_stats_in(Vec::new()), Stat::DEFAULT);
+        for shown in [&Stat::ALL[..], &[Stat::NumericalCount, Stat::Max], &[]] {
+            let text = format!("status-bar = {}", status_stats_value(shown));
+            assert_eq!(status_stats_in(parse_settings(&text)), shown, "{text}");
+        }
+        // In the bar's order, past words it does not know.
+        let read = status_stats_in(parse_settings("status-bar = Sum, median, minimum"));
+        assert_eq!(read, [Stat::Min, Stat::Sum]);
     }
 
     #[test]

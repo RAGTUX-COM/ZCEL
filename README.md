@@ -73,7 +73,7 @@ open target/release/bundle/zcel.app
 `tools/bundle/macos.sh` builds the release binary and wraps it in
 `target/release/bundle/zcel.app` with an icon and the document types zcel
 handles, so Finder offers it under "Open With" for .xlsx, .xlsm, .csv and
-.tsv, .xlsb and .ods (to edit) and .xls (to view) without taking them over
+.tsv, .xlsb, .xls and .ods without taking them over
 from Excel or Numbers. It needs only the tools macOS ships with. The bundle
 is signed ad-hoc, which runs on the Mac that built it; set
 `ZCEL_CODESIGN_IDENTITY` to a Developer ID identity to sign it for others
@@ -144,9 +144,9 @@ formulas, with their input messages and error alerts, including the
 extension form Excel uses for lists read from other sheets), column widths,
 row heights, hidden rows and columns, frozen panes, hidden sheets, merged
 cells, hyperlinks, notes, every kind of AutoFilter criterion, theme colours
-and the 1904 date system. It also opens and saves .xlsb and .ods files,
-opens .xls files read only, and reads delimited text in any common
-delimiter or encoding. Saving a
+and the 1904 date system. It also opens and saves .xlsb, .xls and
+.ods files, saying first what the format will not hold, and reads delimited
+text in any common delimiter or encoding. Saving a
 file writes into the package it
 came from, so what zcel does not model (the VBA project, charts, pictures,
 comments, tables, pivot tables, print settings and anything else) stays

@@ -18,6 +18,7 @@ use crate::{CellPicture, CellStyle, ConditionalRule, DefaultColWidth, StylePatch
 mod apply_names;
 mod precision;
 mod protection;
+mod put_off;
 mod r1c1;
 mod rich;
 mod statistics;
@@ -135,7 +136,7 @@ pub use advanced_filter::{
 };
 pub use arguments::ArgumentValue;
 pub use batch::{BatchError, BatchUndo, SheetEdit};
-pub use calc::CalcSettings;
+pub use calc::{CalcSettings, calc_threads};
 pub use cell_styles::{
     MAX_STYLE_NAME, NamedStyle, StyleGroup, StylePart, StyleParts, StylesSnapshot,
 };
@@ -153,8 +154,8 @@ pub use data_tables::{DataTable, DataTableError, DataTableInput};
 pub use drawings::marked_decorative;
 pub use drawings::{
     Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Diagram, Drawing, DrawingId,
-    DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, LoadedDrawing,
-    Marker, Picture, PictureFormat, Rules,
+    DrawingKind, DrawingParts, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, Gone,
+    LoadedDrawing, Marker, Picture, PictureFormat, Rules,
 };
 pub use duplicates::{Duplicates, DuplicatesError};
 pub use error_check::{ErrorCheck, ErrorCheckOptions, IgnoredError};
@@ -958,6 +959,15 @@ pub struct Book {
     /// from the book, by their numbers (see `cell_styles.rs`).
     named_styles: Vec<cell_styles::NamedStyle>,
     deleted_styles: BTreeSet<u32>,
+    /// What the drawings of sheets were made of in the file they were read
+    /// from, by the numbers the sheets had there, where a save since left
+    /// it out or numbered it anew (see [`Book::keep_drawing_parts`]).
+    drawing_parts: BTreeMap<u32, Arc<drawings::DrawingParts>>,
+    /// The numbers of the file's sheets a save since was without, which
+    /// other sheets may have now.
+    gone_file_sheets: BTreeSet<u32>,
+    /// The numbers of the sheets that were read.
+    file_sheets: BTreeSet<u32>,
 }
 
 impl Default for Book {
@@ -1020,6 +1030,9 @@ impl Book {
             default_font: crate::DefaultFont::calibri(),
             named_styles: Vec::new(),
             deleted_styles: BTreeSet::new(),
+            drawing_parts: BTreeMap::new(),
+            gone_file_sheets: BTreeSet::new(),
+            file_sheets: BTreeSet::new(),
         }
     }
 
@@ -1150,7 +1163,50 @@ impl Book {
     pub fn set_file_sheet_id(&mut self, sheet: SheetId, id: Option<u32>) {
         if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
             data.file_id = id;
+            self.file_sheets.extend(id);
         }
+    }
+
+    /// The numbers of the file's sheets that were read and are still in it
+    /// as far as the book knows.
+    pub fn file_sheets(&self) -> impl Iterator<Item = u32> + '_ {
+        self.file_sheets.difference(&self.gone_file_sheets).copied()
+    }
+
+    /// Says that the file has no part of the sheet's any more: it is
+    /// written like a sheet made since, and its drawings are still those
+    /// of the part they were read from.
+    pub fn leave_file_sheet(&mut self, sheet: SheetId) {
+        if let Some(data) = self.sheets.iter_mut().find(|s| s.id == sheet) {
+            data.drawings_from = data.drawings_from.or(data.file_id);
+            data.file_id = None;
+        }
+    }
+
+    /// Remembers what the drawings of the file's sheet `file_sheet` are
+    /// made of. The elements drawings were read from name it by numbers
+    /// that hold in that file alone, and a save can write another in its
+    /// place: without the sheet, whose copies need it, or in a format that
+    /// has no such numbers. Its parts are always those of the first file, for
+    /// no drawing is read again; a later save only says more of them gone.
+    pub fn keep_drawing_parts(&mut self, file_sheet: u32, parts: Arc<drawings::DrawingParts>) {
+        self.drawing_parts.insert(file_sheet, parts);
+    }
+
+    /// Remembers that the file was written without its sheet `file_sheet`,
+    /// which Undo can still put back.
+    pub fn forget_file_sheet(&mut self, file_sheet: u32) {
+        self.gone_file_sheets.insert(file_sheet);
+    }
+
+    /// Whether [`Book::forget_file_sheet`] was told of it.
+    pub fn is_file_sheet_gone(&self, file_sheet: u32) -> bool {
+        self.gone_file_sheets.contains(&file_sheet)
+    }
+
+    /// What [`Book::keep_drawing_parts`] remembered.
+    pub fn drawing_parts(&self, file_sheet: u32) -> Option<&Arc<drawings::DrawingParts>> {
+        self.drawing_parts.get(&file_sheet)
     }
 
     pub fn sheet_visibility(&self, sheet: SheetId) -> SheetVisibility {
@@ -1583,6 +1639,13 @@ impl Book {
         self.cell(Addr { sheet, at }).is_some()
     }
 
+    /// The column of the nearest cell that holds something in the row of
+    /// `at`, before it or `after` it. Takes time in the logarithm of what
+    /// the row holds.
+    pub fn next_in_row(&self, sheet: SheetId, at: CellRef, after: bool) -> Option<u32> {
+        self.grid(sheet)?.cells.next_in_row(at.row, at.col, after)
+    }
+
     /// Whether the cell holds a formula zcel evaluates. A kept formula
     /// (see [`Book::kept_formula`]) is not one.
     pub fn is_formula(&self, sheet: SheetId, at: CellRef) -> bool {
@@ -1922,7 +1985,8 @@ impl Book {
     fn as_shown(&self, addr: Addr, input: CellInput) -> CellInput {
         match input {
             CellInput::Typed(formula)
-                if self.calc.unfinished.contains(&addr)
+                if (self.calc.unfinished.contains(&addr)
+                    || self.settings.automatic && self.is_put_off(addr))
                     && self.calc.spills.active_area(addr).is_none()
                     && let Some(value) = self.cell(addr).map(Cell::value).cloned() =>
             {

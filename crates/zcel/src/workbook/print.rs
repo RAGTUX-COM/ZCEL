@@ -7,7 +7,8 @@
 //! Printing writes the pages as a PDF and gives it to the system: on
 //! macOS Preview opens it with its print dialog up; on Linux `lp` sends
 //! it to the default printer (CUPS), or the desktop's viewer opens it
-//! when there is no `lp`; on Windows the PDF viewer's print command runs.
+//! when there is no `lp`. On Windows zcel prints by itself (`printing.rs`),
+//! and only where there is no printer the PDF is opened.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -632,6 +633,8 @@ pub(super) struct PrintUi {
     from_preview: bool,
     /// The pages being laid out for a file or the printer.
     running: Option<Exporting>,
+    /// The Print page's settings of the printer.
+    pub(super) printing: super::printing::Settings,
 }
 
 /// An export or a printing under way on another thread.
@@ -644,10 +647,32 @@ struct Exporting {
 
 /// What the thread that lays the pages out and the window tell each other.
 #[derive(Default)]
-struct Progress {
+pub(super) struct Progress {
     done: AtomicUsize,
     pages: AtomicUsize,
     stop: AtomicBool,
+}
+
+impl Progress {
+    /// Says how many pages are done, and hears whether to go on.
+    pub(super) fn go_on(&self, done: usize, of: usize) -> bool {
+        self.pages.store(of, Ordering::Relaxed);
+        self.done.store(done, Ordering::Relaxed);
+        !self.stop.load(Ordering::Relaxed)
+    }
+}
+
+impl Exporting {
+    fn is_stopped(&self) -> bool {
+        self.progress.stop.load(Ordering::Relaxed)
+    }
+
+    /// Whether its dialog is up. Not once a printing is cancelled: a
+    /// printer's driver may take long to hear of it, or never come back,
+    /// and the workbook is not to wait for that.
+    fn is_shown(&self) -> bool {
+        self.slow && !(self.print && self.is_stopped())
+    }
 }
 
 impl Drop for Exporting {
@@ -669,6 +694,7 @@ impl PrintUi {
             started: false,
             from_preview: false,
             running: None,
+            printing: Default::default(),
         }
     }
 
@@ -678,7 +704,14 @@ impl PrintUi {
 
     /// Whether the dialog that shows how far an export is is up.
     pub(super) fn is_exporting(&self) -> bool {
-        self.running.as_ref().is_some_and(|e| e.slow)
+        self.running.as_ref().is_some_and(Exporting::is_shown)
+    }
+
+    /// Whether pages are on their way to a printer and nobody has said
+    /// Cancel.
+    pub(super) fn is_printing(&self) -> bool {
+        let running = self.running.as_ref();
+        running.is_some_and(|e| e.print && !e.is_stopped())
     }
 }
 
@@ -770,7 +803,7 @@ impl Workbook {
             return;
         }
         if let Some(path) = std::env::var_os("ZCEL_EXPORT_PDF") {
-            self.export_to(PathBuf::from(path), false, window, cx);
+            self.export_to(PathBuf::from(path), None, window, cx);
         }
         if std::env::var_os("ZCEL_PRINT_PREVIEW").is_some_and(|v| v == "1") {
             self.open_preview(window, cx);
@@ -950,25 +983,26 @@ impl Workbook {
             } else {
                 path
             };
-            let _ = this.update_in(cx, |wb, window, cx| wb.export_to(path, false, window, cx));
+            let _ = this.update_in(cx, |wb, window, cx| wb.export_to(path, None, window, cx));
         })
         .detach();
     }
 
     /// Writes the pages to `path` off the UI thread, then with `print`
-    /// hands them to the system to print: what the preview has chosen to
-    /// print when it is open, else the sheet shown.
+    /// hands them to the system, to print or to show: what the preview
+    /// has chosen to print when it is open, else the active sheets.
     pub(super) fn export_to(
         &mut self,
         path: PathBuf,
-        print: bool,
+        print: Option<Handed>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let is_print = print.is_some();
         // One at a time.
-        if self.print_ui.running.is_some() {
+        let Some(progress) = self.start_progress(is_print, window, cx) else {
             return;
-        }
+        };
         self.state.redraw_all_linked_pictures();
         let book = self.state.book.clone();
         let sheet = self.state.sheet();
@@ -977,7 +1011,7 @@ impl Workbook {
             .print_ui
             .preview
             .as_ref()
-            .map_or(zcel_core::print::PrintWhat::Sheet, |p| p.what.clone());
+            .map_or_else(|| self.active_sheets(), |p| p.what.clone());
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -987,47 +1021,33 @@ impl Workbook {
         } else {
             ""
         };
-        self.notice = Some(Notice::info(if print {
+        self.notice = Some(Notice::info(if is_print {
             "Preparing the pages to print\u{2026}".to_owned()
         } else {
             format!("Exporting {name}\u{2026}")
         }));
         cx.notify();
-        let progress = Arc::new(Progress::default());
         let write = cx.background_executor().spawn({
-            let (path, progress) = (path.clone(), progress.clone());
+            let path = path.clone();
             async move {
-                let mut going = |done: usize, of: usize| {
-                    progress.pages.store(of, Ordering::Relaxed);
-                    progress.done.store(done, Ordering::Relaxed);
-                    !progress.stop.load(Ordering::Relaxed)
-                };
+                let mut going = |done: usize, of: usize| progress.go_on(done, of);
                 let pages = zcel_io::export_job(&book, sheet, what, &context, &path, &mut going);
                 let printed = match (&pages, print) {
-                    (Ok(Exported::Pages(_)), true) => Some(send_to_printer(&path)),
+                    (Ok(Exported::Pages(_)), Some(how)) => Some(hand_over(&path, &how)),
                     _ => None,
                 };
                 (pages, printed)
             }
         });
-        self.print_ui.running = Some(Exporting {
-            print,
-            progress: progress.clone(),
-            slow: false,
-        });
-        self.show_export_progress(progress, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let (pages, printed) = write.await;
             let _ = this.update_in(cx, |wb, window, cx| {
-                if wb.print_ui.is_exporting() {
-                    wb.focus_under_print_dialog(window, cx);
-                }
-                wb.print_ui.running = None;
+                wb.end_progress(window, cx);
                 wb.notice = Some(match (pages, printed) {
                     (Ok(Exported::Nothing), _) => {
                         Notice::warning("There is nothing on this sheet to print")
                     }
-                    (Ok(Exported::Stopped), _) if print => {
+                    (Ok(Exported::Stopped), _) if is_print => {
                         Notice::info("Printing was cancelled. Nothing was printed.")
                     }
                     (Ok(Exported::Stopped), _) => {
@@ -1046,6 +1066,56 @@ impl Workbook {
             });
         })
         .detach();
+    }
+
+    /// Begins what lays pages out on another thread and is cancelled there;
+    /// `None` when something does already.
+    pub(super) fn start_progress(
+        &mut self,
+        print: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<Progress>> {
+        if self.print_ui.running.is_some() {
+            return None;
+        }
+        let progress = Arc::new(Progress::default());
+        self.print_ui.running = Some(Exporting {
+            print,
+            progress: progress.clone(),
+            slow: false,
+        });
+        self.show_export_progress(progress.clone(), window, cx);
+        Some(progress)
+    }
+
+    pub(super) fn end_progress(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.print_ui.is_exporting() {
+            self.focus_under_print_dialog(window, cx);
+        }
+        self.print_ui.running = None;
+    }
+
+    /// Whether zcel is printing by itself, which the window is kept open
+    /// for: a job whose window closes is taken back. Shows how far it is
+    /// at once, with its Cancel.
+    pub(super) fn waits_for_printing(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.print_ui.is_printing() || super::printers::of(cx).is_none() {
+            return false;
+        }
+        if let Some(running) = &mut self.print_ui.running {
+            running.slow = true;
+        }
+        window.focus(&self.print_ui.focus, cx);
+        self.notice = Some(Notice::warning(
+            "The workbook can be closed when it is printed, or printing is cancelled",
+        ));
+        cx.notify();
+        true
     }
 
     /// Shows how far the export that tells `progress` is, once it has taken
@@ -1071,7 +1141,9 @@ impl Workbook {
                     };
                     if !running.slow {
                         running.slow = true;
-                        window.focus(&wb.print_ui.focus, cx);
+                        if running.is_shown() {
+                            window.focus(&wb.print_ui.focus, cx);
+                        }
                     }
                     cx.notify();
                     true
@@ -1086,9 +1158,14 @@ impl Workbook {
 
     /// Cancel of an export: it stops before its next page, and the file is
     /// not written.
-    fn stop_export(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn stop_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_shown = self.print_ui.is_exporting();
         if let Some(running) = &self.print_ui.running {
             running.progress.stop.store(true, Ordering::Relaxed);
+        }
+        if was_shown && !self.print_ui.is_exporting() {
+            self.focus_under_print_dialog(window, cx);
+            self.notice = Some(Notice::info("Cancelling the printing\u{2026}"));
         }
         cx.notify();
     }
@@ -1102,8 +1179,7 @@ impl Workbook {
             let page = grouped((done + 1).min(pages));
             format!("Page {page} of {}", grouped(pages)).into()
         };
-        let stopping = e.progress.stop.load(Ordering::Relaxed);
-        let cancel = if stopping {
+        let cancel = if e.is_stopped() {
             dialog::disabled_button("Cancel")
         } else {
             dialog::default_button("Cancel", cx, Self::stop_export)
@@ -1133,19 +1209,25 @@ impl Workbook {
             .child(panel)
     }
 
-    /// Print in the preview: the pages go to a PDF in the temporary
-    /// folder, which the system prints.
-    pub(super) fn print_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Print where zcel does not print by itself: the pages go to a PDF in
+    /// the temporary folder, which the system prints, or shows when there
+    /// is no printer, for the reason `instead`.
+    pub(super) fn print_pages(
+        &mut self,
+        instead: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         clear_printed();
         let stem = self.stem();
         let folder = printed_folder();
         let _ = std::fs::create_dir_all(&folder);
-        let path = folder.join(format!(
-            "{stem} \u{2013} {} ({}).pdf",
+        let path = folder.join(printed_name(
+            &stem,
             self.state.book.sheet_name(self.state.sheet()),
-            std::process::id()
         ));
-        self.export_to(path, true, window, cx);
+        let how = instead.map_or(Handed::ToPrint, Handed::ToSee);
+        self.export_to(path, Some(how), window, cx);
     }
 
     #[track_caller]
@@ -1848,7 +1930,7 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        if let Some(running) = self.print_ui.running.as_ref().filter(|e| e.slow) {
+        if let Some(running) = self.print_ui.running.as_ref().filter(|e| e.is_shown()) {
             return Some(self.render_exporting(running, window, cx));
         }
         let still_open = self
@@ -1974,7 +2056,7 @@ fn grouped(n: usize) -> String {
 }
 
 /// Why `pages` pages are not printed or exported, and what to do.
-fn too_many_pages(pages: usize) -> String {
+pub(super) fn too_many_pages(pages: usize) -> String {
     format!(
         "This has {} pages, and zcel prints or exports at most {} at a time. \
          Set a print area, or delete what is far down or far right on the sheet.",
@@ -2028,29 +2110,51 @@ fn clear_older(folder: &Path, age: std::time::Duration) {
     }
 }
 
-/// Has Windows print the file at `path` with the program that opens it. The
-/// name has a sheet's in it, which a workbook from anywhere may choose, so
-/// it goes beside the command and not into it: PowerShell ends a quoted
-/// text at a curly quote too.
-fn print_with_shell(path: &Path) -> std::process::Command {
-    const PATH: &str = "ZCEL_PRINT_FILE";
-    let mut command = std::process::Command::new("powershell");
-    command
-        .args(["-NoProfile", "-Command"])
-        .arg(format!("Start-Process -FilePath $env:{PATH} -Verb Print"))
-        .env(PATH, path);
-    command
+/// What a PDF of the pages is given to the system for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Handed {
+    ToPrint,
+    /// To be looked at, as it cannot be printed, and why.
+    ToSee(String),
 }
 
-/// Hands the PDF at `path` to the system to print. Returns what the
-/// status bar says happened.
-fn send_to_printer(path: &Path) -> Result<String, String> {
+/// What the PDF of a sheet's pages is called. A sheet may have letters in
+/// its name that a file may not, and one from anywhere a path.
+fn printed_name(stem: &str, sheet: &str) -> String {
+    let sheet = sheet.replace(|c: char| c.is_control() || "<>:\"/\\|?*".contains(c), "_");
+    format!("{stem} \u{2013} {sheet} ({}).pdf", std::process::id())
+}
+
+/// Has Windows open the file at `path` with the program for it. The path
+/// is given as it is and no command is made of it.
+#[cfg(all(windows, not(any(test, feature = "shots"))))]
+fn open_with_shell(path: &Path) -> Result<(), String> {
+    use winsafe::{HWND, co, prelude::Handle};
+    let path = path.to_str().ok_or("the path is not Unicode")?;
+    HWND::NULL
+        .ShellExecute("open", path, None, None, co::SW::SHOWNORMAL)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(all(windows, not(any(test, feature = "shots")))))]
+fn open_with_shell(_: &Path) -> Result<(), String> {
+    Err("nothing is opened here".to_owned())
+}
+
+/// Hands the PDF at `path` to the system. Returns what the status bar says
+/// happened.
+fn hand_over(path: &Path, how: &Handed) -> Result<String, String> {
     use std::process::Command;
+    let done = |what: &str| match how {
+        Handed::ToPrint => what.to_owned(),
+        Handed::ToSee(why) => format!("{why} The pages are open as a PDF."),
+    };
     // A test runs every command, Print among them, and paper is not to
-    // come out of the printer of whoever runs the tests: the pages are
-    // written and the rest is taken as done. So for pictures of zcel.
+    // come out of the printer of whoever runs the tests, nor a window open
+    // before them: the pages are written and the rest is taken as done. So
+    // for pictures of zcel.
     if cfg!(any(test, feature = "shots")) {
-        return Ok("The pages went to the PDF viewer's Print command.".to_owned());
+        return Ok(done("The pages went to the system to print."));
     }
     let run = |command: &mut Command| -> Result<(), String> {
         let status = command.status().map_err(|e| e.to_string())?;
@@ -2077,19 +2181,22 @@ fn send_to_printer(path: &Path) -> Result<String, String> {
             .arg(script)
             .spawn()
             .map_err(|e| e.to_string())?;
-        Ok("The pages are open in Preview, ready to print.".to_owned())
+        Ok(done("The pages are open in Preview, ready to print."))
     } else if cfg!(target_os = "windows") {
-        run(&mut print_with_shell(path))?;
-        Ok("The pages went to the PDF viewer's Print command.".to_owned())
+        open_with_shell(path).map_err(|_| {
+            "there is no printer, and no program opened the PDF of the pages. Export as PDF \
+             writes one where you choose."
+                .to_owned()
+        })?;
+        Ok(done("The pages are open as a PDF."))
     } else {
         match run(Command::new("lp").arg(path)) {
-            Ok(()) => Ok("The pages went to the default printer.".to_owned()),
+            Ok(()) => Ok(done("The pages went to the default printer.")),
             Err(_) => {
                 run(Command::new("xdg-open").arg(path))?;
-                Ok(
-                    "There is no lp to print with; the pages are open in the PDF viewer."
-                        .to_owned(),
-                )
+                Ok(done(
+                    "There is no lp to print with; the pages are open in the PDF viewer.",
+                ))
             }
         }
     }
@@ -2133,7 +2240,7 @@ mod tests {
         let (wb, vcx) = open(cx, last);
         let path = super::printed_folder().join("all.pdf");
         wb.update_in(vcx, |wb, window, cx| {
-            wb.export_to(path.clone(), false, window, cx);
+            wb.export_to(path.clone(), None, window, cx);
         });
         vcx.run_until_parked();
         let said = wb.read_with(vcx, |wb, _| wb.notice.as_ref().unwrap().text.clone());
@@ -2201,18 +2308,16 @@ mod tests {
         assert!(folder.join("b.txt").exists());
     }
 
-    /// A sheet can be named to end the quotes of a command and go on with
-    /// another.
+    /// A sheet's name may have what a file's may not, and a workbook made
+    /// to do harm a path in it.
     #[test]
-    fn a_sheets_name_is_no_part_of_the_command_that_prints() {
-        let path = Path::new("Book \u{2013} x\u{2019};calc;\u{2019} (1).pdf");
-        let command = super::print_with_shell(path);
-        assert!(
-            command
-                .get_args()
-                .all(|a| !a.to_string_lossy().contains("calc"))
-        );
-        assert!(command.get_envs().any(|(_, v)| v == Some(path.as_os_str())));
+    fn a_sheets_name_makes_a_name_of_a_file() {
+        let folder = crate::test_folder::Folder::new("named");
+        for sheet in ["<2020 | \"a\"", "..\\..\\x", "../x", "$x & [\u{e9}] 'b'"] {
+            let path = folder.join(super::printed_name("Book", sheet));
+            assert_eq!(path.parent(), Some(&*folder), "{sheet}");
+            std::fs::write(&path, "x").unwrap();
+        }
     }
 
     #[test]

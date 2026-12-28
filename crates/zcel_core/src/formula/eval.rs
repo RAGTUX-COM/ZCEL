@@ -55,7 +55,10 @@ pub(crate) use equal_counts::EqualCounts;
 pub(crate) use ets::Laid;
 pub use index::LookupCache;
 pub(crate) use list_criteria::{ListCriteria, list_headings};
-pub(crate) use meter::{Room, STACK, Spent, is_out, spend, with_stack, within};
+use meter::goes_on;
+#[cfg(test)]
+pub(crate) use meter::tests::SLICE as METER_SLICE;
+pub(crate) use meter::{Room, STACK, Spent, alone, is_out, spend, with_stack, within};
 pub use pivot::{
     PivotBody, pivot_data_at, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,
 };
@@ -426,7 +429,7 @@ pub fn evaluate(expr: &Expr, cells: &dyn CellSource, sheet: SheetId) -> CellValu
 /// Gives a formula that is evaluated by itself room of its own, and one
 /// evaluated inside another that one's.
 fn evaluated(work: impl Fn() -> Evaluation + Sync) -> Evaluation {
-    within(Room::default(), work).0
+    alone(Room::default(), work).0
 }
 
 /// The cells a definition on `sheet` stands for, area by area: those it
@@ -442,7 +445,7 @@ pub(crate) fn evaluate_areas(
         let found = eval.arg(expr);
         eval.areas(found).ok()
     };
-    within(Room::default(), work).0
+    alone(Room::default(), work).0
 }
 
 /// Evaluates the formula in cell `at` of `sheet`: ROW() and COLUMN()

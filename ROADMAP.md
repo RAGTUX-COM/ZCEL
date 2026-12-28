@@ -8852,9 +8852,88 @@ under "Not planned" with its reason.
   right: LibreOffice reads the angle of the plot area alone, and so does
   Excel, whatever the chart or the series says. Left: callouts and
   labels from cells have forms in LibreOffice that Excel does not read.
-- **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
-  compatibility losses reported first as Excel's checker does). Split
-  before starting.
+- **XL** Saving as `.xls` (BIFF8 in a compound file), split 2026-12-27 as
+  below. In each stage what the file does not hold yet is named in the
+  question zcel asks before it saves, as for `.xlsb` and `.ods`, and the
+  Compatibility Checker stays where a format's limits are listed first.
+  - **L** ~~(a) The compound file, the workbook and its sheets: values, text
+    with several fonts, fonts, number formats, fills, borders and
+    alignment with the 56 colours and the exact ones beside them, named
+    styles, widths, heights, outlines, merged cells, panes and views,
+    names, links to other workbooks, formulas and arrays with their
+    results. Done when Excel opens zcel's `.xls` of the corpus without
+    repair and reads the same values, formulas and formats as from the
+    `.xlsx`, zcel's own reader brings them back, and cells past row
+    65,536 or column IV and formulas the format has no tokens for become
+    what Excel makes of them, and are named.~~ Done 2026-12-27:
+    `binary/xls/write.rs` and the files under it write BIFF8 from the
+    `.xlsx` package a save makes. Excel 365 opened, without repair, the
+    `.xls` of the 53 workbooks of the corpus and the twins and of all
+    other fixtures (548 files), and saved the 53 as `.xlsx` with the same
+    values, formulas and formats but for what `LOSSES` in `save_xls.rs`
+    lists, which zcel's reader finds too. Decided: a password to open is
+    refused, not left out; the exact colors are in the records Excel 2007
+    added beside the 56; WRITEACCESS is blank. Left: the color of a theme
+    in part of a cell's text is written as the color; a file written on
+    a screen of another scale gets that Excel's own default row height.
+  - **L** ~~(b) Hyperlinks, notes, validation, conditional formats, the
+    AutoFilter, page setup, protection, ignored errors, watches and
+    document properties. Done when Excel and zcel's reader find each as
+    in the `.xlsx`, or the question names it. The format is offered in
+    Save As with this stage.~~ Done 2026-12-27: `write/rules.rs`,
+    `filter.rs`, `objects.rs`, `page.rs` and `about.rs`, held by
+    `save_xls.rs`. Left, and named: rules that read other sheets, which
+    Excel drops too, and the passwords of protection, whose newer hash
+    the format has no room for. A filter by groups of dates is lost
+    before this writer sees it, as in a save as `.xlsx`.
+  - **L** ~~(c) Pictures and shapes, with their text. Done when Excel shows
+    those of the corpus at the same place and size and with the same look,
+    as far as a drawing of Excel 2003 can have it.~~ Done 2026-12-27, and
+    read as well, which they were not: `binary/xls/drawings.rs` and
+    `write/shapes.rs`, held by `tests/xls_drawings.rs`. A shape is written
+    twice, as Excel does it: in the properties of Excel 2003 and, beside
+    them, as the XML of the `.xlsx`, which Excel 2007 and later read.
+    Excel 365 listed the same objects, places, forms, colors, texts, links
+    and joints in the `.xls` as in the `.xlsx` of 183 forms, the corpus and
+    our picture fixtures, with their effects. Left, and named: SmartArt,
+    ink, pictures that are only a link to a file, the picture behind a
+    sheet and those in headers and footers. Of an Excel 5.0 or 95 file
+    pictures and shapes are not read. A form with no older name and no XML
+    beside it is read as a drawn outline.
+  - **L** (d) ~~Charts, on sheets and as sheets, by the chart records of
+    Excel 2003. Done when Excel reads back the same kinds, series, axes
+    and titles from the corpus's charts.~~ Done 2026-12-28, but for what
+    is under "Left".
+    - ~~Reading.~~ Done 2026-12-27: `binary/xls/charts.rs` makes the chart
+      part of the `.xlsx` from the records, held by `tests/xls_charts.rs`
+      against the `.xlsx` Excel wrote of the same charts. The looks are
+      those of the XML Excel 2007 and later put beside the older records,
+      if its checksum (`chart_sums.rs`) says that it is still theirs.
+      Left, and named: pictures and patterns that fill parts of a chart,
+      and shapes drawn inside one. Of an Excel 5.0 or 95 file charts are
+      not read.
+    - ~~Writing.~~ Done 2026-12-28: `binary/xls/write/charts.rs` makes the
+      records from the chart's part, and puts the XML of looks and texts
+      beside them as Excel 2007 and later do. Excel takes that XML only
+      with the right checksum over the older records, texts included
+      (`chart_sums.rs`, held to Excel's numbers). `xls_charts.rs` saves
+      every chart fixture and reads it again; Excel 365 opened them all
+      and read the same kinds, series, axes, titles, legends, labels and
+      looks as from the `.xls` it saves itself.
+      Left, and named: the kinds of Excel 2016 and later (Excel leaves
+      them out too), pictures that fill parts, shapes drawn in a chart,
+      rounded corners, labels read from cells, series that are filtered
+      out, axes that cross at the least value, titles past 255 letters and
+      points past the 32,000th. Since the second reading of 2026-12-28,
+      which compared the pictures Excel exports of 161 such charts with
+      those of the `.xlsx`, and where they differed with those of the
+      `.xls` Excel saves itself, also: side walls that look other than the
+      back one, and the page setup of a chart among cells. What charts take
+      of a file is held to 128 MB. A PivotChart becomes a chart of its cells
+      until PivotTables are written (e), its names on one level.
+  - **L** (e) Tables, sparklines left aside, PivotTables with their
+    caches, form controls and macros. Done when Excel lists each again and
+    macros run after a save as `.xls`.
 - **L** ~~Picture adjustments: Remove Background, Corrections, Color,
   Artistic Effects and Transparency. Done when Excel reads back each
   setting as made.~~ Done 2026-12-25, but for what is under "Left".
@@ -9219,9 +9298,18 @@ Excel does without saying so.
   `zcel_io/benches/workload.rs`, timed by `perf_check`; the example
   `heap_probe` fails at 1 GB). What a calculation may take is bounded
   (`book/budget.rs`), and a formula it does not finish keeps its value
-  (`book/unfinished.rs`). Left: a calculation cannot be stopped, and runs
-  where the window is drawn; the status bar does not say which formulas are
-  not finished.
+  (`book/unfinished.rs`). ~~Left: a calculation cannot be stopped, and runs
+  where the window is drawn;~~ Done 2026-12-27: one that lasts longer than
+  a moment goes on beside the window and Esc ends it
+  (`zcel_core/src/calc_run.rs`, `book/put_off.rs`,
+  `zcel/src/workbook/calculating.rs`, whose tests hold it; the design is in
+  `docs/architecture.md`, "Long calculations"). Left: sorting, filtering,
+  formats, drags of cells to another place, defining names, Calculation
+  Options, dialogs that write cells and pivot tables calculate where the
+  window is drawn, as do Goal Seek and a data table being made, and none of
+  these can be stopped; a formula that takes minutes is
+  begun anew after each pause; the status bar does not say which formulas
+  are not finished.
 - **S** ~~A2. Cells formatted as Text keep what is typed and pasted. Excel
   keeps `007`, `1-2`, `1/2`, `TRUE`, `=1+1` and a 19-digit number as text
   in a cell with the format `@`. zcel makes them 7, a date and so on; a
@@ -9280,7 +9368,7 @@ Excel does without saying so.
   headings just over the selection. The tests are in both files, by keys
   and a click in a window. Left: the command that puts a cell's colour on
   top, which zcel has only in the Sort dialog.
-- **L** A6. Printing on Windows. Excel prints to a chosen printer with
+- **L** ~~A6. Printing on Windows. Excel prints to a chosen printer with
   copies, a range of pages, collation and two sides. zcel writes a PDF
   and asks Windows for the verb Print, which the standard handler of
   Windows 11 (Edge) does not have; copies, pages and collation are
@@ -9289,8 +9377,21 @@ Excel does without saying so.
   smallest first), the settings of the Print page, and an error that says
   what happened. Until then the button should open the PDF. Test: a
   printer behind a trait, the test one recording pages, copies and order;
-  never a real printer in a test or probe. Files:
-  `zcel/src/workbook/print.rs`, `preview.rs`, a new `printers.rs`.
+  never a real printer in a test or probe.~~ Done 2026-12-28, by GDI:
+  zcel paints each page at the printer's resolution
+  (`zcel_io/src/raster/paper.rs`, held against the PDF by
+  `zcel_io/tests/printed_page.rs`) and hands the driver bitmaps; the ways
+  there are were compared in `docs/architecture.md`, "Printing on
+  Windows". `workbook/printers.rs` has the traits, the order of pages, the
+  driver's settings and the messages, tested with printers that write down
+  what they are given; `printers/gdi.rs` is a new audited module of
+  `unsafe` calls, and what starts a job in it is not compiled for tests.
+  The page's settings are in `workbook/printing.rs`. A second reading the
+  same day mended sides, copies of unlike pages, paper the driver has not,
+  odd resolutions and Cancel with a driver that hangs. Left: no page has
+  come out of a real printer yet, which the owner is to try; Printer
+  Properties and Ignore Print Area are not there; and a printer that makes
+  a PDF gets pictures of the letters.
 - **M** ~~A7. Undo inside an entry. Excel takes back the last typing with
   Ctrl+Z and puts it again with Ctrl+Y. zcel's `undo` cancels the entry,
   so a long formula being edited is lost.~~ Done 2026-12-27: a history of
@@ -9470,20 +9571,42 @@ places at every scale.
   apart from what is saved); hashes at 100% to 150% where the text is a
   hair wider than its column, as zcel's digits are not whole pixels; and
   a measurement of Excel at any scale but 175%.
-- **M** C2. Turned and stacked text on the grid. Excel draws it turned,
+- **M** ~~C2. Turned and stacked text on the grid. Excel draws it turned,
   spills it over borders at an angle, and grows the row to fit. zcel draws
   it level, though its PDF pages turn it, and does not grow the row, so
-  the PDF cuts it. Needs: glyphs drawn turned (as chart axes do it, if
-  they do; else through a path), row heights that count the angle, and
-  the slanted borders and fills. Test: row heights against Excel's for 45,
-  90, -90 and stacked, and a picture through F1. Files: the grid's
-  drawing in `zcel/src/`, `state/sizes.rs` (the row fit).
-- **S** C3. Status bar results in the active cell's number format, as
+  the PDF cuts it. Test: row heights against Excel's for 45, 90, -90 and
+  stacked, and a picture through F1.~~ Done 2026-12-28:
+  `zcel_core/src/turned.rs` places the lines of a turned cell for the
+  sheet and the pages alike, and `workbook/turned.rs` draws them, a letter
+  at a time from its outline, as GPUI sets text level only (chart axes and
+  the print preview draw theirs the same way now). An edge between two
+  cells leans as the one at its right does, or else as the one at its
+  left, and the fills on both sides follow it, as measured in Excel. Row
+  heights are held to 624 of Excel's (Calibri, Segoe UI and Courier New,
+  13 settings of the angle; `tools/themes/turned-row-heights.tsv`):
+  616 are the same and eight a pixel off. A file's heights stay until the
+  row's turned contents change. Text runs on from cells out of sight too,
+  on each side of the freeze line where that pane has them
+  (`workbook/run_on.rs`), which was not in the plan. A window of 1700 by
+  1080 at 175%, every cell in it turned and scrolling, takes 23 to 26 ms a
+  frame, and the same sheet drawn level 25 (optimised, with debug
+  assertions on); it took 29 to 32 before a text was laid out once and the
+  letters were painted in one layer. Left: borders and fills that lean on
+  printed pages. Columns are fitted to turned text
+  and to each cell's own font too (`workbook/col_fit.rs`), held to 414
+  columns Excel fitted (`tools/themes/fitted-col-widths.tsv`): 392 are the
+  same and the others one to three pixels off, but for a row of Ws in
+  Segoe UI Bold.
+- **S** ~~C3. Status bar results in the active cell's number format, as
   Excel shows them ("Sum: 10,520.00 €"), and a menu on the status bar
   that chooses which are shown (Numerical Count, Minimum and Maximum
   too). Test: the bar's text for a currency, a date and a General
-  selection. Files: `zcel/src/workbook/status.rs`,
-  `state/stats.rs`.
+  selection.~~ Done 2026-12-28: `NumberFormat::summary` has what Excel's
+  bar was seen to do with some thirty formats: times are `[h]:mm:ss` whatever the
+  format, and a number the format cannot show, a sum of dates past the
+  year 9999, is left out. The menu opens from anywhere on the bar and its
+  choice is kept in the settings. Left: Excel's other status bar items
+  (Caps Lock, Zoom and so on) and its copying of a result by a click.
 
 ### 0.5-D. Every day, by key and mouse
 

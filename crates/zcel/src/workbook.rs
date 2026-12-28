@@ -369,11 +369,6 @@ fn entry_width(
     Some(width(&text)).filter(|needed| *needed > room)
 }
 
-/// Width of `text` in the grid's font.
-pub(super) fn text_width(window: &Window, text: &str) -> f32 {
-    styling::styled_text_width(window, text, &CellStyle::default())
-}
-
 mod a11y;
 mod a11y_shell;
 mod access_pane;
@@ -389,6 +384,7 @@ mod border_lines;
 mod break_preview;
 mod breaks;
 mod calc;
+mod calculating;
 mod cell_pictures;
 mod cell_styles;
 mod chart_design;
@@ -400,6 +396,7 @@ mod charts;
 mod checkboxes;
 mod chrome;
 mod clipboard;
+mod col_fit;
 mod command_search;
 mod commands;
 mod comments_pane;
@@ -488,6 +485,10 @@ mod pivots;
 mod plain;
 mod preview;
 mod print;
+// Elsewhere the system's own print dialog does it.
+#[cfg_attr(not(any(test, all(windows, not(feature = "shots")))), allow(dead_code))]
+mod printers;
+mod printing;
 mod prompt;
 mod protection;
 mod range_pick;
@@ -498,6 +499,7 @@ pub(crate) mod ribbon_actions;
 mod ribbon_view;
 mod rich;
 mod rulers;
+mod run_on;
 mod scenarios;
 mod screen;
 mod screenshot;
@@ -553,6 +555,7 @@ mod title_bar;
 mod tokens;
 mod toolpak;
 mod tracing;
+mod turned;
 mod validation;
 mod views;
 mod watch_window;
@@ -885,6 +888,12 @@ pub struct Workbook {
     saved_revision: u64,
     /// The file being read into this window, while it loads.
     loading: Option<PathBuf>,
+    /// Its calculation, which Esc ends.
+    loading_run: Option<zcel_core::CalcRun>,
+    /// A calculation of the book on another thread (`calculating.rs`).
+    calculating: Option<calculating::Calculating>,
+    /// A save waits for the calculation.
+    save_waits: bool,
     /// The book is being written to its file.
     saving: bool,
     /// The file as this window read or saved it last, to notice changes
@@ -961,7 +970,7 @@ pub struct Workbook {
     siblings: Option<std::rc::Rc<windows::Siblings>>,
     /// Tells them when a dialog opens here and closes.
     dialogs_watched: Option<gpui::Subscription>,
-    synced: (u64, usize, usize, bool, bool),
+    synced: crate::state::DocStamp,
     synced_saved: Option<windows::Saved>,
     entity_id: gpui::EntityId,
     /// A popup menu that is open (a context menu or one of the bar's),
@@ -1119,6 +1128,9 @@ impl Workbook {
             from_template: false,
             saved_revision: 0,
             loading: None,
+            loading_run: None,
+            calculating: None,
+            save_waits: false,
             saving: false,
             file_seen: None,
             access: elsewhere::Access::default(),
@@ -1140,7 +1152,7 @@ impl Workbook {
             scroll_repeat: None,
             control_ui: form_controls::ControlUi::default(),
             tab_ratio: h_scroll::TAB_RATIO,
-            stats_shown: status::default_stats(),
+            stats_shown: settings::status_stats(),
             stats_due: None,
             frame_stats: Default::default(),
             zoom_track_left: None,
@@ -1174,7 +1186,7 @@ impl Workbook {
             page_layout: page_layout::Ui::new(cx),
             siblings: None,
             dialogs_watched: None,
-            synced: (0, 0, 0, false, false),
+            synced: Default::default(),
             synced_saved: None,
             entity_id: cx.entity_id(),
             menu: Default::default(),
@@ -1237,11 +1249,17 @@ impl Workbook {
 
     /// Whether a dialog is open over the grid, which then waits, or in
     /// another window of the workbook.
-    fn is_modal(&self) -> bool {
+    fn is_held(&self) -> bool {
         self.loading.is_some()
             || self.backstage_open()
             || self.modal_dialog_open()
             || self.waits_for_sibling()
+    }
+
+    /// Whether commands wait, for that or for a calculation
+    /// (`calculating.rs`). None opens a dialog then.
+    fn is_modal(&self) -> bool {
+        self.is_held() || self.is_calculating()
     }
 
     /// Whether a dialog that floats over the window is open: the modal
@@ -1298,8 +1316,8 @@ impl Workbook {
     }
 
     /// Runs `f` on the grid state and re-renders, unless a dialog is open
-    /// over the grid: the grid's own commands wait then. Dialogs apply
-    /// their work with [`Workbook::apply`].
+    /// over the grid or a calculation is under way: the grid's own commands
+    /// wait then. Dialogs apply their work with [`Workbook::apply`].
     fn update(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
         if self.is_modal() {
             return;
@@ -1312,25 +1330,30 @@ impl Workbook {
     /// Runs `f`, which changes only what of the sheet is seen, unless a
     /// dialog is open: what is under way on the sheet goes on.
     fn look(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
-        if !self.is_modal() {
+        if !self.is_held() {
             self.apply(cx, f);
         }
     }
 
     /// Runs `f` on the grid state and re-renders, dialog or no dialog.
     fn apply(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
-        let revision = self.state.revision();
+        let (revision, calculations) = (self.state.revision(), self.state.book.calculations());
         self.state.begin_command();
         f(&mut self.state);
         self.state.end_command();
         if self.state.revision() != revision {
             self.notice = None;
         }
+        // What was stopped with Esc goes on with the next change.
+        if self.state.book.calculations() != calculations {
+            self.state.take_up_calculation();
+        }
         // What protection refused is said, not done.
         if let Some(refusal) = self.state.take_refusal() {
             self.notice = Some(Notice::error(refusal));
         }
         self.sync_siblings(cx);
+        self.settle_calculation(cx);
         cx.notify();
     }
 
@@ -1344,7 +1367,7 @@ impl Workbook {
         f: impl FnOnce(&mut GridState),
     ) {
         if self.focus.is_focused(window) {
-            self.update(cx, f);
+            self.update_at_once(cx, f);
         } else {
             cx.propagate();
         }
@@ -1363,7 +1386,7 @@ impl Workbook {
         let active = self.state.active();
         let kept = self.state.editor().is_none() && self.state.kept_formula(active).is_some();
         if !kept {
-            self.update(cx, edit);
+            self.update_at_once(cx, edit);
             return;
         }
         let answer = window.prompt(
@@ -1378,7 +1401,7 @@ impl Workbook {
         );
         cx.spawn_in(window, async move |this, cx| {
             if answer.await == Ok(0) {
-                let _ = this.update(cx, |wb, cx| wb.update(cx, edit));
+                let _ = this.update(cx, |wb, cx| wb.update_at_once(cx, edit));
             }
         })
         .detach();
@@ -1465,6 +1488,27 @@ impl Workbook {
             return;
         }
         window.focus(&self.focus, cx);
+        // Cells are selected and pointed at, and nothing else, while a
+        // calculation is under way.
+        if self.is_calculating() {
+            let in_entry = self.state.editor().is_some()
+                && cell == self.state.active()
+                && !self.state.editing_points();
+            if in_entry {
+                self.text_mouse_down(Surface::Cell, event, window, cx);
+            } else if event.modifiers.control
+                && !event.modifiers.shift
+                && event.click_count == 1
+                && self.state.editor().is_none()
+            {
+                self.update_at_once(cx, |s| s.add_area(cell));
+                self.drag = Drag::Cells;
+            } else {
+                self.update_at_once(cx, |s| s.click(cell, event.modifiers.shift));
+                self.drag = Drag::Cells;
+            }
+            return;
+        }
         if self.begin_objects(event, cx) {
             return;
         }
@@ -1605,7 +1649,7 @@ impl Workbook {
     ) {
         cx.stop_propagation();
         window.focus(&self.focus, cx);
-        if self.state.editor().is_some() {
+        if self.state.editor().is_some() || self.is_modal() {
             return;
         }
         // A double-click fills down as far as the data beside the selection.
@@ -1613,7 +1657,7 @@ impl Workbook {
             self.drag = Drag::None;
             if let Some(target) = self.state.fill_to_adjacent() {
                 let series = !event.modifiers.control;
-                self.refusable(cx, |s| s.try_fill_to_with(target, series));
+                self.refusable_in_a_moment(cx, |s| s.try_fill_to_with(target, series));
             }
             return;
         }
@@ -1665,13 +1709,13 @@ impl Workbook {
             Drag::Cells | Drag::Lines => {
                 // Cells a Ctrl+drag marked leave the selection now.
                 if self.state.removing_range().is_some() {
-                    self.update(cx, GridState::end_selecting);
+                    self.update_at_once(cx, GridState::end_selecting);
                 }
                 self.paint_selection(cx);
             }
             Drag::Fill { target, copy } => {
                 let series = !(copy || control);
-                self.refusable(cx, |s| s.try_fill_to_with(target, series));
+                self.refusable_in_a_moment(cx, |s| s.try_fill_to_with(target, series));
             }
             // Let go where it was picked up, a press with Ctrl was a
             // Ctrl+click on a selected cell.
@@ -1729,7 +1773,8 @@ impl Workbook {
             Drag::Timeline(run) => self.drop_timeline_run(run, cx),
             // Pressed and let go: what a drag hides beside it comes back.
             Drag::Drawing { .. } => self.released_drawing(cx),
-            Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
+            // The line has its new size already.
+            Drag::Resize { line, before, .. } => self.apply(cx, |s| match (line, before) {
                 (Line::Column(col), SizeBefore::Col(before)) => s.end_col_resize(col, before),
                 (Line::Row(row), SizeBefore::Row(before)) => s.end_row_resize(row, before),
                 _ => {}
@@ -1754,7 +1799,7 @@ impl Workbook {
         window.focus(&self.focus, cx);
         // Ctrl+click adds the line to the selection as another area.
         let add = event.modifiers.control && !extend;
-        self.update(cx, |s| match line {
+        self.update_at_once(cx, |s| match line {
             Line::Column(col) if add => s.add_columns(col),
             Line::Row(row) if add => s.add_rows(row),
             Line::Column(col) => s.select_columns(col, extend),
@@ -1776,7 +1821,7 @@ impl Workbook {
         if self.pick_on_sheet(line.into(), Reach::Extend, window, cx) {
             return;
         }
-        self.update(cx, |s| match line {
+        self.update_at_once(cx, |s| match line {
             Line::Column(col) => s.select_columns(col, true),
             Line::Row(row) => s.select_rows(row, true),
         });
@@ -1793,6 +1838,10 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
+        // Dragging changes the size as it goes.
+        if self.is_modal() {
+            return;
+        }
         let (axis, number) = match line {
             Line::Column(col) => (Axis::Cols, col),
             Line::Row(row) => (Axis::Rows, row),
@@ -1812,8 +1861,9 @@ impl Workbook {
             }
             match line {
                 Line::Column(col) => {
-                    let width = self.fitted_width(col, window);
-                    self.update(cx, |s| s.fit_col_width(col, width));
+                    if let Some(width) = self.fitted_width(col, window) {
+                        self.update(cx, |s| s.fit_col_width(col, width));
+                    }
                 }
                 Line::Row(row) => {
                     let height = self.fitted_height(row, window);
@@ -1964,6 +2014,17 @@ impl Workbook {
             .filter(|(at, _)| self.state.merge_at(*at).is_none())
             .filter_map(|(at, value)| {
                 let style = self.shown_style(at);
+                if crate::state::fits_turned(value, &style) {
+                    let text = match self.shown_value(at)?.as_ref() {
+                        CellValue::Text(text) => text.clone(),
+                        _ => self.state.display(at)?,
+                    };
+                    let runs = self.state.book.rich_text(self.state.sheet(), at);
+                    let runs = runs.filter(|_| !self.state.show_formulas());
+                    let col = self.state.col_width(at.col);
+                    let points = turned::fitted_points(window, &text, runs, &style, col);
+                    return Some(crate::state::metrics::height_px(points) * self.state.zoom());
+                }
                 let col_width = self.state.col_width(at.col) - crate::state::CELL_CHROME;
                 // Runs of their own sizes are measured run by run.
                 if let Some(runs) = self.shown_rich(at)
@@ -1983,24 +2044,14 @@ impl Workbook {
             })
     }
 
-    /// Width that fits the widest displayed value in `col` (auto-fit), or
-    /// the widest formula while the sheet shows formulas, as in Excel.
-    fn fitted_width(&self, col: u32, window: &Window) -> f32 {
+    /// How wide a column the contents of `col` need (auto-fit), or `None`
+    /// when it holds nothing to go by; see [`GridState::fit_col_width`].
+    fn fitted_width(&self, col: u32, window: &Window) -> Option<f32> {
         let column = CellRange::new(CellRef::new(0, col), CellRef::new(MAX_ROWS - 1, col));
         self.state
             .values_in(column)
-            .filter_map(|(at, _)| {
-                if self.state.show_formulas() {
-                    self.state.formula_in_cell(at)
-                } else {
-                    self.state.display(at)
-                }
-            })
-            .map(|text| text_width(window, &text).ceil() + crate::state::CELL_CHROME + 1.)
-            .fold(None, |max: Option<f32>, w| {
-                Some(max.map_or(w, |m| m.max(w)))
-            })
-            .unwrap_or_else(|| self.state.default_col_width())
+            .filter_map(|(at, _)| col_fit::needed(&self.state, at, window))
+            .reduce(f32::max)
     }
 
     /// Hides or shows the rows or columns the selection spans.
@@ -2030,12 +2081,12 @@ impl Workbook {
             (None, (false, false)) => Axis::Rows,
             // Whole lines selected.
             (None, _) => {
-                self.refusable(cx, |s| s.edit_whole_lines(insert));
+                self.refusable_in_a_moment(cx, |s| s.edit_whole_lines(insert));
                 return;
             }
         };
         let mut result = Ok(());
-        self.update(cx, |s| {
+        self.update_in_a_moment(cx, |s| {
             result = if insert {
                 s.insert_lines(axis)
             } else {
@@ -2367,8 +2418,9 @@ impl Workbook {
         }
 
         // The entry itself is drawn over the cell (see `editor_overlay`),
-        // so it can grow past the cell's edges.
-        if editing {
+        // so it can grow past the cell's edges. Turned text is painted
+        // with the row's (see `turned.rs`).
+        if editing || style.turn() != zcel_core::Rotation::None {
             return base;
         }
 
@@ -2539,77 +2591,28 @@ impl Workbook {
         }
     }
 
-    /// How each visible cell of `row` draws: long text spills across the
-    /// empty cells beside it (the way its alignment points), which then
-    /// hide their gridlines. A cell spilled over from the left is taken,
-    /// so text from its right stops short of it rather than overlapping.
-    fn row_layout(&self, row: u32, cols: &[u32], window: &Window) -> Vec<CellLayout> {
-        let mut layout = vec![CellLayout::default(); cols.len()];
-        let mut taken = vec![false; cols.len()];
-        let editing = self.state.editor().map(|_| self.state.active());
-        let widths: Vec<f32> = cols.iter().map(|&col| self.state.col_width(col)).collect();
-        for (i, &col) in cols.iter().enumerate() {
-            let cell = CellRef::new(row, col);
-            let shown = self.shown_value(cell);
-            let Some(value) = shown.as_deref() else {
-                continue;
-            };
-            let style = self.sided(cell, self.state.style_at(cell));
-            let across = style.h_align == HAlign::CenterAcross;
-            // Text runs over its neighbours; Center Across Selection
-            // centres whatever the cell holds.
-            if !across && !matches!(value, CellValue::Text(_)) {
-                continue;
-            }
-            let merged = |at: CellRef| self.state.merge_at(at).is_some();
-            if editing == Some(cell) || !styling::spills(&style) || merged(cell) {
-                continue;
-            }
-            let free = |j: usize| {
-                let at = CellRef::new(row, cols[j]);
-                !taken[j] && !self.state.is_occupied(at) && editing != Some(at) && !merged(at)
-            };
-            let last = if across {
-                across_end(i, cols.len(), |j| {
-                    free(j)
-                        && self.state.style_at(CellRef::new(row, cols[j])).h_align
-                            == HAlign::CenterAcross
-                })
-            } else {
-                i
-            };
-            let home_width: f32 = widths[i..=last].iter().sum();
-            let text = self.spilled_text(cell, value, &style, home_width, window);
-            let text_width = styling::styled_text_width(window, &text, &style);
-            let needed = text_width + crate::state::CELL_CHROME + styling::indent_px(&style);
-            // Text aligned left runs on to its right, which on a
-            // right-to-left sheet is towards the columns before it.
-            let towards = match style.h_align {
-                HAlign::Right if self.state.right_to_left() => HAlign::Left,
-                HAlign::General | HAlign::Left | HAlign::Justify | HAlign::Fill
-                    if self.state.right_to_left() =>
-                {
-                    HAlign::Right
-                }
-                align => align,
-            };
-            let (start, end) = spill_span((i, last), &widths, needed, towards, free);
-            if start < i || end > i {
-                layout[i].spill = Some(Spill {
-                    from: cols[start],
-                    width: widths[start..=end].iter().sum(),
-                    text_width,
-                    home: (widths[start..i].iter().sum(), home_width),
-                });
-                for covered in &mut layout[start..end] {
-                    covered.covered = true;
-                }
-                for taken in &mut taken[start..=end] {
-                    *taken = true;
-                }
-            }
+    /// The columns on screen in runs: the frozen ones and the scrolling
+    /// ones, together while no column is scrolled away. Hidden columns
+    /// take no space, and headers keep the real letters. Text spills over
+    /// empty cells within its own run (see `run_on.rs`).
+    fn column_runs(&self, grid_w: f32) -> Vec<Vec<u32>> {
+        let frozen = self.state.frozen().cols;
+        let mut runs = [
+            (0..frozen)
+                .filter(|col| !self.state.is_col_hidden(*col))
+                .take_while(|col| self.state.col_offset(*col) < grid_w)
+                .collect::<Vec<u32>>(),
+            self.state
+                .cols_on_screen(grid_w - self.state.frozen_width()),
+        ];
+        if self.state.origin().col <= frozen {
+            let [first, rest] = &mut runs;
+            first.append(rest);
         }
-        layout
+        // In Page Layout view a page's columns are a run of their own.
+        runs.into_iter()
+            .flat_map(|run| self.state.page_runs(Axis::Cols, run))
+            .collect()
     }
 
     fn render_grid(
@@ -2681,6 +2684,7 @@ impl Workbook {
                     rich::rich_height(runs, style, width, &mut rich::WindowMeasure(window))
                 })
             },
+            |text, runs, style, col| turned::fitted_points(window, text, runs, style, col),
         );
         self.refresh_break_preview();
         self.refresh_page_layout(window, cx);
@@ -2693,6 +2697,30 @@ impl Workbook {
         };
         let grid = self.with_rulers(grid, cx);
         self.with_outline_bars(grid, cx)
+    }
+
+    /// The stretch of the cell area, `grid_w` wide, that what is in the
+    /// columns `run` may draw in, and whether it scrolls: the frozen
+    /// columns' or the scrolling ones' when some are scrolled away between
+    /// them, and a page's in Page Layout view.
+    fn run_clip(&self, run: &[u32], grid_w: f32) -> ((f32, f32), bool) {
+        let (Some(&first), Some(&last)) = (run.first(), run.last()) else {
+            return ((0., 0.), true);
+        };
+        let frozen = self.state.frozen().cols;
+        let line = self.state.frozen_width().min(grid_w);
+        let (from, to, scrolls) = if self.state.in_page_layout() {
+            let end = self.state.col_offset(last) + self.state.col_width(last);
+            (self.state.col_offset(first), end, true)
+        } else if self.state.origin().col <= frozen {
+            (0., grid_w, true)
+        } else if first < frozen {
+            (0., line, false)
+        } else {
+            (line, grid_w, true)
+        };
+        let left = self.state.view_x(from, to - from);
+        ((left, left + to - from), scrolls)
     }
 
     /// The headers, cells and everything over them for the pane entered
@@ -2720,27 +2748,7 @@ impl Workbook {
             self.state
                 .rows_on_screen(grid_h - self.state.frozen_height()),
         );
-        // Frozen columns first, then the scrolling ones from the origin;
-        // hidden columns take no space and headers keep the real letters.
-        // Text spills over empty cells within its own run of columns, and
-        // past the frozen ones only while no column is scrolled away.
-        let mut col_runs = [
-            (0..frozen.cols)
-                .filter(|col| !self.state.is_col_hidden(*col))
-                .take_while(|col| self.state.col_offset(*col) < grid_w)
-                .collect::<Vec<u32>>(),
-            self.state
-                .cols_on_screen(grid_w - self.state.frozen_width()),
-        ];
-        if self.state.origin().col <= frozen.cols {
-            let [first, rest] = &mut col_runs;
-            first.append(rest);
-        }
-        // In Page Layout view a page's columns are a run of their own.
-        let col_runs: Vec<Vec<u32>> = col_runs
-            .into_iter()
-            .flat_map(|run| self.state.page_runs(Axis::Cols, run))
-            .collect();
+        let col_runs = self.column_runs(grid_w);
         let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
         let paper_layer = self.paper_layer((grid_w, grid_h));
         let page_overlay = self.page_overlay(window, cx);
@@ -2766,7 +2774,7 @@ impl Workbook {
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
                 window.focus(&this.focus, cx);
-                this.update(cx, GridState::select_all);
+                this.update_at_once(cx, GridState::select_all);
             }),
         );
         let column_headers: Vec<_> = cols
@@ -2794,79 +2802,117 @@ impl Workbook {
 
         let mut body = Vec::with_capacity(rows.len());
         let mut painted: Vec<plain::PlainCell> = Vec::with_capacity(rows.len() * cols.len());
+        let mut turned_cells: Vec<turned::TurnedOnGrid> = Vec::new();
+        let clips: Vec<((f32, f32), bool)> = col_runs
+            .iter()
+            .map(|run| self.run_clip(run, grid_w))
+            .collect();
         for &row in &rows {
             let header = headings.then(|| {
                 self.line_header(Line::Row(row), self.state.row_in_selection(row), cx)
                     .text_size(header_font)
                     .when(rtl, |d| d.absolute().top_0().left(px(headers_x)))
             });
-            let layout: Vec<_> = col_runs
+            let mut layout = Vec::with_capacity(cols.len());
+            let mut texts = Vec::new();
+            for (run, clip) in col_runs.iter().zip(&clips) {
+                let (cells, run_on) = self.row_layout(row, run, *clip, window);
+                layout.extend(cells);
+                texts.extend(run_on);
+            }
+            // Turned text runs on over the cells beside it, whatever they
+            // hold, and hides the gridlines between them.
+            let runs: Vec<_> = col_runs
                 .iter()
-                .flat_map(|run| self.row_layout(row, run, window))
+                .zip(&clips)
+                .map(|(run, (clip, scrolls))| (run.as_slice(), *clip, *scrolls))
                 .collect();
+            let turned = self.turned_row(row, &runs, window);
+            // A level row, as nearly all are, pays nothing for them.
+            let hiding = layout.iter_mut().zip(&cols);
+            for (l, col) in hiding.filter(|_| !turned.hides.is_empty()) {
+                let left = self.state.col_left(*col);
+                let edge = if rtl {
+                    left
+                } else {
+                    left + self.state.col_width(*col)
+                };
+                l.covered |= turned.hides(edge);
+            }
+            for (col, left, lean) in &turned.leans_in {
+                let of = CellRef::new(row, *col);
+                let mut ground = self.cell_ground(of, &CellLayout::default(), &shading);
+                (ground.left, ground.lean, ground.shade) = (*left, Some(*lean), None);
+                painted.push(ground);
+            }
             // Long text runs on into the empty cells beside it, drawn
             // after the cells so selection shading does not hide it. The
             // text sits where it would in its own cell, clipped to the
-            // cells it may cover.
-            let spills: Vec<_> = cols
-                .iter()
-                .copied()
-                .zip(&layout)
-                .filter_map(|(col, l)| Some((col, l.spill?)))
-                .map(|(col, spill)| {
-                    let cell = CellRef::new(row, col);
-                    let style = self.shown_style(cell);
-                    let text_of = self
-                        .shown_value(cell)
-                        .map(|value| self.spilled_text(cell, &value, &style, spill.home.1, window));
-                    let format = self.state.shown_format(cell);
-                    let rendered = self
-                        .shown_value(cell)
-                        .and_then(|value| self.rendered(cell, &value, format.as_ref()));
-                    let style = self.inked(cell, style, rendered.as_ref());
-                    // The cells the text is placed in start from the far
-                    // side of what it covers on a right-to-left sheet.
-                    let home = crate::state::direction::mirrored(
-                        rtl,
-                        spill.width,
-                        spill.home.0,
-                        spill.home.1,
-                    );
-                    let x = home + styling::text_x(&style, spill.home.1, spill.text_width);
-                    let text = div()
-                        .absolute()
-                        .top_0()
-                        .left(px(x))
-                        // A little slack, in case drawing is wider than
-                        // measuring.
-                        .w(px(spill.text_width + 1.))
-                        .h(px(self.state.row_height(row)))
-                        .flex()
-                        .whitespace_nowrap();
-                    let text = match self.shown_rich(cell) {
-                        Some(rich) => text.child(rich::rich_line(&rich, &style)),
-                        None => text.child(SharedString::from(text_of.unwrap_or_default())),
-                    };
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left(px(header_w
-                            + self
-                                .state
-                                .view_x(self.state.col_offset(spill.from), spill.width)))
-                        .w(px(spill.width))
-                        .h(px(self.state.row_height(row)))
-                        .overflow_hidden()
-                        .child(styling::styled_text(
-                            styling::v_aligned(text, &style),
-                            &style,
-                        ))
-                })
+            // cells it may cover and to its pane.
+            let spills: Vec<_> = texts
+                .into_iter()
+                .map(
+                    |run_on::RunOn {
+                         col,
+                         left,
+                         spill,
+                         clip,
+                     }| {
+                        let cell = CellRef::new(row, col);
+                        let style = self.shown_style(cell);
+                        let text_of = self.shown_value(cell).map(|value| {
+                            self.spilled_text(cell, &value, &style, spill.home.1, window)
+                        });
+                        let format = self.state.shown_format(cell);
+                        let rendered = self
+                            .shown_value(cell)
+                            .and_then(|value| self.rendered(cell, &value, format.as_ref()));
+                        let style = self.inked(cell, style, rendered.as_ref());
+                        // The cells the text is placed in start from the far
+                        // side of what it covers on a right-to-left sheet.
+                        let home = crate::state::direction::mirrored(
+                            rtl,
+                            spill.width,
+                            spill.home.0,
+                            spill.home.1,
+                        );
+                        let (from, to) = (left.max(clip.0), (left + spill.width).min(clip.1));
+                        let x = left - from
+                            + home
+                            + styling::text_x(&style, spill.home.1, spill.text_width);
+                        let text = div()
+                            .absolute()
+                            .top_0()
+                            .left(px(x))
+                            // A little slack, in case drawing is wider than
+                            // measuring.
+                            .w(px(spill.text_width + 1.))
+                            .h(px(self.state.row_height(row)))
+                            .flex()
+                            .whitespace_nowrap();
+                        let text = match self.shown_rich(cell) {
+                            Some(rich) => text.child(rich::rich_line(&rich, &style)),
+                            None => text.child(SharedString::from(text_of.unwrap_or_default())),
+                        };
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(px(header_w + from))
+                            .w(px((to - from).max(0.)))
+                            .h(px(self.state.row_height(row)))
+                            .overflow_hidden()
+                            .child(styling::styled_text(
+                                styling::v_aligned(text, &style),
+                                &style,
+                            ))
+                    },
+                )
                 .collect();
             // Plain cells are painted by the canvas under the rows; a
             // run of them is one blank element here (see `plain.rs`).
             let mut cells: Vec<gpui::AnyElement> = Vec::new();
             let mut run = plain::Run::new();
+            let first_painted = painted.len();
             for (col, layout) in cols.iter().copied().zip(layout) {
                 let cell = CellRef::new(row, col);
                 match self.plain_cell(cell, &layout, &shading, window) {
@@ -2895,6 +2941,14 @@ impl Workbook {
             if !run.is_empty() {
                 cells.push(self.plain_run(row, run, cx).into_any_element());
             }
+            // Every cell of the row has its ground, in order.
+            if !turned.leans.is_empty() {
+                for (ground, col) in painted[first_painted..].iter_mut().zip(&cols) {
+                    ground.lean = turned.leans.get(col).copied();
+                }
+            }
+            let borders = self.border_lines(row, &cols, &turned);
+            turned_cells.extend(turned.cells);
             body.push(
                 // Each row stands where the state has it: one under the
                 // other, their heights would each be rounded to the
@@ -2910,7 +2964,7 @@ impl Workbook {
                     .children(header)
                     .children(cells)
                     .children(spills)
-                    .children(self.border_lines(row, &cols))
+                    .children(borders)
                     .children(self.filter_buttons(row, &cols, cx))
                     .children(self.pivot_filter_buttons(row, &cols, cx))
                     .children(self.pivot_heading_buttons(row, &cols, cx))
@@ -3044,6 +3098,7 @@ impl Workbook {
             .children(background_layer)
             .child(plain::plain_layer(
                 painted,
+                turned_cells,
                 (header_w, header_h),
                 move |origin, window, cx| {
                     break_preview::paint_numbers(&page_numbers, origin, window, cx);
@@ -3591,7 +3646,7 @@ impl Workbook {
                         window.focus(&this.focus, cx);
                         if this.state.editing_points() {
                             let extend = event.modifiers.shift;
-                            this.update(cx, |s| s.click(active, extend));
+                            this.update_at_once(cx, |s| s.click(active, extend));
                         } else {
                             this.text_mouse_down(Surface::Cell, event, window, cx);
                         }
@@ -3746,8 +3801,8 @@ impl Workbook {
 }
 
 macro_rules! handlers {
-    ($el:expr, $cx:expr, { $($action:ty => $body:expr),* $(,)? }) => {
-        $el$(.on_action($cx.listener(|this, _: &$action, _, cx| this.update(cx, $body))))*
+    ($el:expr, $cx:expr, $run:ident, { $($action:ty => $body:expr),* $(,)? }) => {
+        $el$(.on_action($cx.listener(|this, _: &$action, _, cx| this.$run(cx, $body))))*
     };
 }
 
@@ -3792,6 +3847,8 @@ impl Render for Workbook {
         self.settle_title_bar(window, cx);
         self.settle_desk(window, cx);
         self.settle_links(window, cx);
+        // For what changed without a command.
+        self.settle_calculation(cx);
         self.settle_shell();
         self.sync_chart_styles(window);
         self.sync_smartart_samples(window, cx);
@@ -3816,6 +3873,8 @@ impl Render for Workbook {
         // A window that waits for another's dialog runs no command at all.
         let root = if self.waits_for_sibling() {
             root
+        } else if self.is_calculating() {
+            Self::calculating_handlers(root, cx)
         } else {
             self.all_handlers(root, cx)
         };
@@ -3903,13 +3962,21 @@ fn entering<E: IntoElement>(
 impl Workbook {
     /// The handlers of every command of the window.
     fn all_handlers(&self, root: Div, cx: &mut Context<Self>) -> Div {
-        let root = Self::group_refusals(root, cx);
-        let root = Self::shape_keys(root, cx);
-        let root = Self::grid_handlers(root, cx);
+        let root = Self::calculating_handlers(root, cx);
+        let root = Self::number_handlers(root, cx);
         let root = Self::early_handlers(root, cx);
         let root = Self::command_handlers(root, cx);
         let root = Self::file_handlers(root, cx);
         self.late_handlers(root, cx)
+    }
+
+    /// The commands there are while a calculation is under way.
+    fn calculating_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+        let root = Self::group_refusals(root, cx);
+        let root = Self::shape_keys(root, cx);
+        let root = Self::grid_handlers(root, cx);
+        let root = Self::entry_handlers(root, cx);
+        Self::window_handlers(root, cx)
     }
 
     /// The window's root, before its handlers.
@@ -3921,7 +3988,7 @@ impl Workbook {
         let menus = self.menu.focus.as_ref();
         if (self.focus.is_focused(window) || menus.is_some_and(|f| f.is_focused(window)))
             && self.state.editor().is_none()
-            && !self.is_modal()
+            && !self.is_held()
         {
             context.add(GRID);
         }
@@ -3989,7 +4056,7 @@ impl Workbook {
     }
 
     fn grid_handlers(root: Div, cx: &mut Context<Self>) -> Div {
-        handlers!(root, cx, {
+        handlers!(root, cx, update_at_once, {
             MoveLeft => |s| s.key_arrow(Direction::Left, false),
             MoveRight => |s| s.key_arrow(Direction::Right, false),
             SelectUp => |s| s.arrow(Direction::Up, true),
@@ -4031,6 +4098,13 @@ impl Workbook {
             SelectWordRight => |s| s.word_step(true, true),
             DeleteWordBack => GridState::delete_word_back,
             GoToStart => GridState::go_home,
+            Undo => GridState::undo,
+            Redo => GridState::redo,
+        })
+    }
+
+    fn number_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+        handlers!(root, cx, update, {
             FormatGeneral => |s| s.set_number_format(NumberFormat::general()),
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
@@ -4045,8 +4119,6 @@ impl Workbook {
             FormatTime => |s| s.set_number_format(NumberFormat::new("h:mm:ss")),
             IncreaseDecimal => |s| s.change_decimals(1),
             DecreaseDecimal => |s| s.change_decimals(-1),
-            Undo => GridState::undo,
-            Redo => GridState::redo,
         })
     }
 
@@ -4072,29 +4144,79 @@ impl Workbook {
         Self::on_pivot_pane_actions(root, cx)
     }
 
+    /// Entries, selecting and calculating.
+    fn entry_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+        let root = Self::on_repeat(root, cx);
+        let root = Self::on_excel_keys_at_once(root, cx);
+        let root = Self::go_to_actions(root, cx);
+        handlers!(root, cx, update_at_once, {
+            AddToSelection => GridState::toggle_adding,
+            ExtendSelection => GridState::toggle_extending,
+            NextSheet => |s| s.cycle_sheet(1),
+            PreviousSheet => |s| s.cycle_sheet(-1),
+            calc::CalculateNow => GridState::calculate_now,
+            calc::CalculateSheet => GridState::calculate_sheet,
+            calc::CalculateAll => GridState::calculate_all,
+        })
+        .on_action(cx.listener(|this, _: &EditCell, window, cx| {
+            this.edit_active(GridState::toggle_edit, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &NewLine, window, cx| {
+            this.edit_active(GridState::insert_newline, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &Cancel, _, cx| {
+            if this.cancel_resize(cx) {
+                // The edge let go is where it was. A calculation goes on.
+            } else if this.menu_open() {
+                this.close_menu(cx);
+            } else if this.state.editor().is_some() || !this.end_calculation(cx) {
+                this.update_at_once(cx, GridState::escape);
+            }
+        }))
+        // While a calculation is under way they are for the text of an entry.
+        .on_action(cx.listener(|this, _: &Copy, _, cx| {
+            if !this.calculation_holds() {
+                this.copy(false, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &Cut, _, cx| {
+            if !this.calculation_holds() {
+                this.copy(true, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &Paste, _, cx| {
+            if !this.calculation_holds() {
+                this.paste_with(crate::state::PasteSpecial::default(), cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
+            this.step_completion_or(-1, cx, |s| s.arrow(Direction::Up, false));
+        }))
+        .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
+            this.step_completion_or(1, cx, |s| s.arrow(Direction::Down, false));
+        }))
+        .on_action(cx.listener(|this, _: &TabNext, _, cx| {
+            this.accept_completion_or(cx, |s| s.tab(true));
+        }))
+        .on_action(cx.listener(|this, _: &SelectRow, window, cx| {
+            this.grid_only(window, cx, |s| s.select_whole(Axis::Rows));
+        }))
+        .on_action(cx.listener(|this, _: &SelectAll, window, cx| {
+            this.select_all_or_arguments(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &SelectColumn, window, cx| {
+            this.grid_only(window, cx, |s| s.select_whole(Axis::Cols));
+        }))
+        .on_action(cx.listener(|this, _: &InsertDate, window, cx| {
+            this.grid_only(window, cx, |s| s.insert_now(false));
+        }))
+        .on_action(cx.listener(|this, _: &InsertTime, window, cx| {
+            this.grid_only(window, cx, |s| s.insert_now(true));
+        }))
+    }
+
     fn command_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         validation::on_actions(styling::on_actions(root, cx), cx)
-            .on_action(cx.listener(|this, _: &EditCell, window, cx| {
-                this.edit_active(GridState::toggle_edit, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &AddToSelection, _, cx| {
-                this.update(cx, GridState::toggle_adding);
-            }))
-            .on_action(cx.listener(|this, _: &ExtendSelection, _, cx| {
-                this.update(cx, GridState::toggle_extending);
-            }))
-            .on_action(cx.listener(|this, _: &NewLine, window, cx| {
-                this.edit_active(GridState::insert_newline, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &Cancel, _, cx| {
-                if this.cancel_resize(cx) {
-                    // The edge let go is where it was.
-                } else if this.menu_open() {
-                    this.close_menu(cx);
-                } else {
-                    this.update(cx, GridState::escape);
-                }
-            }))
             .on_action(cx.listener(|this, _: &menu::FocusMenuBar, window, cx| {
                 this.toggle_menu_bar(window, cx);
             }))
@@ -4112,35 +4234,6 @@ impl Workbook {
                     first_mouse: false,
                 };
                 this.cell_context_menu(this.state.active(), &event, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
-                this.step_completion_or(-1, cx, |s| s.arrow(Direction::Up, false));
-            }))
-            .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
-                this.step_completion_or(1, cx, |s| s.arrow(Direction::Down, false));
-            }))
-            .on_action(cx.listener(|this, _: &TabNext, _, cx| {
-                this.accept_completion_or(cx, |s| s.tab(true));
-            }))
-            .on_action(cx.listener(|this, _: &SelectRow, window, cx| {
-                this.grid_only(window, cx, |s| s.select_whole(Axis::Rows));
-            }))
-            .on_action(cx.listener(|this, _: &SelectAll, window, cx| {
-                this.select_all_or_arguments(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectColumn, window, cx| {
-                this.grid_only(window, cx, |s| s.select_whole(Axis::Cols));
-            }))
-            .on_action(cx.listener(|this, _: &InsertDate, window, cx| {
-                this.grid_only(window, cx, |s| s.insert_now(false));
-            }))
-            .on_action(cx.listener(|this, _: &InsertTime, window, cx| {
-                this.grid_only(window, cx, |s| s.insert_now(true));
-            }))
-            .on_action(cx.listener(|this, _: &Copy, _, cx| this.copy(false, cx)))
-            .on_action(cx.listener(|this, _: &Cut, _, cx| this.copy(true, cx)))
-            .on_action(cx.listener(|this, _: &Paste, _, cx| {
-                this.paste_with(crate::state::PasteSpecial::default(), cx);
             }))
             .on_action(cx.listener(|this, _: &clipboard::PasteValues, _, cx| {
                 this.paste_with(crate::state::PasteSpecial::values(), cx);
@@ -4179,41 +4272,14 @@ impl Workbook {
                     this.open_calc_dialog(window, cx);
                 }),
             )
-            .on_action(cx.listener(|this, _: &calc::CalculateNow, _, cx| {
-                this.update(cx, GridState::calculate_now);
-            }))
-            .on_action(cx.listener(|this, _: &calc::CalculateSheet, _, cx| {
-                this.update(cx, GridState::calculate_sheet);
-            }))
-            .on_action(cx.listener(|this, _: &calc::CalculateAll, _, cx| {
-                this.update(cx, GridState::calculate_all);
-            }))
             .on_action(cx.listener(|this, _: &sort::SortDialog, window, cx| {
                 this.open_sort_dialog(window, cx);
             }))
     }
 
-    fn file_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+    /// Opening, saving and closing. A save waits for the calculation.
+    fn window_handlers(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &NewWindow, _, cx| this.new_window(cx)))
-            .on_action(
-                cx.listener(|this, _: &templates::NewFromTemplate, window, cx| {
-                    this.browse_for_template(window, cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, action: &recent::OpenRecent, window, cx| {
-                    this.open_path(action.path.clone(), window, cx);
-                }),
-            )
-            .on_action(cx.listener(|_, _: &recent::ClearRecent, _, cx| recent::clear(cx)))
-            .on_action(
-                cx.listener(|_, action: &settings::SetFormulaLanguage, _, cx| {
-                    settings::set_formula_language(action.tag, cx);
-                }),
-            )
-            .on_action(cx.listener(|_, action: &settings::SetOfficeTheme, _, cx| {
-                settings::set_office_theme(action.theme, cx);
-            }))
             .on_action(cx.listener(|this, _: &Open, window, cx| this.open(window, cx)))
             .on_action(cx.listener(|this, _: &Save, window, cx| {
                 if !this.final_and_saved() {
@@ -4223,70 +4289,78 @@ impl Workbook {
             .on_action(cx.listener(|this, _: &SaveAs, window, cx| {
                 this.save(true, window, cx).detach();
             }))
-            .on_action(cx.listener(|this, _: &InsertSheet, window, cx| {
-                window.focus(&this.focus, cx);
-                this.update(cx, GridState::add_sheet);
-            }))
-            .on_action(
-                cx.listener(|this, _: &RenameSheet, window, cx| this.start_rename(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &DeleteSheet, window, cx| this.delete_sheet(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &NextSheet, _, cx| this.update(cx, |s| s.cycle_sheet(1))),
-            )
-            .on_action(cx.listener(|this, _: &PreviousSheet, _, cx| {
-                this.update(cx, |s| s.cycle_sheet(-1));
-            }))
-            .on_action(cx.listener(|this, _: &InsertRows, _, cx| {
-                this.edit_lines(true, Some(Axis::Rows), cx);
-            }))
-            .on_action(cx.listener(|this, _: &InsertColumns, _, cx| {
-                this.edit_lines(true, Some(Axis::Cols), cx);
-            }))
-            .on_action(cx.listener(|this, _: &DeleteRows, _, cx| {
-                this.edit_lines(false, Some(Axis::Rows), cx);
-            }))
-            .on_action(cx.listener(|this, _: &DeleteColumns, _, cx| {
-                this.edit_lines(false, Some(Axis::Cols), cx);
-            }))
-            .on_action(cx.listener(|this, _: &InsertCellsDown, _, cx| {
-                this.refusable(cx, |s| s.shift_cells(true, Axis::Rows));
-            }))
-            .on_action(cx.listener(|this, _: &InsertCellsRight, _, cx| {
-                this.refusable(cx, |s| s.shift_cells(true, Axis::Cols));
-            }))
-            .on_action(cx.listener(|this, _: &DeleteCellsUp, _, cx| {
-                this.refusable(cx, |s| s.shift_cells(false, Axis::Rows));
-            }))
-            .on_action(cx.listener(|this, _: &DeleteCellsLeft, _, cx| {
-                this.refusable(cx, |s| s.shift_cells(false, Axis::Cols));
-            }))
-            .on_action(cx.listener(|this, _: &InsertLines, _, cx| this.edit_lines(true, None, cx)))
-            .on_action(cx.listener(|this, _: &DeleteLines, _, cx| this.edit_lines(false, None, cx)))
-            .on_action(cx.listener(|this, _: &HideRows, _, cx| {
-                this.hide_lines(Axis::Rows, true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &UnhideRows, _, cx| {
-                this.hide_lines(Axis::Rows, false, cx);
-            }))
-            .on_action(cx.listener(|this, _: &HideColumns, _, cx| {
-                this.hide_lines(Axis::Cols, true, cx);
-            }))
-            .on_action(cx.listener(|this, _: &UnhideColumns, _, cx| {
-                this.hide_lines(Axis::Cols, false, cx);
-            }))
-            .on_action(
-                cx.listener(|this, _: &SortAscending, window, cx| this.sort(false, window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SortDescending, window, cx| this.sort(true, window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
                 this.close_window(window, cx);
             }))
+    }
+
+    fn file_handlers(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(
+            cx.listener(|this, _: &templates::NewFromTemplate, window, cx| {
+                this.browse_for_template(window, cx);
+            }),
+        )
+        .on_action(
+            cx.listener(|this, action: &recent::OpenRecent, window, cx| {
+                this.open_path(action.path.clone(), window, cx);
+            }),
+        )
+        .on_action(cx.listener(|_, _: &recent::ClearRecent, _, cx| recent::clear(cx)))
+        .on_action(
+            cx.listener(|_, action: &settings::SetFormulaLanguage, _, cx| {
+                settings::set_formula_language(action.tag, cx);
+            }),
+        )
+        .on_action(cx.listener(|_, action: &settings::SetOfficeTheme, _, cx| {
+            settings::set_office_theme(action.theme, cx);
+        }))
+        .on_action(cx.listener(|this, _: &InsertSheet, window, cx| {
+            window.focus(&this.focus, cx);
+            this.update(cx, GridState::add_sheet);
+        }))
+        .on_action(cx.listener(|this, _: &RenameSheet, window, cx| this.start_rename(window, cx)))
+        .on_action(cx.listener(|this, _: &DeleteSheet, window, cx| this.delete_sheet(window, cx)))
+        .on_action(cx.listener(|this, _: &InsertRows, _, cx| {
+            this.edit_lines(true, Some(Axis::Rows), cx);
+        }))
+        .on_action(cx.listener(|this, _: &InsertColumns, _, cx| {
+            this.edit_lines(true, Some(Axis::Cols), cx);
+        }))
+        .on_action(cx.listener(|this, _: &DeleteRows, _, cx| {
+            this.edit_lines(false, Some(Axis::Rows), cx);
+        }))
+        .on_action(cx.listener(|this, _: &DeleteColumns, _, cx| {
+            this.edit_lines(false, Some(Axis::Cols), cx);
+        }))
+        .on_action(cx.listener(|this, _: &InsertCellsDown, _, cx| {
+            this.refusable_in_a_moment(cx, |s| s.shift_cells(true, Axis::Rows));
+        }))
+        .on_action(cx.listener(|this, _: &InsertCellsRight, _, cx| {
+            this.refusable_in_a_moment(cx, |s| s.shift_cells(true, Axis::Cols));
+        }))
+        .on_action(cx.listener(|this, _: &DeleteCellsUp, _, cx| {
+            this.refusable_in_a_moment(cx, |s| s.shift_cells(false, Axis::Rows));
+        }))
+        .on_action(cx.listener(|this, _: &DeleteCellsLeft, _, cx| {
+            this.refusable_in_a_moment(cx, |s| s.shift_cells(false, Axis::Cols));
+        }))
+        .on_action(cx.listener(|this, _: &InsertLines, _, cx| this.edit_lines(true, None, cx)))
+        .on_action(cx.listener(|this, _: &DeleteLines, _, cx| this.edit_lines(false, None, cx)))
+        .on_action(cx.listener(|this, _: &HideRows, _, cx| {
+            this.hide_lines(Axis::Rows, true, cx);
+        }))
+        .on_action(cx.listener(|this, _: &UnhideRows, _, cx| {
+            this.hide_lines(Axis::Rows, false, cx);
+        }))
+        .on_action(cx.listener(|this, _: &HideColumns, _, cx| {
+            this.hide_lines(Axis::Cols, true, cx);
+        }))
+        .on_action(cx.listener(|this, _: &UnhideColumns, _, cx| {
+            this.hide_lines(Axis::Cols, false, cx);
+        }))
+        .on_action(cx.listener(|this, _: &SortAscending, window, cx| this.sort(false, window, cx)))
+        .on_action(cx.listener(|this, _: &SortDescending, window, cx| this.sort(true, window, cx)))
+        .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
     }
 
     fn late_handlers(&self, root: Div, cx: &mut Context<Self>) -> Div {
@@ -4297,7 +4371,6 @@ impl Workbook {
         let root = Self::on_break_actions(root, cx);
         let root = Self::on_view_mode_actions(root, cx);
         let root = Self::on_page_layout_actions(root, cx);
-        let root = Self::on_repeat(root, cx);
         let root = Self::on_merge_actions(root, cx);
         let root = Self::on_autosum_actions(root, cx);
         let root = Self::on_format_painter_actions(root, cx);
@@ -4364,7 +4437,6 @@ impl Workbook {
         let root = Self::arrange_actions(root, cx);
         let root = self.focus_cell_actions(root, cx);
         let root = self.data_tool_actions(root, cx);
-        let root = self.go_to_actions(root, cx);
         let root = self.insert_chart_actions(root, cx);
         let root = root.on_action(
             cx.listener(|this, _: &FocusNameBox, window, cx| this.open_name_box(window, cx)),
@@ -5397,13 +5469,17 @@ mod header_edge_tests {
             .unwrap();
         let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(book, None, None, cx));
         wb.update_in(vcx, |wb, window, cx| {
-            let values = wb.fitted_width(0, window);
+            let values = wb.fitted_width(0, window).unwrap();
             wb.update(cx, GridState::toggle_show_formulas);
-            let shown = wb.fitted_width(0, window);
-            assert!(shown >= text_width(window, formula), "{shown} {values}");
+            let shown = wb.fitted_width(0, window).unwrap();
+            let drawn = styling::styled_text_width(window, formula, &CellStyle::default());
+            // Counted in the screen's own pixels.
+            let scale = window.scale_factor();
+            assert!(shown / scale >= drawn, "{shown} {values}");
             assert!(shown > values);
             wb.update(cx, |s| s.fit_col_width(0, shown));
-            assert!((wb.state.col_width(0) - shown).abs() <= 2.);
+            let width = wb.state.col_width(0) * scale;
+            assert!((width - shown).abs() <= 2., "{width} {shown}");
         });
     }
 

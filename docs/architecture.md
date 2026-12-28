@@ -12,7 +12,7 @@ The workspace (`Cargo.toml`) has three crates:
 ```
 crates/zcel      GPUI desktop app: windows, input, drawing, undo
    |      \
-   |       crates/zcel_io    files: xlsx, xlsm, xlsb, ods, CSV, PDF; read-only xls
+   |       crates/zcel_io    files: xlsx, xlsm, xlsb, xls, ods, CSV, PDF
    |      /
 crates/zcel_core  UI-agnostic engine: the Book, formulas, formats, print layout
 ```
@@ -141,7 +141,26 @@ does not model and what was not understood, so the user is told once.
   `.xlsb`: a rule whose tokens have another kind, a name of another
   workbook without its cells, or an array one of whose cells is missing
   makes it refuse the file, or close.
-- .xls files are read-only.
+- **.xls** is made from the `.xlsx` package too (`binary/xls/write.rs` and
+  the files under it): BIFF8 records in a compound file. `tokens.rs`
+  shares the parser and the kinds of arguments with `.xlsb`; formats keep
+  the 56 colors of old and the exact ones in the records Excel 2007 added.
+  Excel refuses a file with a union in a conditional format, a data table
+  whose input cell is deleted but has a place, or a watch without its last
+  four bytes. A shape is in the file twice (`write/shapes.rs`): as
+  properties of Excel 2003 and as a small package with the XML of the
+  `.xlsx`. Excel takes the package when the checksum in it is empty, its
+  property is marked as Excel marks it and it says again which cells the
+  shape is over and how it moves with them; without these it passes it over
+  and shows the older form. A picture has the package only for what the
+  older properties cannot say, since its image is in it once more. A chart
+  is a substream of records (`write/charts.rs`) with the XML of its looks
+  and texts in newer ones beside them, each with a checksum over the older
+  records it goes with (`chart_sums.rs`). Excel takes the older ones when
+  that is wrong, so a colour or a font must be written first and summed
+  after.
+  The reader (`drawings.rs`) takes the package unless the older form says
+  something else, as it does after an older program changed the shape.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 
@@ -180,6 +199,54 @@ a temporary file and rename, so a failed save leaves it intact.
 PDF export (`crates/zcel_io/src/pdf.rs`, `pdf/*`) writes the pages that
 `zcel_core::print` paginates and lays out (fills, lines and text in points)
 as PDF 1.7 by hand, embedding subsets of system fonts found with `fontdb`.
+
+### Printing on Windows
+
+zcel paints each page itself, at the printer's own resolution, and asks
+the printer's driver only to put bitmaps on the paper. The ways there are
+to print were compared before that was chosen:
+
+| Way | For it | Against it |
+| --- | --- | --- |
+| GDI, letters and lines as GDI calls | Every driver takes it; small jobs; letters stay letters in a printer that makes a PDF | GDI finds fonts by name, so a face could differ from the one the page was laid out in; it has no transparency on printers, so pages with any need a second way; some twenty calls, each unsafe |
+| GDI, bitmaps (chosen) | Every driver takes it, back to a fax; letters, clips, pictures and transparency are painted by one piece of safe code that a test can hold against the PDF; one drawing call | Larger jobs; a printer that makes a PDF gets pictures of letters, which cannot be searched (Export as PDF writes letters) |
+| XPS Print API, or an XPS package handed to the spooler | Letters, fonts and transparency in the file | A second writer as large as the PDF's; COM by hand; drivers that are not XPS drivers get it turned into GDI calls by Windows, each in its way |
+| Direct2D print control | The same through Direct2D | Direct3D, Direct2D, DirectWrite and WIC by COM, for the same XPS underneath |
+| Windows.Data.Pdf | Reads the PDF zcel has already | It draws on a screen's surfaces or into an image and prints nothing: it still needs one of the others. It is what the test compares with |
+| A program that prints PDF files | Nothing to build | Windows 11 has none: Edge does not offer the verb Print. This is what zcel did before |
+
+`zcel_io/src/raster/paper.rs` paints a page's items a band of 256 lines at
+a time and gives each band as the smallest bitmap that holds it: of what
+is not white, and of 1, 4 or 8 bits a dot where the colours are few, which
+on a sheet they mostly are. A page of letters is some hundred kilobytes
+and not the hundred megabytes its dots would take. Edges are not
+softened, because a laser printer makes specks of grey; GDI does not
+soften letters on a printer either. From 1200 dots to the inch on, across
+or down, a dot painted is several of the printer's, and never larger than
+a 600th of an inch. A page larger than the paper the driver has settled on
+is made smaller to fit. `zcel_io/tests/printed_page.rs`
+compares pages with the same pages of the PDF as Windows.Data.Pdf draws
+them.
+
+`zcel/src/workbook/printers.rs` knows printers by two traits: `Printers`
+lists them, says what one can do and starts a job, and `Job` takes the
+pages. What a job sends in which order (copies, collation, the back of the
+last sheet of a copy, whole copies of pages that lie differently), what is
+asked of the driver (`Asked`, and `Mode`,
+which writes it into the driver's DEVMODE as numbers at their places) and
+every message are above the traits and tested without Windows. Below them
+are `printers/spooler.rs`, which is safe code, and `printers/gdi.rs`, an
+audited module that allows `unsafe`. The book is copied when the button is
+pressed, which costs little (see Cell storage), so the job prints what was
+there then; it runs on a background thread, and Cancel is heard between two
+bands.
+
+No test can print. The functions that start a print job, and the whole of
+`spooler.rs`, are not compiled into a test build or into the build that
+pictures zcel (`cfg(not(any(test, feature = "shots")))`), so there is
+nothing there to call by mistake; a test has the printers it made itself,
+or none. A test reads the sources for a call that would start a job
+anywhere else.
 
 A shape (`crates/zcel_core/src/shape.rs`) is what its file says of it: a
 geometry, a fill, a line and text, or a group of shapes, read by
@@ -393,6 +460,103 @@ worked out in, for each sheet it is read from, unless it drew a random
 number: Excel works a name out at each use, so with `r` for `RAND()`,
 `=r-r` is not 0.
 
+### Long calculations
+
+A calculation must not keep the window from being used, and Excel's can be
+stopped with Esc. Three ways were weighed:
+
+- *The book calculated on another thread, the window showing it read-only.*
+  The window needs the book for every frame (values, styles, sizes), and
+  for typing, saving and closing. Moving it away means a second one to draw
+  from, or a lock that a frame waits for.
+- *Slices of work between frames.* All the state of a calculation (the
+  queue, what waits on what, arrays that move, circles gone round, the
+  scratch book of a data table) would have to be kept between frames, and
+  edits come in between. It would use one thread, or start and end the
+  others for each slice, and one formula can take longer than a frame.
+- *A copy calculated and put in place.* This is what is done. A book is
+  `Send` and copy-on-write, so a copy costs next to nothing, and the window
+  has its own whole and consistent book all the time. The price is that what
+  was calculated for a book that has changed since is thrown away.
+
+**Stopping.** A `CalcRun` (`calc_run.rs`) is a flag several threads share,
+with a time by which to end if it has one, and counts of formulas for the
+progress. Calculations done inside `CalcRun::watch` belong to it, on the
+threads they start too. The meter gives a formula its steps in slices of about
+a millisecond when there is a run, and asks at the end of each whether to
+stop; loops that spend their steps up front (matrices) ask
+`meter::goes_on()`; the loops of `book/calc.rs` ask between formulas. Without
+a run nothing is asked, and nothing else differs either way: the room of a
+formula and the order of work are the same.
+
+Formulas worked out by themselves (rules for entries and formats) are not
+part of a run: nobody would go on with one (`meter::alone`).
+
+A formula cut short gives nothing. What was worked out before the stop stays,
+and all else goes to `Calc.pending`, as formulas do in manual mode, and to
+`Calc.left` (`book/put_off.rs`), showing its earlier value. A data table or a
+circle is worked out whole or not at all. `Book::go_on_calculating` works out
+`left` alone and does not go through volatile formulas and circles once
+more, so however often a calculation is stopped, the end is that of one
+nobody stopped. The random books of `put_off.rs` hold this, stopped at
+growing numbers of asks, for going on, F9, and an edit and its undoing in
+between. Books in which arrays stand in circles of their own making are left
+out there: what they show depends on the order of edits, stopped or not.
+
+**The window** (`workbook/calculating.rs`). Entering, clearing, undoing,
+filling, pasting, inserting and deleting cells, and F9, run where the window
+is drawn with a run that ends after 300 ms. Nearly all calculations end in
+that, and then everything is as it was before there were runs. When something
+is left, a copy of the book goes on with it on another thread, and
+`Book::take_results` puts the cells and the calculation state of the copy in
+place. It does so only if the revision is the same and the cells are still
+those the copy was made of; otherwise the copy is dropped and the work starts
+again from the book as it is, whose `left` still names everything to do. So
+no edit is lost to a calculation. As soon as the revision is another one the
+copy is stopped: `settle_calculation` looks after each command and each frame.
+
+While a book has something `left`:
+
+- cells can be selected, scrolled and typed in, and undone. These read no
+  value that is not there yet. An entry being typed pauses the calculation,
+  after putting its part in place, so that the entry costs none of it;
+- all other commands wait (sorting, filtering, copying, formats, printing,
+  Goal Seek), as they would work on a book half calculated: `update` refuses,
+  `is_modal` is true, so that no dialog opens, the root has only
+  `calculating_handlers`, and the bars and panes take no press. What asks
+  whether a dialog is open, and not whether commands wait, asks `is_held`;
+- keys that go somewhere or select (Go To, the corners, what a formula reads,
+  the next window) and those for the text of an entry are there too
+  (`on_excel_keys_at_once`). Ctrl+Shift+" puts in no formula's value, as it
+  would stay the earlier one; which formulas have theirs is not known before
+  all are done, since a calculation stopped early lists only what changed;
+- F4 and Ctrl+Y bring back what was undone, and repeat nothing. A repeat made
+  when it is done has a moment like an entry, and is one step however its own
+  calculation ends. Escape lets go of a heading's edge before it ends one;
+- the list of a filter does not open. One that was open stays, with its
+  ticks, until it can be taken;
+- a press on a form control is an entry in its cell, and is let through as
+  one. The end of a drag of a line's edge is too, since the line has its new
+  size by then, but none begins;
+- values are handed on to workbooks linked to this one when it is done;
+- a save waits, and so does closing the window with a save. The recovery copy
+  does not wait: it is calculated when it is opened;
+- Esc clears `left` but not `pending`. The status bar says "Calculate" and
+  every command is there again, as in a workbook calculated manually. F9
+  or the next change that calculates (`Book::calculations`) goes on, also one
+  made before the copy has noticed Esc;
+- of several windows on a workbook the first calculates. Any of them can end
+  it.
+
+A file is opened inside a run without a time limit. Esc leaves the values the
+file has.
+
+Excel 365 (measured over COM, 2026-12-27, build 20625) does not answer its
+window's messages while it calculates. Esc during F9 ended it within 0.3 s
+with 355 of 1,500 formulas done, `CalculationState` pending, and the next F9
+did the rest. `CalculationInterruptKey` starts as "any key". What it does
+after a key in automatic mode was not measured and is not documented.
+
 ### Volatile functions
 
 Volatility is a property of the last evaluation, not of the formula text:
@@ -552,7 +716,19 @@ in a row reduced to one blank element for hit testing
 text, data bars, icons and links are full elements (`render_cell`). Text
 overflowing into empty neighbours, borders, filter buttons, sparklines
 and drawings are drawn as layers above the cells. `ZCEL_FRAME_STATS=1`
-prints frame timings (`workbook/frames.rs`).
+prints frame timings (`workbook/frames.rs`). Text runs on from cells out
+of sight too: each pane lays a text out where it has the cell
+(`workbook/run_on.rs`).
+
+GPUI sets text level only. Turned text is placed by `zcel_core::turned`,
+for the grid and the printed pages, and `workbook/turned.rs` paints it on
+the plain cells' canvas letter by letter, from outlines `zcel_io::raster`
+turns and that are kept as small pictures by font, size and angle; letters
+too large for that are filled as paths. A text stays laid out while its
+cell shows the same at the same size (`Texts`), so a frame that scrolls
+lays out only the rows that come into view. It also
+works out which edges between cells lean with their text; `plain.rs` fills
+the cells between those, and `border_lines.rs` leaves their lines to it.
 
 Everything is placed by four functions of `GridState`: `row_offset` and
 `col_offset` (where a line starts in the cell area) and `row_span` and

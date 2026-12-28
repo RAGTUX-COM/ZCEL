@@ -37,11 +37,15 @@ impl Workbook {
 
     pub(super) fn redo_or_repeat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Not while the edge of a heading is held: its size is no step yet.
-        if self.is_modal() || matches!(self.drag, Drag::Resize { .. }) {
+        if self.is_held() || matches!(self.drag, Drag::Resize { .. }) {
             return;
         }
         if self.state.can_redo() || self.state.editor().is_some() {
-            self.update(cx, GridState::redo);
+            self.update_at_once(cx, GridState::redo);
+            return;
+        }
+        // Only what was undone comes back while a calculation is under way.
+        if self.is_calculating() {
             return;
         }
         if self.state.selected_drawing().is_some() {
@@ -63,7 +67,7 @@ impl Workbook {
             [] => {}
             _ => {
                 let mut discarded = 0;
-                self.update(cx, |s| discarded = s.repeat_on_grid());
+                self.update_in_a_moment(cx, |s| discarded = s.repeat_on_grid());
                 if discarded > 0 {
                     self.notice = merges::merge_notice(Ok(discarded));
                 }

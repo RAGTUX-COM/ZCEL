@@ -30,7 +30,7 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
 }
 
 /// The cell beside `at` on `side`, if the sheet goes on that way.
-fn beside(at: CellRef, side: Side) -> Option<CellRef> {
+pub(super) fn beside(at: CellRef, side: Side) -> Option<CellRef> {
     let (dr, dc) = match side {
         Side::Left => (0, -1),
         Side::Right => (0, 1),
@@ -41,7 +41,7 @@ fn beside(at: CellRef, side: Side) -> Option<CellRef> {
     (to != at).then_some(to)
 }
 
-fn opposite(side: Side) -> Side {
+pub(super) fn opposite(side: Side) -> Side {
     match side {
         Side::Left => Side::Right,
         Side::Right => Side::Left,
@@ -96,6 +96,20 @@ impl Workbook {
         }
     }
 
+    /// The same for a command a long calculation follows on another thread
+    /// (`calculating.rs`).
+    pub(super) fn refusable_in_a_moment<E: std::fmt::Display>(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut crate::state::GridState) -> Result<(), E>,
+    ) {
+        let mut result = Ok(());
+        self.update_in_a_moment(cx, |s| result = f(s));
+        if let Err(e) = result {
+            self.notice = Some(Notice::error(e.to_string()));
+        }
+    }
+
     /// Handles the merge commands, and the fills merged cells can refuse.
     pub(super) fn on_merge_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &MergeCells, _, cx| {
@@ -113,17 +127,17 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &FillDown, _, cx| {
             // With a drawing selected Ctrl+D duplicates it.
             if !this.duplicate_selected_drawing(cx) {
-                this.refusable(cx, |s| s.try_fill_down());
+                this.refusable_in_a_moment(cx, |s| s.try_fill_down());
             }
         }))
         .on_action(cx.listener(|this, _: &FillRight, _, cx| {
-            this.refusable(cx, |s| s.try_fill_right());
+            this.refusable_in_a_moment(cx, |s| s.try_fill_right());
         }))
     }
 
     /// Left edge of `col` in a pane, relative to the cell area: the frozen
     /// pane from column A, the scrolling one from the scroll origin.
-    fn pane_x(&self, col: u32, scrolls: bool) -> f32 {
+    pub(super) fn pane_x(&self, col: u32, scrolls: bool) -> f32 {
         if scrolls {
             // In Page Layout view the first column in view has its
             // page's edge and margin before it.
@@ -355,9 +369,29 @@ impl Workbook {
             })
             .collect();
         let shown = self.shown_value(anchor);
+        // Turned text is painted over the whole block; its sides stay
+        // upright, as in Excel.
+        let editing = is_active && self.state.editor().is_some();
+        let turned = (!editing)
+            .then(|| self.turned_text(anchor, &style, (w, h), false, window))
+            .flatten()
+            .map(|text| {
+                gpui::canvas(
+                    |_, _, _| (),
+                    move |bounds, (), window, cx| {
+                        let mask = gpui::ContentMask { bounds };
+                        window.with_content_mask(Some(mask), |window| {
+                            text.paint(bounds.origin, window, cx);
+                        });
+                    },
+                )
+                .absolute()
+                .size_full()
+            });
         let content = match (self.state.editor(), shown.as_deref()) {
             // The entry is drawn over the cell (see `editor_overlay`).
             (Some(_), _) if is_active => Some(div().size_full().bg(colors::cell_bg())),
+            (_, Some(_)) if turned.is_some() => None,
             (_, Some(value)) => {
                 let room = w - crate::state::CELL_CHROME;
                 let system = self.state.book.date_system();
@@ -395,6 +429,7 @@ impl Workbook {
         cell.children(shade)
             .children(gridlines.into_iter().flatten())
             .children(content)
+            .children(turned)
             .children(lines)
     }
 }

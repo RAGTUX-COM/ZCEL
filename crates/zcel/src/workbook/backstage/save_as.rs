@@ -40,6 +40,7 @@ pub(in crate::workbook) enum SaveFormat {
     Xlsx,
     Xlsm,
     Xlsb,
+    Xls,
     Xltx,
     Xltm,
     CsvUtf8,
@@ -50,10 +51,11 @@ pub(in crate::workbook) enum SaveFormat {
 }
 
 impl SaveFormat {
-    pub(super) const ALL: [SaveFormat; 10] = [
+    pub(super) const ALL: [SaveFormat; 11] = [
         Self::Xlsx,
         Self::Xlsm,
         Self::Xlsb,
+        Self::Xls,
         Self::Xltx,
         Self::Xltm,
         Self::CsvUtf8,
@@ -68,6 +70,7 @@ impl SaveFormat {
             Self::Xlsx => "Excel Workbook (*.xlsx)",
             Self::Xlsm => "Excel Macro-Enabled Workbook (*.xlsm)",
             Self::Xlsb => "Excel Binary Workbook (*.xlsb)",
+            Self::Xls => "Excel 97-2003 Workbook (*.xls)",
             Self::Xltx => "Excel Template (*.xltx)",
             Self::Xltm => "Excel Macro-Enabled Template (*.xltm)",
             Self::CsvUtf8 => "CSV UTF-8 (Comma delimited) (*.csv)",
@@ -83,6 +86,7 @@ impl SaveFormat {
             Self::Xlsx => "xlsx",
             Self::Xlsm => "xlsm",
             Self::Xlsb => "xlsb",
+            Self::Xls => "xls",
             Self::Xltx => "xltx",
             Self::Xltm => "xltm",
             Self::CsvUtf8 | Self::Csv => "csv",
@@ -112,8 +116,7 @@ impl SaveFormat {
     }
 
     /// The type a file at `path` is saved as again; `mark` is whether a
-    /// delimited file had a byte order mark. A file zcel only reads (xls)
-    /// becomes an Excel Workbook.
+    /// delimited file had a byte order mark.
     pub(super) fn of(path: &Path, mark: bool) -> Self {
         let tabs = path
             .extension()
@@ -121,6 +124,7 @@ impl SaveFormat {
         match Format::from_path(path) {
             Ok(Format::Xlsm) => Self::Xlsm,
             Ok(Format::Xlsb) => Self::Xlsb,
+            Ok(Format::Xls) => Self::Xls,
             Ok(Format::Xltx) => Self::Xltx,
             Ok(Format::Xltm) => Self::Xltm,
             Ok(Format::Ods) => Self::Ods,
@@ -423,7 +427,7 @@ impl Workbook {
         }
         self.close_backstage(window, cx);
         if format == SaveFormat::Pdf {
-            self.export_to(path, false, window, cx);
+            self.export_to(path, None, window, cx);
             return;
         }
         let before = self.text_files.bom;

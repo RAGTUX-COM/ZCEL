@@ -397,14 +397,19 @@ impl Workbook {
                                     {
                                         return;
                                     }
-                                    if this.press_waits(Some(super::keyboard::Part::Grid), window) {
+                                    // The grid waits behind a dialog, and for no
+                                    // calculation.
+                                    if this.press_waits_for_part(
+                                        Some(super::keyboard::Part::Grid),
+                                        window,
+                                    ) {
                                         return;
                                     }
                                     window.focus(&this.focus, cx);
                                     if let Some(pane) = pane {
                                         this.state.activate_pane(pane);
                                     }
-                                    this.update(cx, |s| s.select(at, false));
+                                    this.update_at_once(cx, |s| s.select(at, false));
                                 })
                                 .ok();
                         });
