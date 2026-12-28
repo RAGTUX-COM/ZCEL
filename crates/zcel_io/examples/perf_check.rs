@@ -96,6 +96,19 @@ fn main() {
         took,
     });
 
+    let (mut list, edits) = workload::sorted_list(200_000, 20_000);
+    let (took, ()) = fastest(1, || {
+        for edit in &edits {
+            list.apply(edit);
+        }
+    });
+    drop(list);
+    checks.push(Check {
+        name: "clear and sort a list beside 20,000 lookups",
+        budget: ms(10_000),
+        took,
+    });
+
     // Saving over a file merges into the package already there, as a
     // save in place does; one save first, so every timed one does that.
     let out = dir.join("zcel-perf-save.xlsx");
@@ -116,7 +129,7 @@ fn main() {
         let ok = check.took <= budget;
         failed |= !ok;
         println!(
-            "{} {:<40} {:>10.2?}  (budget {:.0?})",
+            "{} {:<44} {:>10.2?}  (budget {:.0?})",
             if ok { "ok  " } else { "SLOW" },
             check.name,
             check.took,

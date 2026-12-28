@@ -571,6 +571,8 @@ mod tests {
             "=COUNTBLANK(A1)",
             "=ROW(A1)+A1",
             "=SUM(OFFSET(A1,0,0,3,1))",
+            "=FILTER(A1:A3,B1:B3>1/0)",
+            "=FILTER(A1:A3,B1:B3>1,7)",
         ] {
             let (book, s) = with(&[("A1", formula)]);
             assert_eq!(book.circular_references(), [(s, at("A1"))], "{formula}");

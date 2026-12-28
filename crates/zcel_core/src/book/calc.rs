@@ -54,6 +54,10 @@ const PARALLEL_MIN: usize = 2048;
 /// How many formulas a thread takes at a time.
 const PARALLEL_CHUNK: usize = 256;
 
+/// How many changed cells without a formula it takes to look for their
+/// readers all at once.
+const MANY_CHANGED: usize = 1000;
+
 fn most_edges() -> usize {
     #[cfg(test)]
     if let Some(most) = tests::MOST_EDGES.get() {
@@ -93,7 +97,7 @@ const SPILLED: u64 = 128;
 /// A column of running totals (`SUM(A$1:A9)`) reads every cell above each,
 /// so a few thousand of them come to more than there is memory for. Past
 /// this each formula waits for one cell at a time (see [`Parked`]).
-const MOST_EDGES: usize = 1 << 24;
+const MOST_EDGES: usize = 1 << 23;
 
 /// A formula that waits for one of the cells it reads, and once that is
 /// worked out looks for another to wait for.
@@ -453,11 +457,30 @@ impl Book {
         let mut waiting: FastMap<Addr, usize> = FastMap::default();
         let mut seen: FastSet<Addr> = changed.iter().copied().collect();
         let mut queue: VecDeque<Addr> = seen.iter().copied().collect();
+        // Of many changed cells without a formula, such as those of a list
+        // that was sorted, it is not written down which formulas read
+        // which: they are done at once, so a formula waits for the last.
+        let plain = |c: &&Addr| !self.is_calculated(**c);
+        let count = seen.iter().filter(plain).count();
+        let cells: usize = self.sheets.iter().map(|s| s.grid.cells.len()).sum();
+        if count > MANY_CHANGED && count > cells / 16 {
+            let (cells, rest): (Vec<Addr>, Vec<Addr>) = queue.iter().partition(plain);
+            queue = rest.into();
+            let readers = self.formulas_reading_any(&cells);
+            for &f in &readers {
+                waiting.insert(f, 1);
+                if seen.insert(f) {
+                    queue.push_back(f);
+                }
+            }
+            edges.insert(cells[cells.len() - 1], readers);
+        }
         // Formulas waiting for one cell at a time.
         let mut parked: FastMap<Addr, Parked> = FastMap::default();
         let mut count = 0;
         while let Some(cell) = queue.pop_front() {
-            let deps = self.readers_of(cell);
+            let mut deps = self.readers_of(cell);
+            deps.shrink_to_fit();
             count += deps.len();
             if count > most_edges() {
                 queue.push_front(cell);
@@ -654,6 +677,19 @@ impl Book {
         };
         let all: usize = self.sheets.iter().map(formulas).sum();
         let mut found = seen.iter().filter(|c| self.is_calculated(**c)).count();
+        // Cells of a list sorted or cleared, each read by every lookup in
+        // it: which formulas read any of them is asked once a formula.
+        let plain = |c: &Addr| !self.is_calculated(*c);
+        if found < all && queue.iter().filter(|c| plain(c)).count() > MANY_CHANGED {
+            let (cells, rest): (Vec<Addr>, Vec<Addr>) = queue.into_iter().partition(plain);
+            queue = rest.into();
+            for f in self.formulas_reading_any(&cells) {
+                if seen.insert(f) {
+                    found += 1;
+                    queue.push_back(f);
+                }
+            }
+        }
         // With every formula seen there is nothing left to look for.
         while found < all
             && let Some(cell) = queue.pop_front()
@@ -665,6 +701,31 @@ impl Book {
                 }
             }
         }
+    }
+
+    /// The formulas and data tables that read one of `cells`.
+    fn formulas_reading_any(&self, cells: &[Addr]) -> Vec<Addr> {
+        let changed = Unsettled::of(cells);
+        let hit = |s: SheetId, r: CellRange| changed.one_within(s, r, None, true).is_some();
+        let mut out = Vec::new();
+        for data in &self.sheets {
+            let formulas = data.grid.cells.iter();
+            for (at, f) in formulas.filter_map(|(at, c)| Some((at, c.formula()?))) {
+                let cell = Addr { sheet: data.id, at };
+                let written = f.deps(data.id);
+                let mut reads = written.iter().chain(self.calc.reads_of(cell));
+                if reads.any(|(s, r)| hit(*s, *r)) {
+                    out.push(cell);
+                }
+            }
+        }
+        for table in self.data_table_anchors() {
+            let frame = self.data_table_frame(table);
+            if frame.into_iter().any(|r| hit(table.sheet, r)) {
+                out.push(table);
+            }
+        }
+        out
     }
 
     /// A cell among the `undone` that the one in `cell` reads and so has
@@ -1252,6 +1313,55 @@ mod tests {
                 assert_eq!(everything(&book, t), everything(&changed, t));
             }
         }
+    }
+
+    /// A list cleared and written again beside lookups over it: with who
+    /// reads what written down or not, the same comes out, and formulas
+    /// that read none of it are left alone.
+    #[test]
+    fn a_list_written_again_beside_lookups() {
+        let build = || {
+            let mut book = Book::new();
+            let s = book.first_sheet();
+            let cell = |r: u32, c: u32, input: String| (s, CellRef::new(r, c), input);
+            let mut list = Vec::new();
+            for r in 0..600 {
+                list.push(cell(r, 0, format!("k{}", r * 7 % 600)));
+                list.push(cell(r, 1, r.to_string()));
+            }
+            let mut rest = vec![cell(0, 9, "=1+1".into()), cell(1, 9, "=NOW()*0+5".into())];
+            for r in 0..60 {
+                rest.push(cell(r, 4, format!("=VLOOKUP(\"k{r}\",A$1:B$600,2,FALSE)")));
+                rest.push(cell(
+                    r,
+                    5,
+                    format!("=E{}+N(F{r})", r + 1).replace("F0", "Z9"),
+                ));
+                rest.push(cell(r, 6, format!("=SUM(INDIRECT(\"B1:B{}\"))", r + 1)));
+            }
+            rest.push(cell(0, 10, "=SORT(A1:A600)".into()));
+            rest.push(cell(0, 11, "=COUNTA(K1#)+COUNTIF(K1:K600,\"k1*\")".into()));
+            book.apply(&list);
+            book.apply(&rest);
+            (book, s, list)
+        };
+        let mut steps = Vec::new();
+        for most in [None, Some(0), Some(10_000)] {
+            let (mut book, s, list) = build();
+            MOST_EDGES.set(most);
+            let emptied = list.iter().map(|(s, at, _)| (*s, *at, String::new()));
+            book.apply(&emptied.collect::<Vec<_>>());
+            let cleared = everything(&book, s);
+            let turned = |at: CellRef| CellRef::new(599 - at.row, at.col);
+            let sorted = list.iter().map(|(s, at, i)| (*s, turned(*at), i.clone()));
+            book.apply(&sorted.collect::<Vec<_>>());
+            MOST_EDGES.set(None);
+            steps.push((cleared, everything(&book, s)));
+            book.calculate_all();
+            assert_eq!(everything(&book, s), steps[0].1);
+        }
+        assert_eq!(steps[0], steps[1]);
+        assert_eq!(steps[0], steps[2]);
     }
 
     #[test]

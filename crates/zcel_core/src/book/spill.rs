@@ -39,9 +39,10 @@ pub(super) struct Spills {
 }
 
 /// The most values the arrays of a book may show together, of some
-/// hundred bytes each. An array that would make it more is `#SPILL!`, as
-/// in Excel when there is no memory for one.
-const MOST_SHOWN: usize = 1 << 23;
+/// hundred bytes each: sixteen whole columns. An array that would make it
+/// more is `#SPILL!`, as in Excel when there is no memory for one, and is
+/// listed as not finished.
+const MOST_SHOWN: usize = 1 << 24;
 
 fn most_shown() -> usize {
     #[cfg(test)]
@@ -304,11 +305,14 @@ impl Book {
         if self.reads_inside(anchor, area) {
             return self.spills_into_itself(anchor);
         }
-        let blocked = !fits
+        let in_the_way = !fits
             || self.calc.spills.overlaps_other(anchor, area)
             || self.occupied_in(anchor, area)
-            || self.calc.spills.is_too_much(anchor, values.len())
             || self.merges_in(anchor.sheet, area).next().is_some();
+        let blocked = in_the_way || self.calc.spills.is_too_much(anchor, values.len());
+        if blocked && !in_the_way {
+            self.calc.unfinished.insert(anchor);
+        }
         let shown = if blocked {
             CellValue::Error(CellError::Spill)
         } else {
@@ -357,6 +361,7 @@ impl Book {
         let count = rows as usize * cols as usize;
         if self.calc.spills.is_too_much(anchor, count) {
             self.calc.spills.clear(anchor);
+            self.calc.unfinished.insert(anchor);
             return CellValue::Error(CellError::Num);
         }
         self.calc.budget.charge(VALUE * count as u64);
@@ -553,6 +558,12 @@ mod tests {
         assert_eq!(show(&book, s, "A900"), "900");
         book.set_input(s, at("A1"), "=SEQUENCE(1001)").unwrap();
         assert_eq!(show(&book, s, "A1 A2"), "#SPILL! _");
+        // It is known from an array that something is in the way of.
+        assert!(book.is_unfinished(s, at("A1")));
+        book.set_input(s, at("A1"), "=SEQUENCE(3)").unwrap();
+        book.set_input(s, at("A2"), "x").unwrap();
+        assert_eq!(show(&book, s, "A1"), "#SPILL!");
+        assert!(!book.is_unfinished(s, at("A1")));
         MOST_SHOWN.set(None);
     }
 

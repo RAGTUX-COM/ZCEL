@@ -11,9 +11,9 @@
 //! worked out over and over any longer.
 //!
 //! zcel cannot be stopped while it calculates. So a calculation that comes
-//! by itself, with opening a file or an edit, ends in about a minute. One
-//! that is asked for (F9) may take more than an hour, which is more than
-//! books take that Excel is in earnest used for.
+//! by itself, with opening a file or an edit, ends in some minutes at the
+//! worst. One that is asked for (F9) may take hours, so that a book Excel
+//! works at for ten minutes is far from the end.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,10 +21,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::formula::{Evaluation, Room, Spent};
 use crate::{CellError, CellValue};
 
-/// Steps for one calculation, each about a nanosecond.
+/// Steps for one calculation, each some nanoseconds.
 const WHOLE: u64 = 1 << 36;
 /// Steps for one that somebody asked for.
-const WHOLE_ASKED: u64 = 1 << 42;
+const WHOLE_ASKED: u64 = 1 << 41;
 
 /// The steps every formula may take whatever the others took, and more
 /// for each cell of the book.
