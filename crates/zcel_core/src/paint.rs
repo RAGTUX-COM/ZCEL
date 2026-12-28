@@ -439,7 +439,11 @@ impl Book {
             };
             StylePatch::from_style(only).borders_alone()
         };
-        self.set_style(sheet, band, patch(Borders::default()));
+        // Ranges the band lies in have grown over it with their borders.
+        let blocks = self.format_blocks(sheet, band);
+        if blocks.iter().any(|block| !block.style.borders.is_empty()) {
+            self.set_style(sheet, band, patch(Borders::default()));
+        }
         for (cells, borders) in shared {
             self.set_style(sheet, cells, patch(borders));
         }

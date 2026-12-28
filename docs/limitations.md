@@ -373,6 +373,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   build, 2026-12-27, on a computer busy with other work). Where subtotals
   by a second column are added above their rows and the two sets of groups
   cross, Excel puts some rows a level deeper and zcel does not.
+  The rows put in are plain but for their labels, where Excel's have the
+  fill, number format and height of the row above.
 - **Data tables** (Data > What-If Analysis > Data Table) are kept
   through a save and computed: a table's results show the values the
   file had until something they depend on changes or a calculation is

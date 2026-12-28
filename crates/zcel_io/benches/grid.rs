@@ -17,7 +17,7 @@ use app::state;
 
 use divan::{Bencher, black_box};
 use state::GridState;
-use zcel_core::{Book, CellRange, CellRef, CellValue, Search, SearchOptions};
+use zcel_core::{Book, CellRange, CellRef, CellStyle, CellValue, Search, SearchOptions};
 
 fn main() {
     divan::main();
@@ -240,6 +240,18 @@ fn fit_rows_of_turned_text_after_an_edit(bencher: Bencher) {
 #[divan::bench(sample_count = 5, sample_size = 1)]
 fn insert_a_row_among_formatted_ones(bencher: Bencher) {
     let mut state = big_state();
+    let sheet = state.sheet();
+    for row in 0..100_000 {
+        for col in 0..10 {
+            let look = CellStyle {
+                bold: (row + col) % 3 == 0,
+                italic: col % 2 == 0,
+                ..CellStyle::default()
+            };
+            let at = CellRef::new(row, col);
+            state.book.set_cell_style(sheet, at, Some(look));
+        }
+    }
     bencher.bench_local(|| {
         state.select(CellRef::new(500, 1), false);
         state.insert_lines(zcel_core::Axis::Rows).unwrap();
