@@ -3694,6 +3694,9 @@ impl GridState {
         if let Some(result) = self.repeated(move |s| s.insert_lines(axis)) {
             return result;
         }
+        let Some(axis) = self.axis_again(axis) else {
+            return Ok(());
+        };
         let mut result = Ok(());
         let each = |s: &mut Self| {
             result = s.insert_lines(axis);
@@ -3715,6 +3718,9 @@ impl GridState {
         if let Some(result) = self.repeated(move |s| s.delete_lines(axis)) {
             return result;
         }
+        let Some(axis) = self.axis_again(axis) else {
+            return Ok(());
+        };
         let mut result = Ok(());
         let each = |s: &mut Self| {
             result = s.delete_lines(axis);

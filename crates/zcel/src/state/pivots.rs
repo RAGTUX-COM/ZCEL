@@ -434,7 +434,7 @@ impl GridState {
         let (sheet, at) = match place {
             Some(place) => place,
             None => {
-                self.add_sheet();
+                self.as_part(Self::add_sheet);
                 if self.undo.len() == undo_len {
                     return Err("A sheet for the PivotTable could not be added".to_owned());
                 }
@@ -1062,7 +1062,7 @@ impl GridState {
             Some(place) => place,
             None => {
                 self.switch_sheet(from);
-                self.add_sheet();
+                self.as_part(Self::add_sheet);
                 if self.undo.len() == undo_len {
                     self.switch_sheet(shown);
                     return Err("A sheet for the PivotTable could not be added".to_owned());

@@ -22,6 +22,57 @@ const PROTECTED: &str = "Cells can't be inserted or deleted on a protected sheet
 const REFUSED: &str = "The cells can't move there";
 
 impl GridState {
+    /// Insert or Delete with whole rows or columns selected: they go in or
+    /// out. Repeated where cells are selected it is those cells that do,
+    /// and the ones beside them move the way the lines did, as Excel's
+    /// Repeat has it (`tools/oracle/windows/repeat.ps1`).
+    pub fn edit_whole_lines(&mut self, insert: bool) -> Result<(), String> {
+        let axis = match self.whole_lines() {
+            (true, false) => Axis::Cols,
+            _ => Axis::Rows,
+        };
+        self.edit_lines_or_cells(insert, axis)
+    }
+
+    fn edit_lines_or_cells(&mut self, insert: bool, axis: Axis) -> Result<(), String> {
+        if let Some(result) = self.repeated(move |s| s.edit_lines_or_cells(insert, axis)) {
+            return result;
+        }
+        if self.refuse_mixed_lines() {
+            return Ok(());
+        }
+        let axis = match self.whole_lines() {
+            (false, false) => {
+                return self.shift_cells(insert, axis).map_err(|e| e.to_owned());
+            }
+            (true, false) => Axis::Cols,
+            _ => Axis::Rows,
+        };
+        let result = if insert {
+            self.insert_lines(axis)
+        } else {
+            self.delete_lines(axis)
+        };
+        result.map_err(|e| e.to_string())
+    }
+
+    /// The lines Insert or Delete Sheet Rows (or Columns) takes when it is
+    /// repeated: with whole lines selected those, whichever way they run.
+    /// `None` once refused, with cells selected beside them.
+    pub(super) fn axis_again(&mut self, axis: Axis) -> Option<Axis> {
+        if !self.repeating() {
+            return Some(axis);
+        }
+        if self.refuse_mixed_lines() {
+            return None;
+        }
+        Some(match self.whole_lines() {
+            (true, false) => Axis::Cols,
+            (false, true) => Axis::Rows,
+            _ => axis,
+        })
+    }
+
     /// Insert Cells or Delete Cells: shifts the cells below (or right of)
     /// the selection down (right) by the selection's height (width) to
     /// make room, or up (left) over it to close the gap, with what follows
@@ -40,6 +91,15 @@ impl GridState {
         // would not all go.
         if !self.commit() || self.refuse_final() {
             return Ok(());
+        }
+        // Every sheet of a group, as in Excel.
+        let mut result = Ok(());
+        let each = |s: &mut Self| {
+            result = s.shift_cells(insert, axis);
+            result.is_ok()
+        };
+        if self.over_group_while(each) {
+            return result;
         }
         // Several areas: each one's cells, the last first so that every
         // area is where it was when its turn comes. Areas that share

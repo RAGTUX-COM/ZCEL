@@ -187,7 +187,7 @@ impl GridState {
         let from = self.sheet;
         let before = self.tables_undo();
         let undo_len = self.undo.len();
-        self.add_sheet();
+        self.as_part(Self::add_sheet);
         // Refused, with its own reason said, where the book is protected.
         if self.undo.len() == undo_len && self.sheet == from {
             return Ok(());

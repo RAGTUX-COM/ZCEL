@@ -4,10 +4,14 @@
 
 use gpui::{Context, Div, InteractiveElement, KeyBinding, Window, actions};
 
-use super::{GRID_CONTEXT, Workbook, commands};
+use super::document::Notice;
+use super::{Drag, GRID_CONTEXT, Workbook, clipboard, commands, merges};
 use crate::state::{Again, GridState};
 
 actions!(zcel, [RepeatLast]);
+
+/// Said instead of pasting again when something else was copied since.
+const CLIPBOARD_CHANGED: &str = "What was pasted is no longer on the clipboard.";
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
     vec![
@@ -32,7 +36,8 @@ impl Workbook {
     }
 
     pub(super) fn redo_or_repeat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modal() {
+        // Not while the edge of a heading is held: its size is no step yet.
+        if self.is_modal() || matches!(self.drag, Drag::Resize { .. }) {
             return;
         }
         if self.state.can_redo() || self.state.editor().is_some() {
@@ -45,12 +50,24 @@ impl Workbook {
         // These two are commands of their own and never one of several.
         match self.state.to_repeat() {
             [Again::FitColumns] => self.update(cx, |s| commands::fit_columns(s, window)),
-            [Again::Paste(special)] => {
+            [Again::Paste(special, held)] => {
                 let special = *special;
-                self.paste_with(special, cx);
+                let now = cx.read_from_clipboard();
+                if *held == clipboard::mark_of(now.as_ref()) {
+                    self.paste_with(special, cx);
+                } else {
+                    self.notice = Some(Notice::info(CLIPBOARD_CHANGED));
+                    cx.notify();
+                }
             }
             [] => {}
-            _ => self.update(cx, GridState::repeat_on_grid),
+            _ => {
+                let mut discarded = 0;
+                self.update(cx, |s| discarded = s.repeat_on_grid());
+                if discarded > 0 {
+                    self.notice = merges::merge_notice(Ok(discarded));
+                }
+            }
         }
     }
 }
@@ -273,6 +290,69 @@ mod tests {
             ("new sheet", "A1", GridState::add_sheet, "A1", |s| {
                 s.book.sheet_ids().len() == 3
             }),
+            (
+                "group rows",
+                "A7",
+                |s| s.group_lines(Axis::Rows).unwrap(),
+                "A12:A13",
+                |s| {
+                    let level = |row| s.book.outline_level(s.sheet(), Axis::Rows, row);
+                    (level(11), level(12)) == (1, 1)
+                },
+            ),
+            (
+                "cell style",
+                "B2",
+                |s| {
+                    let good = s.book.named_style("Good").unwrap();
+                    s.apply_cell_style(Some(&good));
+                },
+                "E8",
+                |s| s.style_at(at("E8")).fill.is_some(),
+            ),
+            (
+                "fill right",
+                "A1:B1",
+                |s| s.try_fill_right().unwrap(),
+                "B5:D5",
+                |s| s.input(at("D5")).as_deref() == Some("9"),
+            ),
+            (
+                "fill up",
+                "A1:A2",
+                |s| s.try_fill_up().unwrap(),
+                "E8:E9",
+                |s| s.input(at("E8")).as_deref() == Some("x"),
+            ),
+            (
+                "fill left",
+                "F8:G8",
+                |s| {
+                    s.set_cell(at("G8"), "1").unwrap();
+                    s.try_fill_left().unwrap();
+                },
+                "D9:E9",
+                |s| s.input(at("D9")).as_deref() == Some("x"),
+            ),
+            (
+                "series",
+                "A1:A3",
+                |s| {
+                    s.try_fill_series(crate::state::SeriesRequest {
+                        rows: false,
+                        kind: Some(zcel_core::series::SeriesKind::Linear),
+                        step: 2.,
+                        stop: None,
+                        trend: false,
+                    })
+                    .unwrap();
+                },
+                "B5:B7",
+                |s| s.input(at("B7")).as_deref() == Some("13"),
+            ),
+            ("clear all", "A1", GridState::clear_all, "B5", |s| {
+                s.input(at("B5")).is_none()
+            }),
         ];
         for (name, from, command, to, seen) in cases {
             let (wb, vcx) = open(cx);
@@ -285,6 +365,280 @@ mod tests {
             press(vcx, primary("z"));
             assert!(!see(&wb, vcx, seen), "{name}: one step");
         }
+    }
+
+    /// Those that take something back, where there is something of it at
+    /// both places.
+    #[gpui::test]
+    fn commands_that_take_something_back_repeat(cx: &mut TestAppContext) {
+        type Command = fn(&mut GridState);
+        type Seen = fn(&GridState) -> bool;
+        let cases: &[(&str, Command, Command, Seen)] = &[
+            (
+                "clear formats",
+                |s| s.align(HAlign::Center),
+                GridState::clear_formatting,
+                |s| s.style_at(at("E9")).h_align != HAlign::Center,
+            ),
+            (
+                "ungroup",
+                |s| s.group_lines(Axis::Rows).unwrap(),
+                |s| s.ungroup_lines(Axis::Rows).unwrap(),
+                |s| s.book.outline_level(s.sheet(), Axis::Rows, 8) == 0,
+            ),
+            (
+                "unmerge",
+                |s| {
+                    s.merge_cells(MergeKind::Merge).unwrap();
+                },
+                GridState::unmerge_cells,
+                |s| s.merge_at(at("E9")).is_none(),
+            ),
+            (
+                "unhide",
+                |s| s.hide_lines(Axis::Rows).unwrap(),
+                |s| s.unhide_lines(Axis::Rows),
+                |s| !s.is_row_hidden(8),
+            ),
+            (
+                "fit rows",
+                |s| s.set_selected_row_points(50.),
+                GridState::fit_selected_rows,
+                |s| s.book.row_points(s.sheet(), 8) < 50.,
+            ),
+        ];
+        for (name, first, command, seen) in cases {
+            let (wb, vcx) = open(cx);
+            for range in ["A12:B13", "E9:F10"] {
+                go(&wb, vcx, range);
+                run(&wb, vcx, first);
+            }
+            go(&wb, vcx, "A12:B13");
+            run(&wb, vcx, command);
+            go(&wb, vcx, "E9:F10");
+            assert!(!see(&wb, vcx, seen), "{name}: too soon");
+            press(vcx, "f4");
+            assert!(see(&wb, vcx, seen), "{name}");
+            press(vcx, primary("z"));
+            assert!(!see(&wb, vcx, seen), "{name}: one step");
+        }
+    }
+
+    #[gpui::test]
+    fn a_tab_colour_repeats_on_another_sheet(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        run(&wb, vcx, GridState::add_sheet);
+        let red = zcel_core::Color::rgb(0xFF0000);
+        run(&wb, vcx, |s| s.set_tab_color(Some(red)));
+        run(&wb, vcx, |s| s.cycle_sheet(1));
+        let colour = |s: &GridState| s.book.tab_color(s.sheet());
+        assert_eq!(see(&wb, vcx, colour), None);
+        press(vcx, "f4");
+        assert_eq!(see(&wb, vcx, colour), Some(red));
+        press(vcx, primary("z"));
+        assert_eq!(see(&wb, vcx, colour), None);
+    }
+
+    /// Read off Excel (`tools/oracle/windows/repeat.ps1`): rows deleted and
+    /// a column selected, it is the column that goes. Every row would.
+    #[gpui::test]
+    fn lines_repeat_as_the_lines_or_cells_selected_now(cx: &mut TestAppContext) {
+        let inputs = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+            let held = |s: &GridState, c: &str| s.input(at(c)).map(|i| i.into_owned());
+            see(wb, vcx, |s| {
+                ["A1", "B2", "B3", "B5", "E9"].map(|c| held(s, c).unwrap_or_default())
+            })
+        };
+        let all = ["7", "0.5", "3", "9", "x"].map(str::to_owned);
+        let delete = |wb: &mut Workbook, cx: &mut Context<Workbook>| wb.edit_lines(false, None, cx);
+        let rows = |wb: &mut Workbook, cx: &mut Context<Workbook>| {
+            wb.edit_lines(false, Some(Axis::Rows), cx);
+        };
+        type Command = fn(&mut Workbook, &mut Context<Workbook>);
+        let cases: [(&str, Command, &str, [&str; 5]); 7] = [
+            ("7:7", delete, "C:C", ["7", "0.5", "3", "9", ""]),
+            ("7:7", rows, "C:C", ["7", "0.5", "3", "9", ""]),
+            // The cells below move up, and the rest of the row stays.
+            ("7:7", delete, "B4", ["7", "0.5", "3", "", "x"]),
+            ("H:H", delete, "4:4", ["7", "0.5", "3", "", ""]),
+            ("H:H", delete, "A2", ["7", "", "3", "9", "x"]),
+            ("B7", rows, "B4", ["7", "0.5", "3", "", ""]),
+            // Refused, as in Excel.
+            ("7:7", delete, "B3,E:E", ["7", "0.5", "3", "9", "x"]),
+        ];
+        for (from, command, to, left) in cases {
+            let (wb, vcx) = open(cx);
+            go(&wb, vcx, from);
+            wb.update(vcx, |wb, cx| command(wb, cx));
+            go(&wb, vcx, to);
+            assert_eq!(
+                inputs(&wb, vcx),
+                all.clone().map(|v| match from {
+                    // Deleted below what is there but the last.
+                    "7:7" | "B7" if v == "x" => String::new(),
+                    _ => v,
+                })
+            );
+            press(vcx, "f4");
+            let now = inputs(&wb, vcx);
+            let left = left.map(str::to_owned);
+            assert_eq!(now[..4], left[..4], "{from} then {to}");
+            let undo = see(&wb, vcx, GridState::can_undo);
+            assert!(undo);
+        }
+    }
+
+    #[gpui::test]
+    fn no_part_of_a_command_repeats_by_itself(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let sheets = |s: &GridState| s.book.sheet_ids().len();
+        run(&wb, vcx, |s| s.set_cell(at("B1"), "Units").unwrap());
+        go(&wb, vcx, "B1:B3");
+        run(&wb, vcx, |s| {
+            s.create_pivot_table("Sheet1!B1:B3", None).unwrap()
+        });
+        let now = see(&wb, vcx, sheets);
+        press(vcx, "f4");
+        assert_eq!(see(&wb, vcx, sheets), now, "a PivotTable is no new sheet");
+        // A table without headings moves the cells down for them.
+        let (wb, vcx) = open(cx);
+        go(&wb, vcx, "B2:B3");
+        run(&wb, vcx, |s| s.insert_table(s.selection(), false).unwrap());
+        go(&wb, vcx, "E9");
+        press(vcx, "f4");
+        assert!(see(&wb, vcx, |s| s.input(at("E9")).is_some()));
+        // Nor is what was done before it repeated.
+        let (wb, vcx) = open(cx);
+        go(&wb, vcx, "B2");
+        press(vcx, primary("b"));
+        run(&wb, vcx, |s| {
+            s.select_columns(5, false);
+            s.select_columns(6, true);
+            let before = s.col_width_setting(5);
+            s.set_col_width(5, 120.);
+            s.end_col_resize(5, before);
+        });
+        go(&wb, vcx, "E9");
+        press(vcx, "f4");
+        assert!(see(&wb, vcx, |s| !s.style_at(at("E9")).bold
+            && s.col_width(4) < 100.));
+    }
+
+    #[gpui::test]
+    fn a_paste_does_not_put_in_what_was_copied_since(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let held = |s: &GridState, c: &str| s.input(at(c)).map(|i| i.into_owned());
+        go(&wb, vcx, "B2");
+        press(vcx, primary("c"));
+        go(&wb, vcx, "D4");
+        press(vcx, primary("v"));
+        // Copied in another program (the test's own clipboard).
+        vcx.write_to_clipboard(gpui::ClipboardItem::new_string("a secret".to_owned()));
+        go(&wb, vcx, "D6");
+        press(vcx, "f4");
+        assert_eq!(see(&wb, vcx, |s| held(s, "D6")), None);
+        assert!(wb.read_with(vcx, |wb, _| wb.notice.is_some()));
+        // Pasted itself it is what repeats.
+        press(vcx, primary("v"));
+        go(&wb, vcx, "D8");
+        press(vcx, "f4");
+        assert_eq!(
+            see(&wb, vcx, |s| held(s, "D8")).as_deref(),
+            Some("a secret")
+        );
+        press(vcx, primary("z"));
+        assert_eq!(see(&wb, vcx, |s| held(s, "D8")), None, "one step");
+    }
+
+    #[gpui::test]
+    fn a_merge_repeated_says_what_it_discarded(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        go(&wb, vcx, "G1:H1");
+        run(&wb, vcx, |s| {
+            s.merge_cells(MergeKind::Center).unwrap();
+        });
+        go(&wb, vcx, "B2:B5");
+        press(vcx, "f4");
+        assert!(see(&wb, vcx, |s| s.input(at("B5")).is_none()));
+        assert!(wb.read_with(vcx, |wb, _| wb.notice.is_some()));
+        press(vcx, primary("z"));
+        assert!(see(&wb, vcx, |s| s.input(at("B5")).is_some()));
+    }
+
+    #[gpui::test]
+    fn a_repeat_is_refused_where_the_command_is(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        go(&wb, vcx, "A7");
+        run(&wb, vcx, |s| s.group_lines(Axis::Rows).unwrap());
+        run(&wb, vcx, |s| {
+            s.add_sheet();
+            s.group_all_sheets();
+        });
+        // A new sheet is the last command now: group again, on one.
+        run(&wb, vcx, |s| {
+            s.ungroup_sheets();
+            s.group_lines(Axis::Rows).unwrap();
+            s.group_all_sheets();
+        });
+        go(&wb, vcx, "A12");
+        let steps = see(&wb, vcx, GridState::steps_made);
+        press(vcx, "f4");
+        assert_eq!(see(&wb, vcx, GridState::steps_made), steps);
+        assert!(wb.read_with(vcx, |wb, _| wb.notice.is_some()));
+        // On a protected sheet nothing is formatted.
+        run(&wb, vcx, |s| {
+            s.ungroup_sheets();
+            s.protect_sheet(zcel_core::SheetProtection::default(), "");
+            s.cycle_sheet(1);
+        });
+        press(vcx, primary("b"));
+        run(&wb, vcx, |s| s.cycle_sheet(1));
+        go(&wb, vcx, "E8");
+        press(vcx, "f4");
+        assert!(!see(&wb, vcx, |s| s.style_at(at("E8")).bold));
+        assert!(wb.read_with(vcx, |wb, _| wb.notice.is_some()));
+    }
+
+    #[gpui::test]
+    fn cells_are_inserted_on_every_sheet_of_a_group(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        run(&wb, vcx, |s| {
+            s.add_sheet();
+            s.group_all_sheets();
+            s.set_cell(at("B2"), "1").unwrap();
+        });
+        run(&wb, vcx, |s| s.cycle_sheet(1));
+        run(&wb, vcx, GridState::group_all_sheets);
+        go(&wb, vcx, "B1");
+        run(&wb, vcx, |s| s.shift_cells(true, Axis::Rows).unwrap());
+        let moved = |s: &GridState, cell: &str| {
+            let sheets = s.book.sheet_ids();
+            sheets
+                .iter()
+                .all(|id| s.book.input(*id, at(cell)).is_some())
+        };
+        assert!(see(&wb, vcx, |s| moved(s, "B3") && !moved(s, "B2")));
+        press(vcx, primary("z"));
+        assert!(
+            see(&wb, vcx, |s| moved(s, "B2") && !moved(s, "B3")),
+            "one step"
+        );
+    }
+
+    #[test]
+    fn another_window_on_the_book_repeats_the_last_command_of_either() {
+        let mut one = GridState::new(zcel_core::Book::new());
+        let mut two = one.new_view();
+        one.align(HAlign::Center);
+        two.adopt(one.document());
+        two.select(at("C3"), false);
+        two.repeat_on_grid();
+        assert_eq!(two.style_at(at("C3")).h_align, HAlign::Center);
+        // Typed in the second, there is nothing to repeat in the first.
+        two.type_text("1");
+        two.confirm(true);
+        one.adopt(two.document());
+        assert!(one.to_repeat().is_empty());
     }
 
     #[gpui::test]

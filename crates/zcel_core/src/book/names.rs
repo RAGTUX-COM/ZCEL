@@ -384,7 +384,12 @@ impl Book {
     /// reference, a name (a table's too, which is its data), or several of
     /// them joined with commas, all on one sheet. In the order written.
     pub fn areas_meant_by(&self, sheet: SheetId, expr: &Expr) -> Option<(SheetId, Vec<CellRange>)> {
-        self.areas_within(sheet, expr, formula::MAX_NAME_DEPTH, &mut MOST_PARTS.clone())
+        self.areas_within(
+            sheet,
+            expr,
+            formula::MAX_NAME_DEPTH,
+            &mut MOST_PARTS.clone(),
+        )
     }
 
     fn areas_within(
@@ -422,7 +427,8 @@ impl Book {
             Expr::Union(parts) => {
                 let mut found: Option<(SheetId, Vec<CellRange>)> = None;
                 for part in parts {
-                    let (on, areas) = self.areas_within(sheet, part, depth.checked_sub(1)?, left)?;
+                    let (on, areas) =
+                        self.areas_within(sheet, part, depth.checked_sub(1)?, left)?;
                     match &mut found {
                         Some((first, all)) if *first == on => all.extend(areas),
                         Some(_) => return None,

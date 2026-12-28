@@ -1813,9 +1813,11 @@ impl Workbook {
             // One of several selected: all of them are fitted.
             if let Some(areas) = self.state.sized_with(axis, number) {
                 self.update(cx, |s| {
-                    s.over_lines(areas, |s| match axis {
-                        Axis::Cols => commands::fit_columns(s, window),
-                        Axis::Rows => s.fit_selected_rows(),
+                    s.as_part(|s| {
+                        s.over_lines(areas, |s| match axis {
+                            Axis::Cols => commands::fit_columns(s, window),
+                            Axis::Rows => s.fit_selected_rows(),
+                        });
                     });
                 });
                 return;
@@ -1873,6 +1875,11 @@ impl Workbook {
                     | Drag::Margin { .. }
             ) {
                 cx.notify();
+            }
+            // The button was let go where the window did not hear of it:
+            // the size there is is what was asked for.
+            if matches!(self.drag, Drag::Resize { .. }) {
+                self.end_drag((false, false), cx);
             }
             self.drag = Drag::None;
             self.shape_tools.let_go();
@@ -2030,10 +2037,15 @@ impl Workbook {
             self.apply(cx, |_| {});
             return;
         }
-        let axis = axis.unwrap_or(match self.state.whole_lines() {
-            (true, false) => Axis::Cols,
-            _ => Axis::Rows,
-        });
+        let axis = match (axis, self.state.whole_lines()) {
+            (Some(axis), _) => axis,
+            (None, (false, false)) => Axis::Rows,
+            // Whole lines selected.
+            (None, _) => {
+                self.refusable(cx, |s| s.edit_whole_lines(insert));
+                return;
+            }
+        };
         let mut result = Ok(());
         self.update(cx, |s| {
             result = if insert {
@@ -4079,7 +4091,9 @@ impl Workbook {
                 this.edit_active(GridState::insert_newline, window, cx);
             }))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| {
-                if this.menu_open() {
+                if this.cancel_resize(cx) {
+                    // The edge let go is where it was.
+                } else if this.menu_open() {
                     this.close_menu(cx);
                 } else {
                     this.update(cx, GridState::escape);

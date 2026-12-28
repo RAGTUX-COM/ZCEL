@@ -19,6 +19,7 @@ use super::forms::Form;
 use super::insert_chart::InsertChart;
 use super::ribbon_view::RibbonFullScreen;
 use super::special_dialog::SelectSpecial;
+use super::text_input::TextTarget;
 use super::{
     CONTEXT, Cancel, CloseWindow, Confirm, ContextMenu, Find, FindNext, FindPrevious, GRID_CONTEXT,
     GoTo, InsertSheet, Open, Save, SelectAll, TEXT_CONTEXT, Workbook, arrange, calc, controls,
@@ -200,8 +201,6 @@ impl Workbook {
             };
         }
         let root = grid!(root, {
-            CopyFormulaFromAbove => |s| s.copy_from_above(false),
-            CopyValueFromAbove => |s| s.copy_from_above(true),
             NextCorner => GridState::next_corner,
             SelectActiveCell => GridState::select_active_only,
             PageLeft => |s| s.page_across(false),
@@ -220,7 +219,13 @@ impl Workbook {
             SelectAllPrecedents => Precedents, true;
             SelectAllDependents => Dependents, true;
         });
-        root.on_action(cx.listener(|this, _: &QuickAnalysis, _, cx| {
+        root.on_action(cx.listener(|this, _: &CopyFormulaFromAbove, window, cx| {
+            this.copy_from_above(false, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &CopyValueFromAbove, window, cx| {
+            this.copy_from_above(true, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &QuickAnalysis, _, cx| {
             this.notice = Some(Notice::info(NO_QUICK_ANALYSIS));
             cx.notify();
         }))
@@ -257,6 +262,16 @@ impl Workbook {
                 restore(window);
             }
         }))
+    }
+
+    /// Only where a cell is typed in: in the Name Box or a note the key
+    /// would start an entry behind it.
+    fn copy_from_above(&mut self, value: bool, window: &Window, cx: &mut Context<Self>) {
+        let elsewhere = |t| t != TextTarget::Cell;
+        if self.focused_text(window).is_some_and(elsewhere) {
+            return;
+        }
+        self.update(cx, |s| s.copy_from_above(value));
     }
 
     fn select_related(&mut self, direction: TraceDirection, all: bool, cx: &mut Context<Self>) {

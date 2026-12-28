@@ -49,6 +49,19 @@ try {
         @('filter', 'Filter', 'B2', 'E8'),
         @('sum', 'AutoSum', 'B2:B4', 'B5:B7'), @('gridlines', 'GridlinesExcel', 'B2', 'E8'),
         @('freeze', 'ViewFreezePanesGallery', 'B2', 'E8'), @('zoom 100', 'ZoomToSelection', 'B2', 'E8'),
+        # Whole rows first and a whole column after, and the other way.
+        @('rows then a column: smart delete', 'CellsDeleteSmart', '7:7', 'C:C'),
+        @('rows then a column: delete', 'CellsDelete', '7:7', 'C:C'),
+        @('rows then a column: sheet rows', 'SheetRowsDelete', '7:7', 'C:C'),
+        @('rows then a column: smart insert', 'CellsInsertSmart', '7:7', 'C:C'),
+        @('a column then rows: smart delete', 'CellsDeleteSmart', 'H:H', '3:3'),
+        @('rows then a column: hide', 'RowsHide', '7:7', 'C:C'),
+        # Whole lines first and cells after.
+        @('rows then a cell: delete', 'CellsDelete', '7:7', 'B3'),
+        @('rows then a cell: smart insert', 'CellsInsertSmart', '7:7', 'B3'),
+        @('a column then a cell: delete', 'CellsDelete', 'H:H', 'B3'),
+        @('rows then a cell and a column', 'CellsDelete', '7:7', 'B3,E:E'),
+        @('sheet rows then two areas', 'SheetRowsDelete', 'B7', 'B2,B5'),
         @('undone', 'undone', 'B2', 'E8')
     )
     foreach ($case in $cases) {

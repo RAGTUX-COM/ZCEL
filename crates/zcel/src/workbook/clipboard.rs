@@ -2,6 +2,8 @@
 //! how Paste tells its own copies (from this or another window) from
 //! text written by other apps, and the Paste Special dialog.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use gpui::{
@@ -29,6 +31,15 @@ actions!(
 /// something.
 pub(super) const REPLACE_QUESTION: &str =
     "There\u{2019}s already data here. Do you want to replace it?";
+
+/// A number that stands for what is on the clipboard: another copy, even of
+/// the same text, has another.
+pub(super) fn mark_of(item: Option<&ClipboardItem>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    item.and_then(ClipboardItem::text).hash(&mut hasher);
+    item.and_then(ClipboardItem::metadata).hash(&mut hasher);
+    hasher.finish()
+}
 
 impl Workbook {
     /// Drops the dragged selection at `to` (its top-left corner), moved
@@ -201,13 +212,19 @@ impl Workbook {
             return;
         }
         let clip = self.copy_on(item.as_ref(), cx);
-        // Cells cut go to one place only.
-        let cut = clip.as_ref().is_some_and(Clip::is_cut);
-        let steps = self.state.steps_made();
-        self.refusable(cx, |s| s.try_paste_from(clip, text.as_deref(), &special));
-        if !cut && self.state.steps_made() != steps {
-            self.state.can_be_repeated(Again::Paste(special));
-        }
+        // Cells cut go to one place only, and what a drawing took up is
+        // nothing to put on cells.
+        let once =
+            clip.as_ref().is_some_and(Clip::is_cut) || self.state.selected_drawing().is_some();
+        let mark = mark_of(item.as_ref());
+        self.refusable(cx, |s| {
+            let steps = s.steps_made();
+            let result = s.try_paste_from(clip, text.as_deref(), &special);
+            if !once && result.is_ok() && s.steps_made() != steps {
+                s.can_be_repeated(Again::Paste(special, mark));
+            }
+            result
+        });
     }
 
     /// The copy of cells the clipboard's `item` is: this window's own, or

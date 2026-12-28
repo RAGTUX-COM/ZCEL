@@ -828,6 +828,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and does not add a comma and a second reference. F4 and Ctrl+Y do not
   repeat a sort, typing, AutoSum, a size dragged with the mouse, or what
   was done to a drawing or a chart, nor anything while one is selected.
+  They repeat what was done in any window on the same workbook, but not
+  what was done in another workbook.
   Go To and the Name Box take several areas with commas, but not the
   cells two references share (`A1:C3 B2:D4`). F8's Extend Selection
   stays on until F8 or Escape; whether Excel ends it at other moments

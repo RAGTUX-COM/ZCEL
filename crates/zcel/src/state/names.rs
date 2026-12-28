@@ -505,7 +505,8 @@ mod tests {
     #[test]
     fn names_that_multiply_are_given_up_on() {
         let mut s = state();
-        s.define_name("N_0", None, "Sheet1!$A$1,Sheet1!$C$1").unwrap();
+        s.define_name("N_0", None, "Sheet1!$A$1,Sheet1!$C$1")
+            .unwrap();
         for i in 1..60 {
             let of = format!("N_{},N_{}", i - 1, i - 1);
             s.define_name(&format!("N_{i}"), None, &of).unwrap();

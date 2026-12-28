@@ -9426,7 +9426,9 @@ Exit: hands trained on Excel do not stop.
   together, in one undo step. The tests of `workbook/repeat.rs` go through
   the kinds by F4 and Ctrl+Y. A filter is not repeated, as in Excel. Left:
   sorting, and what is done to a drawing. The repeated paste is after
-  Excel's documentation, as measuring it takes the clipboard.
+  Excel's documentation, as measuring it takes the clipboard; decided on
+  review that it does nothing once something else was copied, and that a
+  command of which only a part can be repeated is not repeated at all.
 - **M** D4. The small helpers at the cell: the Paste Options, AutoFill
   Options and Insert Options buttons, the menu of a drag with the right
   button, Shift+drag to insert, and Sort, Filter, Pick From Drop-down

@@ -269,7 +269,7 @@ impl GridState {
             return result;
         }
         // Excel groups one area's lines.
-        if self.refuse_several_areas() {
+        if self.refuse_group() || self.refuse_several_areas() {
             return Ok(());
         }
         let lines = self.selected_span(axis);
@@ -281,7 +281,7 @@ impl GridState {
         if let Some(result) = self.repeated(move |s| s.ungroup_lines(axis)) {
             return result;
         }
-        if self.refuse_several_areas() {
+        if self.refuse_group() || self.refuse_several_areas() {
             return Ok(());
         }
         let lines = self.selected_span(axis);

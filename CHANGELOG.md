@@ -91,12 +91,17 @@ ordinary code changes meet the optimised build before a tag.
   Excel: a format, borders, a cell style, an insertion or deletion, a
   size, hiding, a fill, clearing, merging, a new sheet, a paste. After an
   Undo they redo. In an entry F4 still turns the `$` of a reference.
+  Rows deleted or inserted repeat as the column, or the cells, selected
+  now. A paste repeats only while the clipboard holds what was pasted.
 - Go To and the Name Box take several areas and names, with commas between
   them (`A1,C3:D4,Totals`), and names that stand for several areas.
 - Dragging the edge of one of several selected columns or rows sizes them
   all, in one undo step, and a double click fits them all; with the whole
   sheet selected, every one. A tip shows the width or height while
-  dragging, in Excel's units and in pixels.
+  dragging, in Excel's units and in pixels. Escape while dragging leaves
+  the size as it was. Rows a filter hides keep their height and stay
+  hidden when the rows round them are sized, here and in Row Height.
+- Insert and Delete Cells work on every sheet of a group.
 - A formula typed without its last brackets or closing quote is entered
   with them (`=SUM(A1:A9`), and for other slips (`==1+1`, `=SUM(1,2))`,
   `=A1=>2`, `=2(3)`, `=1,000+2`, `=$5+1`, `=IF(A1,"yes)`) zcel offers the

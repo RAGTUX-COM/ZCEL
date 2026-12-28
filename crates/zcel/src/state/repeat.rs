@@ -15,16 +15,23 @@ use super::{GridState, PasteSpecial};
 /// A command to run again.
 #[derive(Clone)]
 pub enum Again {
-    Grid(Rc<dyn Fn(&mut GridState)>),
+    /// Gives back how many values it discarded, as a merge does.
+    Grid(Rc<dyn Fn(&mut GridState) -> usize>),
     /// AutoFit Column Width, which measures text.
     FitColumns,
-    /// Paste, which reads the clipboard.
-    Paste(PasteSpecial),
+    /// Paste, which reads the clipboard, and what was on it (a number that
+    /// stands for it): something copied since is not pasted unasked.
+    Paste(PasteSpecial, u64),
 }
 
 /// What a command gives back: nothing, or why it was refused.
 pub(super) trait Outcome {
     fn refusal(&self) -> Option<String>;
+
+    /// How many values the command discarded.
+    fn discarded(&self) -> usize {
+        0
+    }
 }
 
 impl Outcome for () {
@@ -33,14 +40,25 @@ impl Outcome for () {
     }
 }
 
-impl<T, E: fmt::Display> Outcome for Result<T, E> {
+impl<E: fmt::Display> Outcome for Result<(), E> {
     fn refusal(&self) -> Option<String> {
         self.as_ref().err().map(E::to_string)
     }
 }
 
+/// A merge, which says how many values it discarded.
+impl<E: fmt::Display> Outcome for Result<usize, E> {
+    fn refusal(&self) -> Option<String> {
+        self.as_ref().err().map(E::to_string)
+    }
+
+    fn discarded(&self) -> usize {
+        *self.as_ref().unwrap_or(&0)
+    }
+}
+
 /// What was done last.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Repeats {
     /// What the last command did, in order: a dialog may do several.
     last: Vec<Again>,
@@ -48,8 +66,13 @@ pub(super) struct Repeats {
     /// yet.
     running: bool,
     fresh: bool,
+    /// The command under way did, after something that can be repeated,
+    /// something that cannot: no part of it is repeated by itself.
+    spoiled: bool,
     /// A command that can be repeated is running: what it runs is its own.
     inside: bool,
+    /// It is F4 that runs it.
+    again: bool,
 }
 
 impl fmt::Debug for Repeats {
@@ -65,10 +88,40 @@ impl GridState {
     /// The window starts a command: what it does is repeated together.
     pub fn begin_command(&mut self) {
         (self.repeats.running, self.repeats.fresh) = (true, true);
+        self.repeats.spoiled = false;
     }
 
     pub fn end_command(&mut self) {
-        self.repeats.running = false;
+        (self.repeats.running, self.repeats.spoiled) = (false, false);
+    }
+
+    /// Runs `run`, in which another command uses one that can be repeated
+    /// by itself: a PivotTable adds a sheet, a drag of a heading's edge
+    /// sizes the lines selected. A step of it leaves nothing to repeat.
+    pub fn as_part<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
+        let steps = self.steps_made;
+        let nested = std::mem::replace(&mut self.repeats.inside, true);
+        let result = run(self);
+        self.repeats.inside = nested;
+        if !nested && self.steps_made != steps {
+            self.spoil();
+        }
+        result
+    }
+
+    fn spoil(&mut self) {
+        self.repeats.last.clear();
+        self.repeats.spoiled = self.repeats.running;
+    }
+
+    /// What there is to repeat, for the other windows on the book.
+    pub(super) fn repeats_shared(&self) -> (Repeats, u64) {
+        let last = self.repeats.last.clone();
+        let repeats = Repeats {
+            last,
+            ..Repeats::default()
+        };
+        (repeats, self.steps_made)
     }
 
     /// Runs `command`, the function that calls this, and keeps it to be
@@ -93,9 +146,11 @@ impl GridState {
         }
         if self.refusal_count() == refusals && result.refusal().is_none() {
             self.can_be_repeated(Again::Grid(Rc::new(move |s| {
-                if let Some(why) = command(s).refusal() {
+                let result = command(s);
+                if let Some(why) = result.refusal() {
                     s.refuse(&why);
                 }
+                result.discarded()
             })));
         } else {
             self.repeats.last.clear();
@@ -105,6 +160,9 @@ impl GridState {
 
     /// Keeps `again` as what the command under way did.
     pub fn can_be_repeated(&mut self, again: Again) {
+        if self.repeats.inside || self.repeats.spoiled {
+            return;
+        }
         if !self.repeats.running || self.repeats.fresh {
             self.repeats.last.clear();
             self.repeats.fresh = false;
@@ -116,7 +174,12 @@ impl GridState {
     /// nothing to repeat of what was done before.
     pub(super) fn count_step(&mut self) {
         self.steps_made += 1;
-        if !self.repeats.inside && (!self.repeats.running || self.repeats.fresh) {
+        if self.repeats.inside {
+            return;
+        }
+        if self.repeats.running && !self.repeats.fresh {
+            self.spoil();
+        } else {
             self.repeats.last.clear();
         }
     }
@@ -126,14 +189,20 @@ impl GridState {
         self.steps_made
     }
 
+    /// Whether a command runs because it is repeated.
+    pub(super) fn repeating(&self) -> bool {
+        self.repeats.again
+    }
+
     /// What F4 would run.
     pub fn to_repeat(&self) -> &[Again] {
         &self.repeats.last
     }
 
     /// Runs the last command again on the selection, as one undoable
-    /// step. It stays the one to repeat.
-    pub fn repeat_on_grid(&mut self) {
+    /// step. It stays the one to repeat. Returns how many values it
+    /// discarded.
+    pub fn repeat_on_grid(&mut self) -> usize {
         let last: Vec<_> = self
             .repeats
             .last
@@ -144,19 +213,24 @@ impl GridState {
             })
             .collect();
         if self.repeats.inside || self.selected_drawing().is_some() || !self.commit() {
-            return;
+            return 0;
         }
-        self.repeats.inside = true;
+        let mut discarded = 0;
+        (self.repeats.inside, self.repeats.again) = (true, true);
         match &last[..] {
             [] => {}
-            [run] => run(self),
+            [run] => discarded = run(self),
             several => {
-                self.one_step(|s| {
-                    several.iter().for_each(|run| run(s));
+                let done = self.one_step(|s| {
+                    discarded = several.iter().map(|run| run(s)).sum();
                     true
                 });
+                if !done {
+                    discarded = 0;
+                }
             }
         }
-        self.repeats.inside = false;
+        (self.repeats.inside, self.repeats.again) = (false, false);
+        discarded
     }
 }
