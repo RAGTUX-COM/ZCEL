@@ -34,6 +34,15 @@ Active Accessibility is which button is the default; the newer ones
 (`NUIDialog`) do. The tab order is Excel's order of controls in both
 kinds.
 
+## Boxes that take a reference
+
+A box that takes a reference is made with `dialog_ref_field`
+(`crates/zcel/src/workbook/range_pick.rs`) and a `BoxStyle`, which says
+how the cells picked are written: `$C$4`, `=$C$4`, with the sheet's name,
+without `$` signs. The styles were read from Excel's own dialogs. No
+dialog handles a press on the sheet itself. Its boxes are added to the
+list in `range_pick_tests.rs`, which tries each of them in A1 and R1C1.
+
 ## The test
 
 `every_dialog_draws_one_default_button_and_enter_presses_it` walks 64
@@ -89,10 +98,10 @@ do something.
 | Create New Theme Colors | same | same | same | |
 | Create New Theme Fonts | same | same | same | No sample. |
 | New Formatting Rule | same | same | corrected | Alt+E, T, V do not reach the description's first, type and value controls. |
-| Conditional Formatting Rules Manager | same | same | same | "Show formatting rules for" is disabled. |
+| Conditional Formatting Rules Manager | same | same | same | "Show formatting rules for", "Applies to" and Apply came on 2026-12-28, measured in Excel. |
 | Custom Lists | same | not read | not read | Excel shows it as a page of a tab strip that told Active Accessibility nothing more. |
 | Format Cells | same | Number page same | same | The other pages were compared on 2026-12-14. |
-| Name Manager | same | same | same | |
+| Name Manager | same | same | same | The Value column, the Filter menu and the box under the list came on 2026-12-28, measured in Excel. |
 | Row Height, Column Width | same | same | same | |
 | Paste Special | same | same | same | Paste Link is disabled. |
 | Page Setup | same | Page page same | same | Print quality is disabled; Excel's Print, Print Preview and Options are there. |
@@ -126,7 +135,6 @@ In a debug build at 175%, in light and in dark, opened from the ribbon
 by UI Automation and captured by window handle: Format Cells, Advanced
 Filter, Remove Duplicates, Insert Function, Zoom, Custom Views and
 Protect Sheet. Each draws whole in both, with its default button in the
-brand colour and its disabled controls greyed. One fault seen and not
-corrected: Insert Function's search box cuts the end of its prompt
-("...and then click Go"), the dialog being narrower than Excel's (451
-px). The others of the table were not looked at in a window on the day.
+brand colour and its disabled controls greyed. One fault was seen:
+Insert Function's search box cut the end of its prompt ("...and then
+click Go"). It is two lines high and wraps it now, as Excel's does. The others of the table were not looked at in a window on the day.

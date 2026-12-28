@@ -40,6 +40,7 @@ pub mod spelling;
 pub mod style;
 pub mod theme;
 pub mod toolpak;
+pub mod turned;
 pub mod validation;
 mod value;
 
@@ -49,11 +50,11 @@ pub use book::{
     Condition, Criteria, CustomView, DEFAULT_ROW_POINTS, DateGroup, DefinedName, DynamicKind,
     ExternalBook, ExternalBookName, ExternalSheet, ExternalTarget, FilterBounds, FilterList,
     FilterOp, FilterSnapshot, HiddenView, Hyperlink, KeptFormula, LineSet, LineSplit, LinesUndo,
-    LinkEdits, LinkSnapshot, LinkTarget, LinkUpdate, LinkUse, Links, Look, MAX_MERGE_CELLS,
-    Mention, MergeError, NameChoice, NameError, NoButton, Note, NoteBox, NoteSnapshot,
-    RemovedSheet, Reply, RowHeight, SavedLooks, SheetCustomView, SheetError, SheetFormats,
-    SheetOrigin, SheetView, SheetViewMode, SheetVisibility, SheetsCopied, SheetsUndo, SortBy,
-    SortCondition, SortError, SortKey, SortState, SortUndo, StyleEdit, Table, TableColumn,
+    LinkEdits, LinkSnapshot, LinkTarget, LinkUpdate, LinkUse, Links, Look, LookPart,
+    MAX_MERGE_CELLS, Mention, MergeError, NameChoice, NameError, NoButton, Note, NoteBox,
+    NoteSnapshot, RemovedSheet, Reply, RowHeight, SavedLooks, SheetCustomView, SheetError,
+    SheetFormats, SheetOrigin, SheetView, SheetViewMode, SheetVisibility, SheetsCopied, SheetsUndo,
+    SortBy, SortCondition, SortError, SortKey, SortState, SortUndo, StyleEdit, Table, TableColumn,
     TableError, TableStyleInfo, ValidationRule, ValidationSnapshot, ViewsSnapshot, compare_values,
     new_guid,
 };
@@ -73,10 +74,10 @@ pub use book::{
     TimelineShown, TimelineTies, timeline_days_label,
 };
 pub use book::{
-    FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
-    TableElement, TableFormat, TableInput, TableLooks, TableRename, TableStyleDef, TableStyleKept,
-    TotalsCell, TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
-    valid_table_name,
+    FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, ShownLook,
+    TOTALS_FUNCTIONS, TableElement, TableFormat, TableInput, TableLooks, TableRename,
+    TableStyleDef, TableStyleKept, TotalsCell, TotalsFunction, Unlist, builtin_table_styles,
+    table_cell_look, under_table_look, valid_table_name,
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
 pub use book::{

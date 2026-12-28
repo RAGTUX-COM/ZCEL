@@ -216,15 +216,81 @@ const LETTERS: &[(&str, &[(&str, char)])] = &[
             ("Value Field Settings", 'n'),
         ],
     ),
+    // From memory: the menu takes a paste, which no probe may make.
+    (
+        PASTE_OPTIONS,
+        &[
+            ("Paste", 'p'),
+            ("Formulas", 'f'),
+            ("Formulas & Number Formatting", 'o'),
+            ("Keep Source Formatting", 'k'),
+            ("No Borders", 'b'),
+            ("Keep Source Column Widths", 'w'),
+            ("Transpose", 't'),
+            ("Merge Conditional Formatting", 'g'),
+            ("Values", 'v'),
+            ("Values & Number Formatting", 'a'),
+            ("Values & Source Formatting", 'e'),
+            ("Formatting", 'r'),
+            ("Paste Link", 'n'),
+            ("Picture", 'u'),
+            ("Linked Picture", 'i'),
+        ],
+    ),
+    (AUTOFILL_OPTIONS, FILL_LETTERS),
+    (FILL_MENU, FILL_LETTERS),
+    (
+        DROP_MENU,
+        &[
+            ("Move Here", 'm'),
+            ("Copy Here", 'c'),
+            ("Copy Here as Values Only", 'v'),
+            ("Copy Here as Formats Only", 'f'),
+            ("Link Here", 'l'),
+            ("Create Hyperlink Here", 'h'),
+            ("Shift Down and Copy", 's'),
+            ("Shift Right and Copy", 't'),
+            ("Shift Down and Move", 'd'),
+            ("Shift Right and Move", 'r'),
+            ("Cancel", 'a'),
+        ],
+    ),
+];
+
+/// Those of the menu a drag of the fill handle with the right button ends
+/// in. Excel's Flash Fill has F as Fill Formatting Only does; here it is
+/// given one that is free.
+const FILL_LETTERS: &[(&str, char)] = &[
+    ("Copy Cells", 'c'),
+    ("Fill Series", 's'),
+    ("Fill Formatting Only", 'f'),
+    ("Fill Without Formatting", 'o'),
+    ("Fill Days", 'd'),
+    ("Fill Weekdays", 'w'),
+    ("Fill Months", 'm'),
+    ("Fill Years", 'y'),
+    ("Linear Trend", 'l'),
+    ("Growth Trend", 'g'),
+    ("Series", 'e'),
 ];
 
 /// The owner of the menu of a field of the PivotTable Fields pane, which
 /// is not a control of the ribbon.
 pub const CHIP_MENU: &str = "pivot-fields-chip";
 
+/// The owners of the menus of the buttons that come up at the cells, and
+/// of those a drag with the right button ends in.
+pub const PASTE_OPTIONS: &str = "paste-options";
+pub const AUTOFILL_OPTIONS: &str = "autofill-options";
+pub const INSERT_OPTIONS: &str = "insert-options";
+pub const FILL_MENU: &str = "fill-menu";
+pub const DROP_MENU: &str = "drop-menu";
+
 /// The letter Excel gives `item` in the menu of the control `owner`, if
 /// it was read.
 pub fn excel_letter(owner: &str, item: &str) -> Option<char> {
+    // Without the mark of the choice in force.
+    let item = item.strip_prefix("\u{2713} ").unwrap_or(item);
     let bare = item.trim_end_matches(['\u{2026}', '.']);
     LETTERS
         .iter()
@@ -243,7 +309,17 @@ mod tests {
     #[test]
     fn every_control_named_is_one_of_the_ribbons() {
         for (id, _) in LETTERS {
-            assert!(*id == CHIP_MENU || content::control(id).is_some(), "{id}");
+            let others = [
+                CHIP_MENU,
+                PASTE_OPTIONS,
+                AUTOFILL_OPTIONS,
+                FILL_MENU,
+                DROP_MENU,
+            ];
+            assert!(
+                others.contains(id) || content::control(id).is_some(),
+                "{id}"
+            );
         }
     }
 

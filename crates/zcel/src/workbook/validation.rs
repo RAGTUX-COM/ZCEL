@@ -9,7 +9,6 @@ use gpui::{
     ScrollStrategy, SharedString, Stateful, UniformListScrollHandle, Window, actions, div,
     prelude::*, px, uniform_list,
 };
-use zcel_core::formula::FormulaLocale;
 use zcel_core::validation::entry_from_formula;
 use zcel_core::{
     CellRange, CellRef, DataValidation, ErrorStyle, MAX_COLS, SheetId, TextBuffer, ValidationKind,
@@ -18,13 +17,13 @@ use zcel_core::{
 
 use super::a11y_shell::Access;
 use super::dialog;
-use super::dialog_field::error_line;
+use super::dialog_field::{LinesScroll, error_line};
 use super::document::Notice;
 use super::text_input::TextTarget;
 use super::{
     CONTEXT, Cancel, Confirm, MoveDown, MoveUp, Workbook, colors, controls, sheet_look, widgets,
 };
-use crate::state::{AlertChoice, GridState};
+use crate::state::{AlertChoice, BoxStyle, GridState, Writing};
 use crate::workbook::tokens::{self, TokenStyle};
 use gpui::Role;
 use gpui::accesskit::HasPopup;
@@ -92,6 +91,17 @@ impl Field {
     const fn index(self) -> usize {
         self as usize
     }
+
+    /// How many characters Excel's box takes, in UTF-16 units and a line
+    /// break as one.
+    const fn most(self) -> Option<usize> {
+        match self {
+            Self::First | Self::Second => None,
+            Self::InputTitle | Self::ErrorTitle => Some(32),
+            Self::InputMessage => Some(255),
+            Self::ErrorMessage => Some(225),
+        }
+    }
 }
 
 /// The Data Validation dialog, open on the selection. Changes stay here
@@ -110,6 +120,11 @@ pub(super) struct Dialog {
     show_input: bool,
     show_error: bool,
     style: ErrorStyle,
+    /// The cells that were selected before "Apply these changes to all
+    /// other cells with the same settings" was ticked, while it is.
+    all_same: Option<Vec<CellRange>>,
+    /// The scrolling of the two messages.
+    scrolls: [LinesScroll; 2],
     /// Why OK was refused.
     pub(super) error: Option<String>,
 }
@@ -120,12 +135,16 @@ impl Dialog {
         sheet: SheetId,
         selection: CellRange,
         system: zcel_core::DateSystem,
-        locale: FormulaLocale,
+        writing: Writing,
     ) -> Self {
         // Formulas are shown in the formula language, and the items of a
         // typed list split by its list separator.
         let entry = |formula: &str| {
-            shown_entry(locale, v.kind, &entry_from_formula(v.kind, formula, system))
+            shown_entry(
+                writing,
+                v.kind,
+                &entry_from_formula(v.kind, formula, system),
+            )
         };
         let texts = [
             TextBuffer::new(entry(&v.formula1)),
@@ -148,6 +167,8 @@ impl Dialog {
             show_input: v.show_input,
             show_error: v.show_error,
             style: v.error_style,
+            all_same: None,
+            scrolls: Default::default(),
             error: None,
         };
         dialog.field = dialog.fields().first().copied().unwrap_or(Field::First);
@@ -162,6 +183,25 @@ impl Dialog {
         }
     }
 
+    /// What there is room for of `text`, which is to take the place of
+    /// `range` or else of what is selected in the field typed in.
+    pub(super) fn fitting<'a>(&self, range: Option<Range<usize>>, text: &'a str) -> &'a str {
+        let Some((field, most)) = self.typing().and_then(|f| Some((f, f.most()?))) else {
+            return text;
+        };
+        let buffer = &self.texts[field.index()];
+        let units = |s: &str| s.encode_utf16().count();
+        let goes = range.or_else(|| buffer.selection());
+        let goes = goes.and_then(|r| buffer.text().get(r)).map_or(0, units);
+        let mut room = (most + goes).saturating_sub(units(buffer.text()));
+        let end = text.char_indices().find(|(_, c)| {
+            let fits = c.len_utf16() <= room;
+            room = room.saturating_sub(c.len_utf16());
+            !fits
+        });
+        end.map_or(text, |(at, _)| &text[..at])
+    }
+
     /// The field typing goes to: the current one, while it is shown.
     fn typing(&self) -> Option<Field> {
         self.fields().contains(&self.field).then_some(self.field)
@@ -169,6 +209,15 @@ impl Dialog {
 
     fn text(&self, field: Field) -> &str {
         self.texts[field.index()].text()
+    }
+
+    /// Whether the field typing goes to is one of the messages, which
+    /// hold several lines.
+    fn in_lines(&self) -> bool {
+        matches!(
+            self.typing(),
+            Some(Field::InputMessage | Field::ErrorMessage)
+        )
     }
 
     pub(super) fn buffer(&mut self) -> Option<&mut TextBuffer> {
@@ -263,7 +312,7 @@ impl Dialog {
                 return Ok(String::new());
             }
             // A formula typed in the formula language is kept invariant.
-            let text = taken_entry(state.formula_locale(), self.kind, self.text(field).trim());
+            let text = taken_entry(state.writing(), self.kind, self.text(field).trim());
             state.validation_formula(self.kind, &text, self.label(field).1)
         };
         Ok(DataValidation {
@@ -289,23 +338,23 @@ impl Dialog {
 }
 
 /// What a dialog field shows for `entry` (from [`entry_from_formula`])
-/// in `locale`: a formula as that language writes it, and a typed list's
+/// in `writing`: a formula as that language writes it, and a typed list's
 /// items split by its list separator, `a;b;c`, as Excel shows them there.
-fn shown_entry(locale: FormulaLocale, kind: ValidationKind, entry: &str) -> String {
+fn shown_entry(writing: Writing, kind: ValidationKind, entry: &str) -> String {
     if kind == ValidationKind::List && !entry.starts_with('=') {
-        return locale.localize_list(entry).into_owned();
+        return writing.locale.localize_list(entry).into_owned();
     }
-    locale.localize_input(entry).into_owned()
+    writing.shown_entry(entry)
 }
 
-/// What was typed in a dialog field, `typed` in `locale`, as
+/// What was typed in a dialog field, `typed` in `writing`, as
 /// [`zcel_core::validation::formula_from_entry`] takes it: formulas and lists in the invariant
 /// form.
-fn taken_entry(locale: FormulaLocale, kind: ValidationKind, typed: &str) -> String {
+fn taken_entry(writing: Writing, kind: ValidationKind, typed: &str) -> String {
     if kind == ValidationKind::List && !typed.starts_with('=') {
-        return locale.delocalize_list(typed).into_owned();
+        return writing.locale.delocalize_list(typed).into_owned();
     }
-    locale.delocalize_input(typed).into_owned()
+    writing.typed_entry(typed)
 }
 
 /// The open dropdown of a list cell.
@@ -341,6 +390,11 @@ impl ValidationUi {
     /// Whether a popup is open that the grid must not act behind.
     pub(super) fn is_modal(&self) -> bool {
         self.dialog.is_some()
+    }
+
+    /// Whether the field typing goes to holds several lines.
+    pub(super) fn lines_active(&self) -> bool {
+        self.dialog.as_ref().is_some_and(Dialog::in_lines)
     }
 }
 
@@ -407,7 +461,7 @@ impl Workbook {
             self.state.sheet(),
             self.state.selection(),
             self.state.book.date_system(),
-            self.state.formula_locale(),
+            self.state.writing(),
         ));
         window.focus(&self.validation.dialog_focus, cx);
         cx.notify();
@@ -417,6 +471,50 @@ impl Workbook {
         self.validation.dialog = None;
         window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    /// Cancel: the cells that were selected at first are again.
+    fn cancel_validation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_same() {
+            self.toggle_all_same(cx);
+        }
+        self.close_validation(window, cx);
+    }
+
+    /// Whether "Apply these changes to all other cells with the same
+    /// settings" is ticked.
+    fn selected_same(&self) -> bool {
+        let dialog = self.validation.dialog.as_ref();
+        dialog.is_some_and(|d| d.all_same.is_some())
+    }
+
+    /// Ticks that box or clears it. Ticked, it selects those cells, as
+    /// Excel does, and OK sets the rule on what is selected.
+    fn toggle_all_same(&mut self, cx: &mut Context<Self>) {
+        let Some(dialog) = &mut self.validation.dialog else {
+            return;
+        };
+        match dialog.all_same.take() {
+            Some(before) => self.state.select_areas(before, self.state.active()),
+            None => {
+                dialog.all_same = Some(self.state.areas());
+                self.state.select_same_validation();
+            }
+        }
+        dialog.selection = self.state.selection();
+        cx.notify();
+    }
+
+    /// Runs `edit` on the message being typed, or lets the key go on to
+    /// the dialog when none is.
+    fn in_message(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut TextBuffer)) -> bool {
+        let typing = self.validation.lines_active() && !self.dialog_keys.on_control();
+        if typing {
+            self.edit_text_of(TextTarget::Validation, cx, edit);
+        } else {
+            cx.propagate();
+        }
+        typing
     }
 
     fn edit_validation_dialog(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Dialog)) {
@@ -473,17 +571,19 @@ impl Workbook {
         let sheet = self.state.sheet();
         let selection = self.state.selection();
         let system = self.state.book.date_system();
-        let locale = self.state.formula_locale();
+        let writing = self.state.writing();
         let clear = dialog::button("&Clear All", cx, move |this, _, cx| {
             this.edit_validation_dialog(cx, |d| {
                 let tab = d.tab;
+                let all_same = d.all_same.take();
                 *d = Dialog::new(
                     DataValidation::new(ValidationKind::Any),
                     sheet,
                     selection,
                     system,
-                    locale,
+                    writing,
                 );
+                d.all_same = all_same;
                 d.show(tab);
             });
         });
@@ -495,7 +595,7 @@ impl Workbook {
             .child(clear.min_w(px(controls::BUTTON_W)))
             .child(dialog::buttons([
                 dialog::default_button("OK", cx, Self::apply_validation),
-                dialog::button("Cancel", cx, Self::close_validation),
+                dialog::button("Cancel", cx, Self::cancel_validation),
             ]));
 
         let panel = self.text_keys(
@@ -521,10 +621,28 @@ impl Workbook {
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &Confirm, window, cx| this.apply_validation(window, cx)),
+                // In a message Enter breaks the line, as in Excel.
+                cx.listener(|this, _: &Confirm, window, cx| {
+                    let dialog = this.validation.dialog.as_ref();
+                    let line = dialog.map_or("\n", |d| d.fitting(None, "\n"));
+                    if !this.in_message(cx, |b| b.insert(line)) {
+                        cx.stop_propagation();
+                        this.apply_validation(window, cx);
+                    }
+                }),
             )
+            .on_action(cx.listener(|this, _: &MoveUp, _, cx| {
+                this.in_message(cx, |b| {
+                    b.move_line(true, false);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &MoveDown, _, cx| {
+                this.in_message(cx, |b| {
+                    b.move_line(false, false);
+                });
+            }))
             .on_action(
-                cx.listener(|this, _: &Cancel, window, cx| this.close_validation(window, cx)),
+                cx.listener(|this, _: &Cancel, window, cx| this.cancel_validation(window, cx)),
             ),
             TextTarget::Validation,
             cx,
@@ -603,6 +721,14 @@ impl Workbook {
                     .child(self.dv_field(d, field, window, cx).w(px(CRITERIA_W))),
             );
         }
+        // There are none to find for a cell without settings.
+        let label = "A&pply these changes to all other cells with the same settings";
+        let all_same = match self.state.active_validation() {
+            Some(_) => dialog::checkbox(label, d.all_same.is_some(), cx, |this, _, cx| {
+                this.toggle_all_same(cx);
+            }),
+            None => dialog::disabled_checkbox(label, false),
+        };
         column()
             .h_full()
             .gap_1()
@@ -621,10 +747,7 @@ impl Workbook {
                     .child(fields),
             )
             .child(div().flex_1())
-            .child(dialog::disabled_checkbox(
-                "A&pply these changes to all other cells with the same settings",
-                false,
-            ))
+            .child(all_same)
     }
 
     /// The Input Message page.
@@ -720,9 +843,21 @@ impl Workbook {
         };
         let target = TextTarget::Validation;
         if matches!(field, Field::InputMessage | Field::ErrorMessage) {
-            self.dialog_text_box(target, &name, text, current, MESSAGE_H, window, cx, enter)
+            let scroll = &d.scrolls[usize::from(field == Field::ErrorMessage)];
+            let buffer = &d.texts[field.index()];
+            self.dialog_lines(
+                target, scroll, &name, buffer, current, MESSAGE_H, window, cx, enter,
+            )
         } else {
-            self.dialog_field(target, &name, text, current, false, window, cx, enter)
+            let style = match (field, d.kind) {
+                (Field::First | Field::Second, ValidationKind::List | ValidationKind::Custom) => {
+                    Some(BoxStyle::FORMULA)
+                }
+                // As Excel writes them here, moving with the cells.
+                (Field::First | Field::Second, _) => Some(BoxStyle::FORMULA.relative()),
+                _ => None,
+            };
+            self.dialog_ref_field(target, &name, text, current, style, window, cx, enter)
         }
     }
 
@@ -788,8 +923,18 @@ impl Workbook {
             cx.notify();
             return;
         }
-        let at = self.state.active();
         let items = self.state.list_choices();
+        self.show_list(items, window, cx);
+    }
+
+    /// Opens `items` under the active cell, to pick its value from.
+    pub(super) fn show_list(
+        &mut self,
+        items: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = self.state.active();
         let current = self.state.display(at).unwrap_or_default();
         let highlighted = items.iter().position(|i| *i == current).unwrap_or(0);
         let scroll = UniformListScrollHandle::new();
@@ -955,7 +1100,12 @@ impl Workbook {
     ) -> Vec<Div> {
         self.prompt_validation_alert(window, cx);
         let list = self.render_validation_list(cx);
-        let dialog = self.render_validation_dialog(window, cx);
+        // Folded away to one box, the dialog is not drawn (`range_pick.rs`),
+        // and another sheet may be shown.
+        let dialog = match self.range_pick.is_folded() {
+            true => None,
+            false => self.render_validation_dialog(window, cx),
+        };
         list.into_iter().chain(dialog).collect()
     }
 
@@ -1088,6 +1238,7 @@ fn column() -> Div {
 mod tests {
     use super::*;
     use zcel_core::Book;
+    use zcel_core::formula::FormulaLocale;
 
     #[test]
     fn custom_formulas_are_shown_and_typed_in_the_formula_language() {
@@ -1096,8 +1247,8 @@ mod tests {
         let mut v = DataValidation::new(ValidationKind::Custom);
         v.formula1 = "AND(ISNUMBER(A1),A1>0.5)".into();
         let system = state.book.date_system();
-        let locale = state.formula_locale();
-        let mut dialog = Dialog::new(v, state.sheet(), state.selection(), system, locale);
+        let writing = state.writing();
+        let mut dialog = Dialog::new(v, state.sheet(), state.selection(), system, writing);
         assert_eq!(dialog.text(Field::First), "=UND(ISTZAHL(A1);A1>0,5)");
         dialog.texts[Field::First.index()] = TextBuffer::new("=ODER(A1>1,5;A1<0)".to_owned());
         let v = dialog.validation(&state).unwrap();
@@ -1110,13 +1261,7 @@ mod tests {
         state.set_formula_locale(FormulaLocale::SvSe);
         let open = |state: &GridState, v: DataValidation| {
             let system = state.book.date_system();
-            Dialog::new(
-                v,
-                state.sheet(),
-                state.selection(),
-                system,
-                state.formula_locale(),
-            )
+            Dialog::new(v, state.sheet(), state.selection(), system, state.writing())
         };
         let mut dialog = open(&state, DataValidation::list(&["Ja", "Nej", "Kanske"]));
         assert_eq!(dialog.text(Field::First), "Ja;Nej;Kanske");
@@ -1335,6 +1480,96 @@ mod tests {
         }
 
         #[gpui::test]
+        fn enter_breaks_the_line_of_a_message(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx);
+            wb.update(vcx, |wb, cx| {
+                wb.edit_validation_dialog(cx, |d| d.show(Page::InputMessage));
+            });
+            vcx.run_until_parked();
+            keys(vcx, "alt-i");
+            vcx.simulate_input("one");
+            keys(vcx, "enter");
+            vcx.simulate_input("three");
+            keys(vcx, "enter");
+            assert!(wb.read_with(vcx, |wb, _| wb.validation.dialog.is_some()));
+            // Up and Down go from line to line.
+            keys(vcx, "up up end enter");
+            vcx.simulate_input("two");
+            wb.update(vcx, |wb, cx| {
+                wb.edit_validation_dialog(cx, |d| d.show(Page::ErrorAlert));
+            });
+            vcx.run_until_parked();
+            keys(vcx, "alt-e");
+            vcx.simulate_input("a");
+            keys(vcx, "enter");
+            vcx.simulate_input("b");
+            // In a title Enter is OK, as it is in any one line.
+            keys(vcx, "alt-t enter");
+            wb.read_with(vcx, |wb, _| {
+                assert!(wb.validation.dialog.is_none());
+                let v = wb.state.active_validation().unwrap();
+                assert_eq!(v.input_message, "one\ntwo\nthree\n");
+                assert_eq!(v.error_message, "a\nb");
+            });
+        }
+
+        #[gpui::test]
+        fn all_cells_with_the_same_settings_are_changed(cx: &mut TestAppContext) {
+            let same = "Apply these changes to all other cells with the same settings";
+            let (wb, vcx) = open(cx);
+            assert!(of(Role::CheckBox, same).disabled, "the cell has none");
+            keys(vcx, "escape");
+            let cell = |a1: &str| a1.parse::<CellRef>().unwrap();
+            wb.update(vcx, |wb, cx| {
+                wb.update(cx, |s| {
+                    for (a1, most) in [("A1", "5"), ("A3", "5"), ("C5", "5"), ("A4", "6")] {
+                        s.select(cell(a1), false);
+                        let mut v = DataValidation::new(ValidationKind::WholeNumber);
+                        (v.formula1, v.formula2) = ("1".into(), most.into());
+                        s.set_validation(v).unwrap();
+                    }
+                    s.select(cell("A1"), false);
+                });
+            });
+            let selected = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
+                wb.read_with(vcx, |wb, _| {
+                    let areas = wb.state.areas().into_iter();
+                    let mut areas: Vec<String> = areas.map(|a| a.to_string()).collect();
+                    areas.sort();
+                    areas.join(" ")
+                })
+            };
+            let most = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext, a1: &str| {
+                wb.read_with(vcx, |wb, _| {
+                    let sheet = wb.state.sheet();
+                    let rule = wb.state.book.validation_at(sheet, cell(a1)).unwrap();
+                    rule.validation().formula2.clone()
+                })
+            };
+            // Ticked, the cells are selected; Cancel leaves them.
+            vcx.dispatch_action(ValidateData);
+            vcx.run_until_parked();
+            keys(vcx, "alt-p");
+            assert_eq!(selected(&wb, vcx), "A1 A3 C5");
+            keys(vcx, "escape");
+            assert_eq!(selected(&wb, vcx), "A1");
+            // OK changes them all, in one step.
+            vcx.dispatch_action(ValidateData);
+            vcx.run_until_parked();
+            keys(vcx, "alt-p alt-x ctrl-a");
+            vcx.simulate_input("9");
+            keys(vcx, "enter");
+            assert_eq!(selected(&wb, vcx), "A1 A3 C5");
+            for (a1, is) in [("A1", "9"), ("A3", "9"), ("C5", "9"), ("A4", "6")] {
+                assert_eq!(most(&wb, vcx, a1), is, "{a1}");
+            }
+            wb.update(vcx, |wb, cx| wb.apply(cx, |s| s.undo()));
+            for a1 in ["A1", "A3", "C5"] {
+                assert_eq!(most(&wb, vcx, a1), "5", "{a1}");
+            }
+        }
+
+        #[gpui::test]
         fn typing_goes_nowhere_while_the_page_has_no_field(cx: &mut TestAppContext) {
             let (wb, vcx) = open(cx);
             // Any value has no field on the Settings page: what is typed
@@ -1361,6 +1596,55 @@ mod tests {
                 (d.kind, d.tab)
             });
             assert_eq!((kind, tab), (ValidationKind::Any, Page::ErrorAlert));
+        }
+
+        /// As many characters as Excel's boxes took, a line break being
+        /// one.
+        #[gpui::test]
+        fn the_messages_take_no_more_than_excels(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx);
+            let lengths = |vcx: &mut VisualTestContext| {
+                wb.read_with(vcx, |wb, _| {
+                    let d = wb.validation.dialog.as_ref().unwrap();
+                    let length = |f: Field| d.text(f).encode_utf16().count();
+                    [
+                        Field::InputTitle,
+                        Field::InputMessage,
+                        Field::ErrorTitle,
+                        Field::ErrorMessage,
+                    ]
+                    .map(length)
+                })
+            };
+            wb.update(vcx, |wb, cx| {
+                wb.edit_validation_dialog(cx, |d| {
+                    d.show(Page::InputMessage);
+                    d.field = Field::InputTitle;
+                });
+            });
+            vcx.run_until_parked();
+            for _ in 0..40 {
+                vcx.simulate_input("t");
+            }
+            keys(vcx, "tab x enter enter");
+            // At once, as a paste comes in.
+            vcx.simulate_input(&"\u{e9}".repeat(300));
+            assert_eq!(lengths(vcx), [32, 255, 0, 0]);
+            // In the middle nothing after it goes.
+            keys(vcx, "ctrl-home y");
+            wb.read_with(vcx, |wb, _| {
+                let d = wb.validation.dialog.as_ref().unwrap();
+                assert!(d.text(Field::InputMessage).starts_with("x\n\n\u{e9}"));
+            });
+            wb.update(vcx, |wb, cx| {
+                wb.edit_validation_dialog(cx, |d| {
+                    d.show(Page::ErrorAlert);
+                    d.field = Field::ErrorMessage;
+                });
+            });
+            vcx.run_until_parked();
+            vcx.simulate_input(&"e".repeat(300));
+            assert_eq!(lengths(vcx), [32, 255, 0, 225]);
         }
     }
 }

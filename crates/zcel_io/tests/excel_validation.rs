@@ -57,6 +57,28 @@ fn reads_excel_validation() {
     assert_eq!(book.invalid_cells(budget, all), [at("A5")]);
 }
 
+/// Excel keeps a message's line breaks as line feeds, which XML would
+/// read as spaces if they stood in the attribute as they are.
+#[test]
+fn a_message_of_several_lines_keeps_them() {
+    let mut book = zcel_core::Book::new();
+    let sheet = book.first_sheet();
+    let mut v = zcel_core::DataValidation::new(ValidationKind::Any);
+    v.input_message = "one\ntwo\n\nfour".into();
+    v.error_message = "a\nb".into();
+    let cell = at("B2");
+    book.set_validation(sheet, &[CellRange::single(cell)], cell, v.clone())
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["lines.xlsx", "lines.xlsb"] {
+        let path = dir.path().join(name);
+        zcel_io::save(&book, sheet, &path).unwrap();
+        let again = zcel_io::load(&path).unwrap().book;
+        let rule = again.validation_at(again.first_sheet(), cell).expect(name);
+        assert_eq!(rule.validation_for(cell), v, "{name}");
+    }
+}
+
 #[test]
 fn excel_validation_survives_a_round_trip_through_zcel() {
     let book = zcel_io::load(fixture()).unwrap().book;

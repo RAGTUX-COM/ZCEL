@@ -20,7 +20,7 @@ use gpui::{
 use super::a11y_shell::{Access, Press, on_expand, on_press, widget_id};
 use super::controls;
 use super::dialog::{
-    Adjust, ComboList, Extra, Pick, access_shortcut, combo_open, drop_access, field_name,
+    self, Adjust, ComboList, Extra, Pick, access_shortcut, combo_open, drop_access, field_name,
     focus_on_control, focusable, join_radios, pending_access, pressed, revealed, stop_with,
     typed_in,
 };
@@ -94,6 +94,9 @@ struct ComboParts {
     selected: Option<usize>,
     list: ComboList,
     width: f32,
+    /// It is a button that drops a menu: it has no value for the arrows to
+    /// step, and Up and Down open the menu.
+    menu: bool,
 }
 
 /// Makes the closed part of a combo box: a stop of the keyboard whose
@@ -107,6 +110,7 @@ fn combo_closed(parts: ComboParts, cx: &mut Context<Workbook>, pick: Pick) -> Co
         selected,
         list,
         width,
+        menu,
     } = parts;
     let access = pending_access();
     // Where the keys start when none is selected.
@@ -130,8 +134,11 @@ fn combo_closed(parts: ComboParts, cx: &mut Context<Workbook>, pick: Pick) -> Co
         })
     };
     let adjust: Adjust = {
-        let pick = pick.clone();
+        let (pick, press) = (pick.clone(), press.clone());
         Rc::new(move |this, forward, window, cx| {
+            if menu {
+                return press(this, window, cx);
+            }
             let plain = ComboList {
                 stride: 0,
                 count: list.count - usize::from(list.more),
@@ -151,12 +158,22 @@ fn combo_closed(parts: ComboParts, cx: &mut Context<Workbook>, pick: Pick) -> Co
         access: None,
         adjust: Some(adjust),
     };
-    let (focused, key) = stop_with(&id, Kind::Combo, false, press.clone(), extra);
+    let (focused, key) = stop_with(
+        &id,
+        if menu { Kind::Menu } else { Kind::Combo },
+        false,
+        press.clone(),
+        extra,
+    );
     stop_id.set(key.clone()).ok();
     let open = combo_open(&key);
-    let el = Access::new(Role::ComboBox, name)
-        .value(value)
-        .popup(HasPopup::Listbox)
+    let el = match menu {
+        true => Access::new(Role::Button, name).popup(HasPopup::Menu),
+        false => Access::new(Role::ComboBox, name)
+            .value(value)
+            .popup(HasPopup::Listbox),
+    };
+    let el = el
         .expanded(open.is_some())
         .shortcut(access_shortcut(access))
         .current(focused && open.is_none())
@@ -258,6 +275,7 @@ pub(super) fn combo(
             more: false,
         },
         width,
+        menu: false,
     };
     let Combo { el, lit, pick } = combo_closed(parts, cx, Pick(Rc::new(pick)));
     let Some(lit) = lit else {
@@ -282,6 +300,63 @@ pub(super) fn combo(
         .w(px(width))
         .max_h(px(DROPDOWN_MAX_H))
         .overflow_y_scroll()
+        .children(rows);
+    dropped(el, list)
+}
+
+/// A button named `name` (its label, with the access key's `&`) that drops
+/// a menu of `items`, each with whether it is ticked and whether a line
+/// is drawn over it. `pick` runs with the place of the item chosen.
+#[track_caller]
+pub(super) fn menu_button(
+    name: &str,
+    items: &[(&'static str, bool, bool)],
+    width: f32,
+    cx: &mut Context<Workbook>,
+    pick: impl Fn(&mut Workbook, usize, &mut Window, &mut Context<Workbook>) + 'static,
+) -> Stateful<Div> {
+    let shown = dialog::label(name);
+    let name = field_name(&name.replace('&', ""));
+    let parts = ComboParts {
+        id: widget_id(std::panic::Location::caller(), name.clone()),
+        name: name.clone(),
+        shown: shown.into_any_element(),
+        value: SharedString::default(),
+        selected: None,
+        list: ComboList {
+            count: items.len(),
+            skip: Rc::from([]),
+            stride: 0,
+            more: false,
+        },
+        width,
+        menu: true,
+    };
+    let Combo { el, lit, pick } = combo_closed(parts, cx, Pick(Rc::new(pick)));
+    let Some(lit) = lit else {
+        return el;
+    };
+    let rows = items.iter().enumerate().map(|(i, (text, ticked, line))| {
+        let row = Access::new(Role::MenuItemCheckBox, *text)
+            .toggled(*ticked)
+            .current(i == lit)
+            .apply(div().id(i));
+        let tick = div().w(px(tokens::SPACE_20)).flex_none();
+        let tick = match ticked {
+            true => tick.child(controls::glyph(controls::Glyph::Check, 10.)),
+            false => tick,
+        };
+        controls::list_row(chosen_by_press(row, i, &pick, cx), i == lit, false)
+            .h(px(tokens::CONTROL_H))
+            .when(*line, |row| {
+                row.border_t_1().border_color(colors::stroke1())
+            })
+            .child(tick)
+            .child(*text)
+    });
+    let list = Access::new(Role::Menu, name).apply(div().id("list"));
+    let list = controls::dropdown_list(list)
+        .min_w(px(width))
         .children(rows);
     dropped(el, list)
 }
@@ -347,6 +422,7 @@ pub(super) fn color_combo(
             more,
         },
         width,
+        menu: false,
     };
     let Combo { el, lit, pick } = combo_closed(parts, cx, Pick(Rc::new(pick)));
     let Some(lit) = lit else {
@@ -740,6 +816,64 @@ pub(super) fn list_box(label: &'static str, height: f32) -> Stateful<Div> {
     controls::list_box(super::dialog::list(label))
         .h(px(height))
         .overflow_y_scroll()
+}
+
+/// Scrolls a [`list_box`], `height` high, the least that shows its `row`th
+/// row. The handle's own way to a row needs a frame drawn before.
+pub(super) fn show_row(scroll: &gpui::ScrollHandle, height: f32, row: usize) {
+    show_row_of(scroll, height, controls::LIST_ROW_H, row);
+}
+
+/// The same in a list whose rows are `row_h` high.
+pub(super) fn show_row_of(scroll: &gpui::ScrollHandle, height: f32, row_h: f32, row: usize) {
+    let shown = height - 4.;
+    let row = row as f32 * row_h;
+    let from = -f32::from(scroll.offset().y);
+    let from = from.clamp((row + row_h - shown).max(0.), row);
+    scroll.set_offset(gpui::point(px(0.), px(-from)));
+}
+
+/// The rows of a [`list_box`] of `count` that are to be made: those in
+/// sight and a few round them, and the `selected` one with its neighbours,
+/// from which the arrows go on. Thousands are too many for each frame.
+pub(super) fn rows_to_draw(
+    scroll: &gpui::ScrollHandle,
+    height: f32,
+    count: usize,
+    selected: Option<usize>,
+) -> Vec<usize> {
+    const ROUND: usize = 4;
+    let first = (-f32::from(scroll.offset().y) / controls::LIST_ROW_H).max(0.) as usize;
+    let fit = (height / controls::LIST_ROW_H).ceil() as usize;
+    // Names taken away may leave the list scrolled past its end.
+    let first = first.min(count.saturating_sub(fit));
+    let seen = first.saturating_sub(ROUND)..(first + fit + ROUND).min(count);
+    let near = selected.map_or(0..0, |i| i.saturating_sub(1)..(i + 2).min(count));
+    let before = near.clone().filter(|i| *i < seen.start);
+    let after = near.filter(|i| *i >= seen.end);
+    before.chain(seen.clone()).chain(after).collect()
+}
+
+/// `rows` with room for those left out between them and after them, up to
+/// `count`.
+pub(super) fn with_room(rows: Vec<(usize, Stateful<Div>)>, count: usize) -> Vec<gpui::AnyElement> {
+    let room = |rows: usize| {
+        let high = px(rows as f32 * controls::LIST_ROW_H);
+        div().flex_none().h(high).into_any_element()
+    };
+    let mut out = Vec::with_capacity(rows.len() + 3);
+    let mut next = 0;
+    for (i, row) in rows {
+        if i > next {
+            out.push(room(i - next));
+        }
+        out.push(row.into_any_element());
+        next = i + 1;
+    }
+    if count > next {
+        out.push(room(count - next));
+    }
+    out
 }
 
 /// The `index`th row of a [`list_box`], showing `name` (see

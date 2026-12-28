@@ -76,12 +76,14 @@ impl Book {
     pub fn untyped_input(&self, sheet: SheetId, at: CellRef) -> Option<CellInput> {
         let cell = self.cell(Addr { sheet, at })?;
         match &cell.content {
-            Content::Rich(_) => Some(cell.to_input()),
+            Content::Rich(_) => Some(cell.unformatted_input()),
             Content::Value(CellValue::Picture(p)) => Some(CellInput::Picture(p.clone())),
-            Content::Value(CellValue::Number(_) | CellValue::Text(_)) => match cell.to_input() {
-                CellInput::Typed(_) => None,
-                input => Some(input),
-            },
+            Content::Value(CellValue::Number(_) | CellValue::Text(_)) => {
+                match cell.unformatted_input() {
+                    CellInput::Typed(_) => None,
+                    input => Some(input),
+                }
+            }
             _ => None,
         }
     }

@@ -4,17 +4,13 @@
 //! panel from its own file. One can open over another dialog, as Custom
 //! Lists does over Options and Sort, and gives that the keyboard back.
 
-use std::cell::Cell;
-
-use gpui::{
-    Context, Div, FocusHandle, ScrollHandle, SharedString, Stateful, Window, div, point,
-    prelude::*, px,
-};
+use gpui::{Context, Div, FocusHandle, SharedString, Stateful, Window, div, prelude::*};
 use zcel_core::TextBuffer;
 
+use super::dialog_field::LinesScroll;
 use super::text_input::TextTarget;
 use super::{
-    Confirm, LINE_H, MoveDown, MoveUp, Workbook, apply_names, arrange, autocorrect, chart_design,
+    Confirm, MoveDown, MoveUp, Workbook, apply_names, arrange, autocorrect, chart_design,
     copy_picture, create_names, custom_lists, custom_views, diagrams, dialog, error_checking,
     excel_keys, forecast_sheet, format_control, function_dialogs, header_picture, move_copy,
     pivot_pages, screenshot, series_dialog, signature_line, special_dialog, spelling, toolpak,
@@ -68,10 +64,9 @@ pub(super) struct FormsUi {
     pub(super) focus: FocusHandle,
     /// What had the keyboard before, when the dialog opened over another.
     under: Option<FocusHandle>,
-    /// How far the dialog's text box of several lines is scrolled, and
-    /// the line its caret was on when it last moved.
-    pub(super) scroll: ScrollHandle,
-    caret_line: Cell<usize>,
+    /// The scrolling of the dialog's text box of several lines, or of its
+    /// list.
+    pub(super) lines: LinesScroll,
     /// The category Insert Function was left on.
     pub(super) functions_listed: function_dialogs::Listed,
 }
@@ -82,8 +77,7 @@ impl FormsUi {
             dialog: None,
             focus: cx.focus_handle(),
             under: None,
-            scroll: ScrollHandle::new(),
-            caret_line: Cell::new(0),
+            lines: LinesScroll::default(),
             functions_listed: function_dialogs::Listed::default(),
         }
     }
@@ -190,20 +184,6 @@ impl FormsUi {
         match &self.dialog {
             Some(Form::Diagram(d)) => d.line_break(),
             _ => "\n".to_owned(),
-        }
-    }
-
-    /// Scrolls the text box of several lines, `shown` of which fit, to
-    /// `line`, when the caret has come to it since the last frame.
-    pub(super) fn show_line(&self, line: usize, shown: usize) {
-        if self.caret_line.replace(line) == line {
-            return;
-        }
-        let top = (-f32::from(self.scroll.offset().y) / LINE_H).ceil() as usize;
-        let first = top.clamp((line + 1).saturating_sub(shown), line);
-        if first != top {
-            self.scroll
-                .set_offset(point(px(0.), px(-(first as f32) * LINE_H)));
         }
     }
 }
@@ -345,12 +325,6 @@ impl Workbook {
             Form::FillAcross(what) => self.fill_across_panel(*what, window, cx),
         };
         let panel = self.text_keys(panel, TextTarget::Form, cx);
-        // Function Arguments and the What-If dialogs leave the grid in
-        // reach, for the cells pointed at; the rest of the window waits
-        // (`press_waits`).
-        if self.arguments_open() || self.what_if_takes_cells() || self.tool_takes_cells() {
-            return Some(div().child(panel));
-        }
         Some(
             div()
                 .absolute()

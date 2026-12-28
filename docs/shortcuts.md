@@ -42,7 +42,6 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Insert cells | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>=</kbd> |
 | Copy value from above | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>'</kbd> |
 | Hour minute format | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>2</kbd> |
-| Day month year format | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> |
 | Two place currency format | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd> |
 | Move up | <kbd>↑</kbd> |
 | Move down | <kbd>↓</kbd> |
@@ -110,6 +109,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Group next sheet | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Page Down</kbd> |
 | Group previous sheet | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Page Up</kbd> |
 | Select first object | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd> |
+| Paste options menu | <kbd>Ctrl</kbd> |
 | Focus ribbon | <kbd>F10</kbd>, <kbd>Alt</kbd> |
 
 ## File
@@ -186,6 +186,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Underline | <kbd>Ctrl</kbd>+<kbd>4</kbd>, <kbd>Ctrl</kbd>+<kbd>U</kbd> |
 | Outside Borders | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>7</kbd> |
 | No Borders | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>-</kbd> |
+| Date | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> |
 | Row: Hide | <kbd>Ctrl</kbd>+<kbd>9</kbd> |
 | Row: Unhide | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>9</kbd> |
 | Column: Hide | <kbd>Ctrl</kbd>+<kbd>0</kbd> |

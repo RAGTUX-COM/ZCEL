@@ -57,7 +57,9 @@ impl Book {
                 },
                 None => CellInput::Typed(formula),
             };
-            out.push((at, input));
+            // It computes what it did, and keeps the format it gave.
+            let format = self.implied_format(sheet, at).cloned();
+            out.push((at, input.formatted(format)));
         }
         out
     }

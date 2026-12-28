@@ -13,9 +13,10 @@ use gpui::{
 use zcel_core::CellRef;
 
 use super::dialog_field::{disabled_choice, heading};
+use super::document::Notice;
 use super::office_clipboard::{self, Held};
-use super::{CONTEXT, Cancel, Confirm, Workbook, copy_picture, dialog, primary};
-use crate::state::{Again, Clip, Operation, PasteSpecial, PasteWhat};
+use super::{CONTEXT, Cancel, Confirm, Workbook, clipboard_text, copy_picture, dialog, primary};
+use crate::state::{Again, Clip, Copied, Operation, PasteSpecial, PasteWhat};
 
 actions!(
     zcel,
@@ -36,8 +37,12 @@ pub(super) const REPLACE_QUESTION: &str =
 /// the same text, has another.
 pub(super) fn mark_of(item: Option<&ClipboardItem>) -> u64 {
     let mut hasher = DefaultHasher::new();
-    item.and_then(ClipboardItem::text).hash(&mut hasher);
-    item.and_then(ClipboardItem::metadata).hash(&mut hasher);
+    let mark = item.and_then(clipboard_text::mark_on);
+    mark.hash(&mut hasher);
+    // What a mark stands for is one copy, though its text may still be made.
+    if mark.is_none() {
+        item.and_then(ClipboardItem::text).hash(&mut hasher);
+    }
     hasher.finish()
 }
 
@@ -156,24 +161,21 @@ impl Workbook {
         if self.copy_selected_drawing(cut, cx) {
             return;
         }
-        let Some(text) = self.state.copy(cut) else {
-            // Several areas that Excel will not copy either: said.
-            self.apply(cx, |_| {});
-            return;
-        };
-        let held = match self.state.clip().filter(|c| c.text() == text) {
-            Some(clip) => {
-                cx.write_to_clipboard(ClipboardItem::new_string_with_metadata(
-                    text,
-                    clip.id.to_string(),
-                ));
+        let held = match (self.state.copy_selection(cut), self.state.clip()) {
+            (Some(Copied::Cells), Some(clip)) => {
+                clipboard_text::copy_out(clip, cx);
                 cx.set_global(SharedClip(clip.clone()));
                 Held::Cells(Arc::new(clip.clone()), cx.entity_id())
             }
             // Text selected in the entry: plain text.
-            None => {
+            (Some(Copied::Text(text)), _) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                 Held::Text(text.into())
+            }
+            _ => {
+                // Several areas that Excel will not copy either: said.
+                self.apply(cx, |_| {});
+                return;
             }
         };
         office_clipboard::keep(held, cx);
@@ -184,6 +186,10 @@ impl Workbook {
     /// while the clipboard still holds its text, another window's copy
     /// when the text is that copy's, else the text itself.
     pub(super) fn paste_with(&mut self, special: PasteSpecial, cx: &mut Context<Self>) {
+        if self.state.editor().is_some() {
+            // Into the text of the entry.
+            clipboard_text::finish(cx);
+        }
         let item = cx.read_from_clipboard();
         if self.paste_copied_drawing(item.as_ref(), cx) {
             return;
@@ -212,6 +218,13 @@ impl Workbook {
             return;
         }
         let clip = self.copy_on(item.as_ref(), cx);
+        if clip.is_none() && item.as_ref().is_some_and(clipboard_text::is_unfinished) {
+            self.notice = Some(Notice::info(
+                "The cells copied in the other zcel are not ready yet. Paste again in a moment.",
+            ));
+            cx.notify();
+            return;
+        }
         if self.is_calculating() && self.state.editor().is_some() {
             // Into the text of the entry.
             self.update_at_once(cx, |s| {
@@ -226,7 +239,7 @@ impl Workbook {
         let mark = mark_of(item.as_ref());
         self.refusable_in_a_moment(cx, |s| {
             let steps = s.steps_made();
-            let result = s.try_paste_from(clip, text.as_deref(), &special);
+            let result = s.paste_offering(clip, text.as_deref(), &special);
             if !once && result.is_ok() && s.steps_made() != steps {
                 s.can_be_repeated(Again::Paste(special, mark));
             }
@@ -237,15 +250,31 @@ impl Workbook {
     /// The copy of cells the clipboard's `item` is: this window's own, or
     /// another window's; `None` for text from elsewhere.
     pub(super) fn copy_on(&self, item: Option<&ClipboardItem>, cx: &App) -> Option<Clip> {
-        let text = item.and_then(ClipboardItem::text);
-        match (self.state.clip(), text.as_deref()) {
-            (Some(clip), Some(text)) if clip.text() == text => return Some(clip.clone()),
-            (Some(clip), None) => return Some(clip.clone()),
-            _ => {}
+        let own = self.state.clip();
+        let marked = |clip: &&Clip| item.is_some_and(|i| clipboard_text::is_marked(i, clip));
+        if let Some(clip) = own.filter(marked) {
+            return Some(clip.clone());
         }
-        let id: u64 = item?.metadata()?.parse().ok()?;
-        let shared = cx.try_global::<SharedClip>()?;
-        (shared.0.id == id).then(|| shared.0.clone().foreign())
+        if let Some(shared) = cx.try_global::<SharedClip>().map(|s| &s.0)
+            && marked(&shared)
+        {
+            return Some(shared.clone().foreign());
+        }
+        // Another zcel's.
+        if item.is_some_and(clipboard_text::is_unfinished) {
+            return None;
+        }
+        // Without the mark: a program that keeps what was copied puts the
+        // text back alone. Something else than text is not the copy.
+        let Some(item) = item else {
+            return own.cloned();
+        };
+        let text = |e: &gpui::ClipboardEntry| matches!(e, gpui::ClipboardEntry::String(_));
+        let same = |clip: &&Clip| match item.text() {
+            Some(text) => clip.text_made() == Some(text.as_str()),
+            None => item.entries().iter().all(text),
+        };
+        own.filter(same).cloned()
     }
 
     pub(super) fn open_paste_special(&mut self, window: &mut Window, cx: &mut Context<Self>) {

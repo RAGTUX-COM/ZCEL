@@ -153,6 +153,7 @@ impl GridState {
     /// is selected, or ends what is going on ([`Self::cancel`]).
     pub fn escape(&mut self) {
         if !self.leave_chart_part() && !self.leave_diagram_node() {
+            self.drop_offer();
             self.cancel();
         }
     }

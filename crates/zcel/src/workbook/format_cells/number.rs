@@ -691,6 +691,13 @@ impl Workbook {
         });
         let label = dialog::label("&Type:");
         let typed = self.fc_field(Field::Code, "Type", d, window, cx);
+        // The code comes into sight when it is another: the book's own are
+        // at the end of the list.
+        if let Some(row) = at
+            && self.format_cells.code_row.replace(at) != at
+        {
+            widgets::show_row(&self.format_cells.codes, CUSTOM_H, row);
+        }
         let picked = codes.clone();
         let list = Self::fc_list(
             "Format codes",
@@ -702,7 +709,8 @@ impl Workbook {
             move |d, i| {
                 d.code = TextBuffer::new(picked[i].to_string());
             },
-        );
+        )
+        .track_scroll(&self.format_cells.codes);
         let delete = if at.is_some_and(|i| i >= CUSTOM.len()) {
             dialog::button("&Delete", cx, |this, _, cx| {
                 this.edit_format_cells(cx, FormatDialog::delete_code);

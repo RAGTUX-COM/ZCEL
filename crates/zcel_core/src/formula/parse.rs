@@ -803,6 +803,8 @@ impl RangeText {
     pub(super) fn cycled(self) -> Self {
         let (col_abs, row_abs) = match self.first.markers() {
             (false, false) => (true, true),
+            // Whole lines have one sign each, there or not.
+            (true, true) if !matches!(self.first, EndText::Cell(_)) => (false, false),
             (true, true) => (false, true),
             (false, true) => (true, false),
             (true, false) => (false, false),

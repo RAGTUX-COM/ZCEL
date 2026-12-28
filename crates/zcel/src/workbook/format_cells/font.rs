@@ -87,11 +87,23 @@ impl FontBoxes {
     /// Scrolls the lists to what their boxes say.
     fn reveal(&self) {
         if let Some(i) = self.family_at() {
-            self.families_scroll.scroll_to_item(i);
+            widgets::show_row(&self.families_scroll, FONT_LIST_H, i);
         }
         if let Some(i) = self.size_at() {
-            self.sizes_scroll.scroll_to_item(i);
+            widgets::show_row(&self.sizes_scroll, FONT_LIST_H, i);
         }
+    }
+
+    /// The rows chosen in the lists of fonts and of sizes, and how far
+    /// those are scrolled.
+    #[cfg(test)]
+    pub(super) fn scrolled(&self) -> [(usize, f32); 2] {
+        let of =
+            |at: Option<usize>, scroll: &ScrollHandle| (at.unwrap(), -f32::from(scroll.offset().y));
+        [
+            of(self.family_at(), &self.families_scroll),
+            of(self.size_at(), &self.sizes_scroll),
+        ]
     }
 
     /// The theme's font `listed` names, when it is one of the two the

@@ -161,9 +161,17 @@ impl Workbook {
 
     /// Paste > Linked Picture: a picture that follows the cells copied.
     fn paste_as_linked_picture(&mut self, cx: &mut Context<Self>) {
-        let Some((sheet, range)) = self.cells_to_picture(cx) else {
-            return;
-        };
+        if let Some((sheet, range)) = self.cells_to_picture(cx) {
+            self.paste_linked_picture_of(sheet, range, cx);
+        }
+    }
+
+    pub(super) fn paste_linked_picture_of(
+        &mut self,
+        sheet: SheetId,
+        range: CellRange,
+        cx: &mut Context<Self>,
+    ) {
         let range = self.part_in_use(sheet, range);
         let mut made = true;
         self.notice = None;
@@ -177,9 +185,17 @@ impl Workbook {
 
     /// Paste > Picture: a picture of the cells copied, as they are now.
     fn paste_as_picture(&mut self, cx: &mut Context<Self>) {
-        let Some((sheet, range)) = self.cells_to_picture(cx) else {
-            return;
-        };
+        if let Some((sheet, range)) = self.cells_to_picture(cx) {
+            self.paste_picture_of(sheet, range, cx);
+        }
+    }
+
+    pub(super) fn paste_picture_of(
+        &mut self,
+        sheet: SheetId,
+        range: CellRange,
+        cx: &mut Context<Self>,
+    ) {
         let range = self.part_in_use(sheet, range);
         let screen = Some(self.state.screen_geometry());
         let made = picture_of_range(&self.state.book, sheet, range, screen, FINE, false);

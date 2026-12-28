@@ -133,6 +133,9 @@ pwsh tools/oracle/windows/test-own-excel.ps1 [-Excel]   # tests what keeps the s
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/read-smartart.ps1 -Log a.log -ScriptArgs "a.xlsx"  # the SmartArt Excel reads: layout, looks, lines and places
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/repeat.ps1 -Log a.log  # what Excel's Repeat (F4) does after each command
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/cell-helpers.ps1 -Log a.log  # the menus of a right click and of drags with the right button, what each AutoFill option fills, the formats of inserted cells
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/fill-more.ps1 -Log b.log     # what each AutoFill option fills from quarters, ordinals, blanks among numbers, uneven dates and blocks: writes fill-more.txt
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/insert-looks.ps1 -Log c.log  # the borders, sizes, groups and rules of inserted rows and columns
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\owner-file.ps1 -Log C:\scratch\owner.log -ScriptArgs:"-Dir C:\scratch\owner -Hold C:\full\path\hold_file.exe"  # Excel and zcel see that the other has a workbook open
 pwsh tools/oracle/windows/make-signature-lines.ps1 [-Check file]  # signature lines, or what Excel reads of those of a workbook
@@ -218,8 +221,11 @@ pwsh tools/oracle/windows/protection-keys.ps1           # what Excel's keys do o
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/entry-keys.ps1 -Log keys.log  # what Excel makes of entries typed by keys: text cells, signs, undo before Enter, and the mistakes of slips-cases.txt
 pwsh tools/oracle/windows/formula-local.ps1 -Out de-DE.tsv  # how a localised Excel writes formulas
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/sort-warning.ps1 -Log sort.log -Seconds 1500  # when the Data tab's sorts and Remove Duplicates ask their Sort Warning, and what they then sort
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/sort-by-color.ps1 -Log colors.log -Seconds 560  # what Sort by Color of a filter's list and the cell menu's Put Selected ... On Top offer, and the rows after each
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/sort-arrays.ps1 -Log arrays.log -Seconds 200  # which arrays go with the rows sorted, and which Excel refuses to tear
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/calculated-columns.ps1 -Log tables.log -Seconds 1500  # when a formula fills a table's column, what Undo takes back, and where a table's name can stand alone
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/table-headings.ps1 -Log headings.log -Seconds 1500  # what numbers, dates and formulas typed as a table's heading become, and what Undo takes back
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/formula-formats.ps1 -Log formats.log -Seconds 3500 "-ScriptArgs:-Family operators"  # the formats formulas typed give their cells, for the lists in formula-format-cases (operators, details, nested, passing, functions, entered-over, typed-over; up to an hour each)
 pwsh tools/oracle/windows/apply-names.ps1             # what Apply Names makes of apply-names-cases.txt
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)
 pwsh tools/oracle/windows/circular.ps1                    # which formulas of circular-cases.txt Excel calls circular, and what they show

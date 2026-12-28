@@ -9,6 +9,7 @@ use zcel_core::TextBuffer;
 use super::dialog_field::{column, error_line};
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, GoTo, Workbook, controls, dialog, widgets};
+use crate::state::BoxStyle;
 
 /// Excel's Go To is 294 wide, its list of names 145 high.
 const DIALOG_W: f32 = 294.;
@@ -182,12 +183,12 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let label = dialog::label(WATCH_LABEL);
-        let reference = self.dialog_field(
+        let reference = self.dialog_ref_field(
             TextTarget::GoTo,
-            WATCH_LABEL,
+            &WATCH_LABEL.replace('&', ""),
             d.text.text(),
             true,
-            false,
+            BoxStyle::REFERENCE.named(),
             window,
             cx,
             |_, _, _| {},

@@ -130,7 +130,7 @@ impl GridState {
 
     /// The selection, as a new range's cells are offered.
     pub fn selection_refers_to(&self) -> String {
-        refers_to(&self.areas())
+        self.shown_reference(&refers_to(&self.areas()))
     }
 
     /// Adds an editable range titled `title` over the cells `cells`
@@ -216,7 +216,11 @@ impl GridState {
         if taken {
             return Err(TITLE_TAKEN);
         }
-        let ranges = parse_cells(cells, self.book.sheet_name(self.sheet)).ok_or(BAD_CELLS)?;
+        let ranges = parse_cells(
+            &self.typed_reference(cells),
+            self.book.sheet_name(self.sheet),
+        )
+        .ok_or(BAD_CELLS)?;
         Ok((title.to_owned(), ranges))
     }
 

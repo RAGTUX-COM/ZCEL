@@ -883,9 +883,9 @@ lost; see M0):
   reference part lacking `$` is stored relative to A1 and read relative
   to the cell using the name, round the sheet's edges (`Sheet1!A1048576`
   is the cell above), exactly as Excel does it (checked with a resaved
-  workbook); dependencies follow the cell too. The Name Manager still
-  shows the definition as stored, where Excel shows it relative to the
-  active cell.
+  workbook); dependencies follow the cell too. Since 2026-12-28 the
+  Name Manager shows and takes the definition relative to the active
+  cell, as Excel does.
 - **S** ~~Excel limits: 8192 characters, 64 nesting levels, 255 arguments.~~
   Done 2026-11-09; the parser reports each as a formula error.
 
@@ -9365,8 +9365,8 @@ Excel does without saying so.
   `workbook/sort_warning.rs`), and as Excel does leaves the headings
   selected with the data where they are, and names the columns by
   headings just over the selection. The tests are in both files, by keys
-  and a click in a window. Left: the command that puts a cell's colour on
-  top, which zcel has only in the Sort dialog.
+  and a click in a window. The commands that put a cell's colour on
+  top came with D8.
 - **L** ~~A6. Printing on Windows. Excel prints to a chosen printer with
   copies, a range of pages, collation and two sides. zcel writes a PDF
   and asks Windows for the verb Print, which the standard handler of
@@ -9469,16 +9469,30 @@ Excel does without saying so.
   watcher looks in the background, and takes the file again when a scanner
   had it after a save; an owner file is not read through a link, and the
   name in it is shown without what turns the writing round.
-- **M** A11. The formats formulas give their cells. 14 of 30 formulas
+- **M** ~~A11. The formats formulas give their cells. 14 of 30 formulas
   differ from Excel, among them TODAY, DATE, times subtracted, PMT and
   IRR (the table is in the survey). Needs: a table of what each function
   gives or passes on, the subtraction of times, and dates in the
   locale's short date rather than `yyyy-mm-dd`. Ctrl+Shift+3 gives
-  `yyyy-mm-dd` too, where Excel documents `d-mmm-yy`.
-  Test: a probe script in `tools/oracle/windows/` over all functions that
-  return dates, times, money or rates, and a corpus as
-  `make-entry-cases` has. Files: `zcel_core/src/formula/` (where a
-  format is guessed), `zcel/src/state.rs`.
+  `yyyy-mm-dd` too, where Excel documents `d-mmm-yy`.~~ Done 2026-12-28
+  (`zcel_core/src/book/formula_format.rs`): some 14,700 formulas were
+  typed into Excel by `tools/oracle/windows/formula-formats.ps1`, over
+  every function, the operators, nesting and cells with a format already,
+  and are the corpus `zcel_core/tests/oracle/formula-formats/`, which
+  tests in the engine and in the grid (`zcel/src/state/formula_formats.rs`)
+  follow; 25 are known to differ. A formula gives a format only when it is
+  entered; undo and moves carry the one it gave (`CellInput::Formatted`).
+  The short date is built-in format 14 in a file, `d-mmm-yy` 15 and the
+  date with a time 22 (`zcel_io/tests/number_formats.rs`). Ctrl+Shift+3
+  gives `d-mmm-yy`, Ctrl+; types the short date, and the menus have Short
+  Date. Left: the 25, other locales than English (United States), and
+  what Excel's own commands give the formulas they write.
+  Read again 2026-12-28: a thousand more entries over cells with a format
+  (`typed-over.txt`) showed that what the operators give is for cells in
+  General alone, and which built-in formats give way; F2 and Enter gives
+  the format too; AutoSum, table columns and Subtotal were watched in
+  Excel. Files of all three Excel kinds were opened in Excel and show the
+  formats.
 - **M** ~~A12. Workbook settings a file carries. Excel follows a file's
   Precision as displayed (`fullPrecision`), R1C1 references (`refMode`)
   and 1904 dates, and Options changes them. zcel calculates 1904 dates,
@@ -9570,20 +9584,42 @@ places at every scale.
   apart from what is saved); hashes at 100% to 150% where the text is a
   hair wider than its column, as zcel's digits are not whole pixels; and
   a measurement of Excel at any scale but 175%.
-- **M** C2. Turned and stacked text on the grid. Excel draws it turned,
+- **M** ~~C2. Turned and stacked text on the grid. Excel draws it turned,
   spills it over borders at an angle, and grows the row to fit. zcel draws
   it level, though its PDF pages turn it, and does not grow the row, so
-  the PDF cuts it. Needs: glyphs drawn turned (as chart axes do it, if
-  they do; else through a path), row heights that count the angle, and
-  the slanted borders and fills. Test: row heights against Excel's for 45,
-  90, -90 and stacked, and a picture through F1. Files: the grid's
-  drawing in `zcel/src/`, `state/sizes.rs` (the row fit).
-- **S** C3. Status bar results in the active cell's number format, as
+  the PDF cuts it. Test: row heights against Excel's for 45, 90, -90 and
+  stacked, and a picture through F1.~~ Done 2026-12-28:
+  `zcel_core/src/turned.rs` places the lines of a turned cell for the
+  sheet and the pages alike, and `workbook/turned.rs` draws them, a letter
+  at a time from its outline, as GPUI sets text level only (chart axes and
+  the print preview draw theirs the same way now). An edge between two
+  cells leans as the one at its right does, or else as the one at its
+  left, and the fills on both sides follow it, as measured in Excel. Row
+  heights are held to 624 of Excel's (Calibri, Segoe UI and Courier New,
+  13 settings of the angle; `tools/themes/turned-row-heights.tsv`):
+  616 are the same and eight a pixel off. A file's heights stay until the
+  row's turned contents change. Text runs on from cells out of sight too,
+  on each side of the freeze line where that pane has them
+  (`workbook/run_on.rs`), which was not in the plan. A window of 1700 by
+  1080 at 175%, every cell in it turned and scrolling, takes 23 to 26 ms a
+  frame, and the same sheet drawn level 25 (optimised, with debug
+  assertions on); it took 29 to 32 before a text was laid out once and the
+  letters were painted in one layer. Left: borders and fills that lean on
+  printed pages. Columns are fitted to turned text
+  and to each cell's own font too (`workbook/col_fit.rs`), held to 414
+  columns Excel fitted (`tools/themes/fitted-col-widths.tsv`): 392 are the
+  same and the others one to three pixels off, but for a row of Ws in
+  Segoe UI Bold.
+- **S** ~~C3. Status bar results in the active cell's number format, as
   Excel shows them ("Sum: 10,520.00 €"), and a menu on the status bar
   that chooses which are shown (Numerical Count, Minimum and Maximum
   too). Test: the bar's text for a currency, a date and a General
-  selection. Files: `zcel/src/workbook/status.rs`,
-  `state/stats.rs`.
+  selection.~~ Done 2026-12-28: `NumberFormat::summary` has what Excel's
+  bar was seen to do with some thirty formats: times are `[h]:mm:ss` whatever the
+  format, and a number the format cannot show, a sum of dates past the
+  year 9999, is left out. The menu opens from anywhere on the bar and its
+  choice is kept in the settings. Left: Excel's other status bar items
+  (Caps Lock, Zoom and so on) and its copying of a result by a click.
 
 ### 0.5-D. Every day, by key and mouse
 
@@ -9634,12 +9670,27 @@ Exit: hands trained on Excel do not stop.
   Excel's documentation, as measuring it takes the clipboard; decided on
   review that it does nothing once something else was copied, and that a
   command of which only a part can be repeated is not repeated at all.
-- **M** D4. The small helpers at the cell: the Paste Options, AutoFill
+- **M** ~~D4. The small helpers at the cell: the Paste Options, AutoFill
   Options and Insert Options buttons, the menu of a drag with the right
   button, Shift+drag to insert, and Sort, Filter, Pick From Drop-down
   List and Define Name in the context menu. The commands behind them
   exist. Test: each choice gives what its command gives. Files:
-  `zcel/src/workbook/clipboard.rs`, the drag code, the context menu.
+  `zcel/src/workbook/clipboard.rs`, the drag code, the context menu.~~
+  Done 2026-12-28: `zcel/src/workbook/cell_helpers.rs` has the buttons and
+  menus, `state/helpers.rs` what each choice does and how it takes the
+  place of the last, `state/insert_dragged.rs` and `state/by_cell.rs` the
+  rest, each with tests, those of the window by mouse and keys. The kinds
+  of fill (`zcel_core/src/fill/kinds.rs`) are held to 315 fills of Excel's
+  in `tests/oracle/fill-kinds.txt`. Left: the Paste Options menu is from
+  memory, as reading it takes the clipboard, and so is when the buttons go
+  away; see `docs/limitations.md`.
+  Reviewed the same day: 3,240 more fills of Excel's (`fill-more.txt`) are
+  held, and the look of what is inserted, read with
+  `tools/oracle/windows/insert-looks.ps1`, has the borders and sizes it
+  should; on a protected sheet that lets rows in, an insertion beside
+  formatted cells was taken back. A copy another zcel had not finished was
+  taken for the one made here before. Left: Shift+drag was not compared with
+  Excel, which took no posted mouse messages for it.
 - **S** ~~D5. Formulas corrected. Excel closes `=SUM(A2` by itself and
   offers a correction for others (`==1+1`, `=SUM(1,2))`). zcel stays in
   the entry with an error.~~ Done 2026-12-27:
@@ -9667,20 +9718,38 @@ Exit: hands trained on Excel do not stop.
   the context menu, order, reset). Test: settings saved, read, reset; an
   unknown command in the settings is skipped. Files:
   `zcel/src/ribbon/`, `settings.rs`, `workbook/backstage/`.
-- **M** D8. The AutoFilter list by year, month and day for dates, Sort by
-  Color in it, ~~and "Oldest to Newest" in the Sort dialog, which calls
-  dates "Smallest to Largest"~~ (done 2026-12-27, `workbook/sort.rs`).
-  Excel has all three; zcel's date list is
-  flat. Test: a filter by year saved as `dateGroupItem` and read by
-  Excel. Files: `zcel/src/workbook/filter.rs`, `sort.rs`,
-  `zcel_core/src/book/filter.rs`.
-- **S** D9. Find and Copy on big sheets. Typing in Find searches the
+- **M** ~~D8. The AutoFilter list by year, month and day for dates, Sort by
+  Color in it, and "Oldest to Newest" in the Sort dialog, which calls
+  dates "Smallest to Largest". Excel has all three; zcel's date list is
+  flat.~~ Done 2026-12-28: the dialog's words and the tree of dates
+  (`workbook/filter_dates.rs`) came first, then Sort by Color in the
+  filter's list with Custom Sort after the colours
+  (`workbook/filter.rs`), and Sort in the cell menu with Put Selected
+  Cell Color, Font Color and Formatting Icon On Top, which ask the Sort
+  Warning where Excel does. No Fill, Automatic and No Icon sort too, in
+  the Sort dialog as well, and colours of conditional formats count. The
+  orders are those `tools/oracle/windows/sort-by-color.ps1` read in Excel,
+  tests in `state/data.rs`, by keys in `workbook/filter.rs`. Left: Excel's
+  names for colours and icons.
+- **S** ~~D9. Find and Copy on big sheets. Typing in Find searches the
   whole sheet at every letter to show "3 of 12" (`match_count` in
   `find.rs`), 1.6 s a letter over 2 million cells. Excel searches when
   asked. Copy takes 5.9 s, as it writes the text at once.
   Needs: the count off the window's thread and after a pause; the text of
   a large copy made there too. Test: `zcel_io/benches/grid.rs`. Files:
-  `zcel/src/workbook/find.rs`, `clipboard.rs`.
+  `zcel/src/workbook/find.rs`, `clipboard.rs`.~~ Done 2026-12-28. More than
+  20,000 cells are counted beside the window once typing has rested for a
+  quarter of a second, and no longer when the text, the book or the dialog
+  goes; Find Next walks to the first match. The cells and the text of a
+  copy of more than 20,000 fields are made when something asks for them,
+  from the book as it was (`state/copied.rs`), and the text is put on the
+  clipboard as soon as another thread has made it
+  (`workbook/clipboard_text.rs`). A million cells, in `benches/grid.rs`
+  before and after: Copy 2.45 s and 40 ms, its text 174 ms beside the
+  window, Find Next 460 ms and less than 0.1 ms (520 and 89 ms when there is
+  no match), the count 440 and 96 ms. Tests in those files, in
+  `workbook/find.rs` and in `zcel_core/src/search.rs`. Left: Find Next goes
+  through a whole sheet in the window's thread when nothing matches.
 - **S** ~~D10. Go To and the Name Box take several areas (`A1,C3`) and
   names with them; both refuse now. Test: the selection of `A1,C3:D4`.
   Files: `zcel/src/state/navigation.rs`, `state/areas.rs`,
@@ -9705,29 +9774,62 @@ Exit: hands trained on Excel do not stop.
 Exit: no everyday dialog needs a reference typed by hand or a second
 dialog to do what Excel does in one.
 
-- **M** E1. Ranges picked on the sheet from every box that takes a
+- **M** ~~E1. Ranges picked on the sheet from every box that takes a
   reference: validation, conditional formats, names, print areas and
   titles, PivotTable, Goal Seek, Subtotal, the functions' arguments.
   zcel has it for charts and a few more. Needs: the one of the charts
   made a part of `dialog_field`, folding the dialog away while picking.
   Test: one shared test run over every such box. Files:
-  `zcel/src/workbook/dialog_field.rs`, then one line in each dialog.
+  `zcel/src/workbook/dialog_field.rs`, then one line in each dialog.~~
+  Done 2026-12-28: `Workbook::dialog_ref_field`
+  (`zcel/src/workbook/range_pick.rs`) is the box, and what is written
+  into it is in `zcel/src/state/range_pick.rs`: other sheets' names, R1C1
+  and the formula language, F4, the arrows, Shift and Ctrl, whole rows and
+  columns. The charts' own picker is gone. Every such box has it, those of
+  Solver, scenarios, Consolidate, Advanced Filter, Text to Columns, the
+  Analysis ToolPak, forecasts, sparklines, tables, watches, editable
+  ranges, custom lists and form controls too. Subtotal has no reference
+  box, in Excel either. Held by
+  `every_box_that_takes_a_reference_takes_cells_from_the_sheet`
+  (`range_pick_tests.rs`), which a new dialog's boxes are added to.
 - **M** E2. Find by format, in notes and comments, and by columns; the
   format chosen from a cell. Test: Excel's `Find` with
   `SearchFormat`. Files: `zcel/src/workbook/find.rs`, the search in
   `zcel_core`.
-- **S** E3. Rules Manager: "Applies to" changed in place, the rules of
+- **S** ~~E3. Rules Manager: "Applies to" changed in place, the rules of
   the selection or another sheet, Apply. Test: a rule's range changed,
-  saved, read by Excel. Files: `zcel/src/workbook/conditional.rs`.
-- **S** E4. Validation messages of several lines, and "Apply these
+  saved, read by Excel. Files: `zcel/src/workbook/conditional.rs`.~~
+  Done 2026-12-28: `zcel/src/workbook/conditional/manager.rs` over
+  `zcel/src/state/rule_manager.rs`, where every change is made in a copy
+  of the rules that OK and Apply put into the workbook as one step. The
+  dialog opens on the rules of the selection, as Excel's does. A rule
+  given other cells has its formulas rewritten as Excel rewrites them. A
+  rule of plain division, `=3/4/2024`, keeps its `=` in Edit Rule, where
+  OK turned it into a date. Held by the tests of both files and by
+  `zcel_io/tests/conditional_ranges.rs`, whose files Excel read.
+- **S** ~~E4. Validation messages of several lines, and "Apply these
   changes to all other cells with the same settings". Test: a message
   with a line break read by Excel. Files:
-  `zcel/src/workbook/validation.rs`.
-- **S** E5. Names and small faults: values and the filter in Name
+  `zcel/src/workbook/validation.rs`.~~
+  Done 2026-12-28, as Excel was seen to do both: Enter breaks the line in
+  either message, and the box ticked selects every cell of the sheet with
+  exactly the same settings, which OK then changes in one step
+  (`GridState::select_same_validation`). Held by the tests of
+  `workbook/validation.rs` and by `zcel_io/tests/excel_validation.rs`;
+  Excel read the line breaks from an .xlsx and an .xlsb.
+- **S** ~~E5. Names and small faults: values and the filter in Name
   Manager, a question before Define Name overwrites a name, the cell's
   own code shown and selected in the Custom list, Insert Function's
   opening text cut off. Files: `zcel/src/workbook/names.rs`,
-  `format_cells/number.rs`, `function_dialogs.rs`.
+  `format_cells/number.rs`, `function_dialogs.rs`.~~
+  Done 2026-12-28, each as Excel was seen to do it. The Name Manager has
+  the Value column, the Filter menu, the tables' names and the box under
+  the list in which a reference is changed (`zcel/src/state/name_manager.rs`
+  and `workbook/names.rs`). New Name refuses a name that is there: Excel
+  leaves that name as it was and comes back to the dialog, so there is no
+  question to answer. Format Cells opens the Custom list on the cell's own
+  code, and Insert Function's box wraps its text on two lines. Held by the
+  tests of those files. Left: a name's comment is not edited.
 - **L** ~~E6. Sheets moved or copied to another open workbook, and copies
   that keep PivotTables, slicers and timelines.~~ Done 2026-12-28. What a
   copy takes along and how its formulas change is
