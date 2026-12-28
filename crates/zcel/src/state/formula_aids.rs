@@ -6,7 +6,7 @@
 use std::ops::Range;
 
 use zcel_core::formula::{FormulaLocale, function_info};
-use zcel_core::{CellRange, CellRef, CellValue, SheetId, TextBuffer};
+use zcel_core::{CellRange, CellRef, CellValue, SheetId};
 
 use super::GridState;
 
@@ -48,7 +48,7 @@ impl GridState {
     /// The references in the formula being typed, for colouring them and
     /// outlining their cells.
     pub fn reference_highlights(&self) -> Vec<RefHighlight> {
-        let Some(e) = self.editor.as_ref().filter(|e| e.is_formula()) else {
+        let Some(e) = self.editor.as_ref().filter(|e| e.may_be_formula()) else {
             return Vec::new();
         };
         self.formula_locale
@@ -69,7 +69,7 @@ impl GridState {
 
     /// F4: cycles the `$` markers of the reference at the caret.
     pub fn toggle_absolute(&mut self) {
-        let Some(e) = self.editor.as_mut().filter(|e| e.is_formula()) else {
+        let Some(e) = self.editor.as_mut().filter(|e| e.may_be_formula()) else {
             return;
         };
         let cursor = e.buffer.cursor().saturating_sub(1);
@@ -77,9 +77,9 @@ impl GridState {
             .formula_locale
             .toggle_absolute(&e.buffer.text()[1..], cursor)
         {
-            let mut buffer = TextBuffer::new(format!("={src}"));
-            buffer.move_to(caret + 1, false);
-            e.buffer = buffer;
+            let begins = &e.buffer.text()[..1];
+            let text = format!("{begins}{src}");
+            e.buffer.rewrite(text, caret + 1);
             e.point = None;
         }
     }
@@ -112,14 +112,17 @@ impl GridState {
         let Some(span) = self.function_completion().map(|c| c.span) else {
             return;
         };
-        self.edit_text(|b| b.replace(span, &format!("{name}(")));
+        self.edit_text(|b| {
+            b.end_step();
+            b.replace(span, &format!("{name}("));
+        });
     }
 
     /// The function call the caret is in: its name (in the formula
     /// language), its arguments, which one the caret is at and what the
     /// function does.
     pub fn call_hint(&self) -> Option<CallHint> {
-        let e = self.editor.as_ref().filter(|e| e.is_formula())?;
+        let e = self.editor.as_ref().filter(|e| e.may_be_formula())?;
         let locale = self.formula_locale;
         let call = locale.call_context(&e.buffer.text()[1..], e.buffer.cursor().checked_sub(1)?)?;
         let info = function_info(&call.name)?;
@@ -152,7 +155,9 @@ impl GridState {
         let typed = e.buffer.text();
         if typed.is_empty()
             || e.is_formula()
-            || typed.starts_with('\'')
+            // Excel suggests nothing after a sign, which would make a
+            // formula of the text suggested.
+            || typed.starts_with(['\'', '+', '-'])
             || e.buffer.cursor() != typed.len()
             || e.buffer.selection().is_some()
             || !matches!(CellValue::parse_input(typed), Some(CellValue::Text(_)))
@@ -216,10 +221,7 @@ impl GridState {
         };
         let rest: String = value.chars().skip(typed.chars().count()).collect();
         if let Some(e) = &mut self.editor {
-            let start = e.buffer.cursor();
-            e.buffer.insert(&rest);
-            let end = e.buffer.cursor();
-            e.buffer.select(start..end);
+            e.buffer.suggest(&rest);
         }
     }
 }
@@ -467,7 +469,7 @@ mod tests {
 
         // A syntax error is found in the invariant form and kept open.
         s.select(at("B1"), false);
-        s.type_text("=SUMME(1;");
+        s.type_text("=SUMME(");
         assert!(!s.commit());
         assert!(s.editor().is_some());
         s.cancel();

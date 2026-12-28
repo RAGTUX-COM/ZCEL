@@ -747,7 +747,7 @@ mod tests {
         s.select(at("A1"), false);
         s.select(at("C2"), true);
         assert_eq!(
-            s.sort_by_active(true),
+            s.sort_by_active(true, false),
             Err(SortError::MergedCells.message())
         );
     }

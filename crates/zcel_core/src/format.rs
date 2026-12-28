@@ -523,6 +523,11 @@ impl NumberFormat {
             return false;
         }
         let new = kind(typed);
+        // What is typed into the Text format stays text; what Replace puts
+        // there does not, and a date then shows as one.
+        if self.is_text() && matches!(new, Kind::Date | Kind::Time) {
+            return false;
+        }
         new == Kind::Number || new == kind(self) || (chosen && !TYPED.contains(&self.code()))
     }
 

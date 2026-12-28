@@ -10,7 +10,8 @@ use zcel_core::{Axis, CellInput, CellRef, MAX_COLS, MAX_ROWS, NumberFormat, Shee
 use super::links::LinkStep;
 use super::notes::NoteStep;
 use super::styling::FormatLayers;
-use super::{EditKind, GridState, MAX_TILED_EDITS, PART_OF_ARRAY};
+use super::validation::Resume;
+use super::{GridState, MAX_TILED_EDITS, PART_OF_ARRAY};
 
 impl GridState {
     /// Ctrl+Enter: writes the entry being typed into every selected cell
@@ -21,18 +22,13 @@ impl GridState {
     pub fn confirm_all(&mut self) {
         self.go_home_to_edit();
         self.correct_entry();
-        let Some(text) = self.entry_input() else {
+        let Some(text) = self.entered_input() else {
             return;
         };
-        if let Some(src) = text.strip_prefix('=')
-            && let Err(e) = self.book.check_formula(src)
-            && let Some(editor) = &mut self.editor
-        {
-            editor.kind = EditKind::Edit;
-            editor.point = None;
-            self.error = Some(e.to_string());
+        let Some(text) = self.mended_entry(text) else {
+            self.refused(Resume::All);
             return;
-        }
+        };
         // Every area selected is filled, as in Excel.
         let areas = self.areas();
         let cells: u64 = areas
@@ -49,9 +45,22 @@ impl GridState {
             return;
         }
         if !self.passes_validation(&text) {
+            self.refused(Resume::All);
             return;
         }
         let (sheet, active) = (self.sheet, self.active);
+        let others = self.entered_on_others(&text);
+        let input_at = |text: &str, to: CellRef| match text.strip_prefix('=') {
+            Some(src) => {
+                let (dr, dc) = (
+                    i64::from(to.row) - i64::from(active.row),
+                    i64::from(to.col) - i64::from(active.col),
+                );
+                format!("={}", shift_references(src, dr, dc))
+            }
+            None => text.to_owned(),
+        };
+        let mut cells: Vec<CellRef> = Vec::new();
         let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
         let each = areas.iter().flat_map(|a| {
             (a.start.row..=a.end.row)
@@ -64,17 +73,12 @@ impl GridState {
                 if self.merge_anchor(to) != to || (areas.len() > 1 && !seen.insert(to)) {
                     continue;
                 }
-                let input = match text.strip_prefix('=') {
-                    Some(src) => {
-                        let (dr, dc) = (
-                            i64::from(to.row) - i64::from(active.row),
-                            i64::from(to.col) - i64::from(active.col),
-                        );
-                        format!("={}", shift_references(src, dr, dc))
-                    }
-                    None => text.clone(),
-                };
-                if self.input(to).unwrap_or_default() != input {
+                let input = input_at(&text, to);
+                let holds = self.book.holds_input(sheet, to, &input)
+                    && (others.iter())
+                        .all(|(s, t)| self.book.holds_input(*s, to, &input_at(t, to)));
+                if !holds {
+                    cells.push(to);
                     edits.push((sheet, to, input));
                 }
             }
@@ -82,19 +86,24 @@ impl GridState {
         self.editor = None;
         self.error = None;
         self.clip = None;
-        let cells: Vec<CellRef> = edits.iter().map(|(_, at, _)| *at).collect();
         // The sheets grouped with this one take the entries too.
-        for sheet in self.group_others() {
-            let there = cells.iter().zip(&edits);
-            let there: Vec<_> = there.map(|(at, e)| (sheet, *at, e.2.clone())).collect();
-            edits.extend(there);
+        for (sheet, text) in others {
+            edits.extend(cells.iter().map(|at| (sheet, *at, input_at(&text, *at))));
         }
         let edits = edits
             .into_iter()
             .map(|(sheet, at, input)| (sheet, at, CellInput::Typed(input)))
             .collect();
+        let refusals = self.refusal_count();
         self.apply_entry(edits, None);
         self.all_entered(&cells);
+        // Over several cells a table's column keeps its other cells.
+        if let [at] = cells[..]
+            && self.selection_is_cell()
+            && self.refusal_count() == refusals
+        {
+            self.after_table_edit(self.sheet, at);
+        }
     }
 
     /// Ctrl+; and Ctrl+Shift+;: types today's date (`2026-11-09`) or the

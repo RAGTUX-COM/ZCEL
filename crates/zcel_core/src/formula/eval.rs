@@ -992,10 +992,14 @@ impl Eval<'_> {
     }
 
     fn unary(&self, op: UnaryOp, v: &Value) -> Result<Value> {
+        // A plus before a value changes nothing, not even text: `=+A1`.
+        if op == UnaryOp::Plus {
+            return v.clone().check();
+        }
         let n = v.to_number()?;
         Ok(match op {
             UnaryOp::Neg => Value::number(-n),
-            UnaryOp::Plus => Value::number(n),
+            UnaryOp::Plus => unreachable!("answered above"),
             UnaryOp::Percent => Value::number(n / 100.),
         })
     }

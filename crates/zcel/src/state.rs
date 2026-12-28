@@ -34,7 +34,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use zcel_core::formula::FormulaLocale;
+use zcel_core::formula::{FormulaLocale, Mended};
 use zcel_core::{
     Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue, ColWidth,
     Direction, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, NumberFormat,
@@ -61,6 +61,7 @@ pub use outline::{BarRect, BarShape, OutlineBar};
 
 use data::DataStep;
 pub use data::FilterKind;
+pub use sort_warning::SortScope;
 
 mod panes;
 mod scroll;
@@ -83,6 +84,7 @@ mod names;
 mod navigation;
 #[cfg(test)]
 mod sort_keys;
+mod sort_warning;
 
 pub use create_names::NamesMade;
 pub use names::NameInfo;
@@ -563,10 +565,6 @@ pub struct Editor {
 }
 
 impl Editor {
-    fn new(text: &str, kind: EditKind, home: (SheetId, CellRef)) -> Self {
-        Self::with_buffer(TextBuffer::new(text), kind, home)
-    }
-
     fn with_buffer(buffer: TextBuffer, kind: EditKind, home: (SheetId, CellRef)) -> Self {
         Self {
             buffer,
@@ -581,14 +579,20 @@ impl Editor {
         self.buffer.text().starts_with('=')
     }
 
+    /// Whether the entry may turn out to be a formula: begun with `=`, or
+    /// with a sign or `@`, which Excel gives the `=` when it is entered.
+    fn may_be_formula(&self) -> bool {
+        self.buffer.text().starts_with(['=', '+', '-', '@'])
+    }
+
     /// Whether a reference may be inserted at the caret: inside a formula,
     /// right after an operator, `(` or a list separator (`,` or `;`).
     fn wants_reference(&self) -> bool {
         let (before, _) = self.buffer.split_at_cursor();
-        before.starts_with('=')
-            && before
-                .trim_end()
-                .ends_with(['=', '(', ',', ';', '+', '-', '*', '/', '^', '&', '<', '>'])
+        let before = before.trim_end();
+        self.may_be_formula()
+            && (before == "@"
+                || before.ends_with(['=', '(', ',', ';', '+', '-', '*', '/', '^', '&', '<', '>']))
     }
 
     /// Points at `range` on `sheet` (`None`: the entry's own sheet):
@@ -611,6 +615,9 @@ impl Editor {
             None => self.buffer.cursor()..self.buffer.cursor(),
         };
         let end = at.start + text.len();
+        // Each reference pointed at is a step to undo, with what is typed
+        // after it.
+        self.buffer.end_step();
         self.buffer.replace(at.clone(), text);
         self.point = Some(Point {
             start: at.start,
@@ -728,6 +735,8 @@ pub struct GridState {
     custom_lists: Vec<Vec<String>>,
     /// What is corrected and done as entries are typed.
     autocorrect: zcel_core::autocorrect::AutoCorrect,
+    /// Set while an input method composes ([`GridState::set_composing`]).
+    composing: bool,
     /// How much larger than their natural size the cells of the sheet on
     /// screen are drawn.
     zoom: f32,
@@ -867,6 +876,7 @@ impl GridState {
             entered: Vec::new(),
             custom_lists: zcel_core::fill::default_lists(),
             autocorrect: zcel_core::autocorrect::AutoCorrect::default(),
+            composing: false,
             zoom: 1.,
             zooms: HashMap::new(),
             digit_width: 7.,
@@ -1451,6 +1461,7 @@ impl GridState {
             self.refuse(e.message());
             return;
         }
+        self.settle_columns(&mut change);
         if change.lines.is_none()
             && let Some(size) = change.size.take()
         {
@@ -1546,7 +1557,8 @@ impl GridState {
         {
             let invariant = self.formula_locale.delocalize_input(e.buffer.text());
             let text = locale.localize_input(&invariant).into_owned();
-            e.buffer = TextBuffer::new(text);
+            // What was typed before is in the other language: no undo.
+            e.buffer = TextBuffer::new(text).joining();
             e.point = None;
         }
         self.formula_locale = locale;
@@ -1557,6 +1569,62 @@ impl GridState {
     pub(super) fn entry_input(&self) -> Option<String> {
         let e = self.editor.as_ref()?;
         Some(self.typed_input(e.buffer.text()))
+    }
+
+    /// The entry being typed as the input it puts in the cell: text in a
+    /// cell formatted as Text, a formula when a sign or `@` begins one
+    /// (`+A1`), and else what it reads as.
+    pub(super) fn entered_input(&self) -> Option<String> {
+        let (sheet, at) = self.editor.as_ref()?.home;
+        Some(self.entered_on(sheet, at, self.entry_input()?))
+    }
+
+    /// What `typed`, an entry as [`GridState::entry_input`] gives it, puts
+    /// in the cell `at` of `sheet`.
+    fn entered_on(&self, sheet: SheetId, at: CellRef, typed: String) -> String {
+        if self.book.keeps_text(sheet, at) {
+            return self.book.placed_into(sheet, at, &typed);
+        }
+        // `-1/8%` is a number where percentages are shown.
+        let fraction = self.percent_fraction(sheet, at, &typed);
+        if fraction != typed {
+            return fraction;
+        }
+        self.signed_input(&typed).unwrap_or(typed)
+    }
+
+    /// What the entry in progress, `text` on its own sheet, is on each
+    /// sheet grouped with it: as in Excel each reads it by the format of
+    /// its own active cell, where one is Text and another is not.
+    pub(super) fn entered_on_others(&self, text: &str) -> Vec<(SheetId, String)> {
+        let (sheet, at) = (self.sheet, self.active);
+        let is_text = self.book.keeps_text(sheet, at);
+        (self.group_others().into_iter())
+            .map(|other| match self.entry_input() {
+                Some(typed) if self.book.keeps_text(other, at) != is_text => {
+                    (other, self.entered_on(other, at, typed))
+                }
+                _ => (other, text.to_owned()),
+            })
+            .collect()
+    }
+
+    /// The formula `typed`, begun with a sign or `@`, makes in the
+    /// language formulas are typed in (see [`Book::signed_formula`]).
+    fn signed_input(&self, typed: &str) -> Option<String> {
+        let is_text = matches!(CellValue::parse_input(typed), Some(CellValue::Text(_)));
+        if !is_text || !typed.starts_with(['+', '-', '@']) {
+            return None;
+        }
+        let invariant = self.typed_input(&format!("={typed}"));
+        let typed = invariant.strip_prefix('=')?;
+        self.book.signed_formula(typed).or_else(|| {
+            // `+SUM(A1` lacks what `=SUM(A1` may lack too.
+            match self.book.mend_formula(typed)? {
+                Mended::Closed(whole) => self.book.signed_formula(&whole),
+                Mended::Offered(_) => None,
+            }
+        })
     }
 
     /// Whether `at` is in a block a Ctrl+Shift+Enter formula fills whose
@@ -1607,14 +1675,18 @@ impl GridState {
     pub fn confirm_array(&mut self) {
         self.go_home_to_edit();
         self.correct_entry();
-        let Some(text) = self.entry_input() else {
+        let Some(text) = self.entered_input() else {
             self.confirm(true);
             return;
         };
-        if !text.starts_with('=') {
+        if !text.starts_with('=') || text == "=" {
             self.confirm(true);
             return;
         }
+        let Some(text) = self.mended_entry(text) else {
+            self.refused(Resume::Array);
+            return;
+        };
         let (sheet, range) = (self.sheet, self.selection());
         if range.start != self.active {
             self.error = Some("Select the block from its top-left cell to enter an array".into());
@@ -3159,11 +3231,16 @@ impl GridState {
 
     // ---- Editing ---------------------------------------------------------
 
+    /// Whether what is typed next is still being composed by an input
+    /// method: nothing is then corrected, added or completed.
+    pub fn set_composing(&mut self, composing: bool) {
+        self.composing = composing;
+    }
+
     /// Printable input: insert into the edit, or start one replacing the cell.
     pub fn type_text(&mut self, text: &str) {
-        if let Some(next) = text.chars().next() {
-            self.correct_word(Some(next));
-        }
+        let next = text.chars().next().filter(|_| !self.composing);
+        let correction = next.and_then(|next| self.correction(Some(next)));
         match &mut self.editor {
             Some(e) => {
                 if !e.steps_over_percent(text) {
@@ -3175,16 +3252,23 @@ impl GridState {
                 if self.refuse_entry(protection::AfterUnlock::Type(text.to_owned())) {
                     return;
                 }
-                self.editor = Some(Editor::new(
-                    text,
+                let held = self.held_buffer();
+                self.editor = Some(Editor::with_buffer(
+                    TextBuffer::typed_over(held, text),
                     EditKind::Enter,
                     (self.sheet, self.active),
                 ));
                 self.scroll_into_view(self.active);
             }
         }
-        self.enter_percent(text);
-        self.autocomplete_from_column();
+        // After the key, so that undo first takes the correction back.
+        if let (Some((range, to)), Some(e)) = (correction, &mut self.editor) {
+            e.buffer.correct(range, &to);
+        }
+        if !self.composing {
+            self.enter_percent(text);
+            self.autocomplete_from_column();
+        }
     }
 
     /// F2: edit the active cell in place, or toggle Enter/Edit while editing.
@@ -3201,6 +3285,14 @@ impl GridState {
         }
     }
 
+    /// What the active cell holds, as an entry begins with it. A cell of
+    /// rich text is edited in its runs.
+    pub(super) fn held_buffer(&self) -> TextBuffer {
+        let input = self.input(self.active).unwrap_or_default();
+        let text = self.shown_input(&input).into_owned();
+        self.edit_buffer(&text).joining()
+    }
+
     /// Double-click or formula bar click: edit the cell's existing content.
     pub fn begin_edit(&mut self) {
         match &mut self.editor {
@@ -3212,10 +3304,7 @@ impl GridState {
                 if self.refuse_entry(protection::AfterUnlock::Edit) {
                     return;
                 }
-                let input = self.input(self.active).unwrap_or_default();
-                let text = self.shown_input(&input).into_owned();
-                // A cell of rich text is edited in its runs.
-                let buffer = self.edit_buffer(&text);
+                let buffer = self.held_buffer();
                 self.editor = Some(Editor::with_buffer(
                     buffer,
                     EditKind::Edit,
@@ -3231,18 +3320,12 @@ impl GridState {
     pub fn commit(&mut self) -> bool {
         self.go_home_to_edit();
         self.correct_entry();
-        let Some(text) = self.entry_input() else {
+        let Some(text) = self.entered_input() else {
             return true;
         };
-        if let Some(src) = text.strip_prefix('=')
-            && let Err(e) = self.book.check_formula(src)
-            && let Some(editor) = &mut self.editor
-        {
-            editor.kind = EditKind::Edit;
-            editor.point = None;
-            self.error = Some(e.to_string());
+        let Some(text) = self.mended_entry(text) else {
             return false;
-        }
+        };
         if self.input(self.active).unwrap_or_default() != text
             && let Err(e) = self.type_links(&text)
             && let Some(editor) = &mut self.editor
@@ -3273,7 +3356,8 @@ impl GridState {
         let changes = self.input(self.active).unwrap_or_default() != text;
         if changes
             && !text.starts_with('=')
-            && let Some(renamed) = self.rename_pivot_label(&text)
+            && let Some(typed) = self.entry_input()
+            && let Some(renamed) = self.rename_pivot_label(&typed)
         {
             return match renamed {
                 Ok(()) => {
@@ -3307,13 +3391,14 @@ impl GridState {
         // An entry of text in runs goes in as rich text, and the cell
         // takes its first character's font.
         let rich = self.rich_commit(&text);
+        let (sheet, at) = (self.sheet, self.active);
+        let others = self.entered_on_others(&text);
         self.editor = None;
         self.error = None;
-        let (sheet, at) = (self.sheet, self.active);
         // An entry the cell already holds still goes to the sheets
         // grouped with this one that do not.
-        let differs = |sheet: SheetId| self.book.input(sheet, at).unwrap_or_default() != text;
-        let typed_changes = differs(sheet) || self.group_others().into_iter().any(differs);
+        let differs = |sheet, text: &str| !self.book.holds_input(sheet, at, text);
+        let typed_changes = differs(sheet, &text) || others.iter().any(|(s, t)| differs(*s, t));
         let now_rich = self.book.rich_text(sheet, at);
         let (input, mut patch, changes) = match rich {
             Some((CellInput::Rich(r), patch)) => {
@@ -3351,7 +3436,15 @@ impl GridState {
                 CellInput::Typed(typed)
             };
             // The sheets grouped with this one take the entry too.
-            let inputs = self.for_group(at, &input);
+            let mut inputs = vec![(sheet, at, input.clone())];
+            inputs.extend(others.into_iter().map(|(other, read)| {
+                let input = if read == text {
+                    input.clone()
+                } else {
+                    read.into()
+                };
+                (other, at, input)
+            }));
             match formats {
                 Some(_) => self.apply_inputs_with(inputs, formats),
                 None => self.apply_entry(inputs, None),
@@ -3359,9 +3452,6 @@ impl GridState {
             if self.refusal_count() != refusals {
                 return true;
             }
-            // A table beside the cell grows over it.
-            self.after_table_edit(sheet, at);
-            self.extend_formulas(sheet, at);
             self.entered(at, true);
         }
         if !patch.is_empty() {
@@ -3381,6 +3471,11 @@ impl GridState {
             }
         }
         if changes {
+            // A table beside the cell grows over it, and a table's column
+            // follows a formula, as steps of their own.
+            if !self.after_table_edit(sheet, at) {
+                self.extend_formulas(sheet, at);
+            }
             self.link_typed_address(sheet, at, &text);
         }
         true
@@ -3680,6 +3775,7 @@ impl GridState {
         }
         let view = self.view();
         let frozen = self.frozen();
+        let undo_len = self.undo.len();
         let undo = self.book.edit_lines(self.sheet, edit)?;
         self.revision += 1;
         self.follow_split(frozen);
@@ -3690,6 +3786,14 @@ impl GridState {
             lines: Some(LinesStep::Undo(Box::new(undo))),
             ..Change::at(view)
         });
+        if edit.insert && edit.axis == Axis::Rows {
+            let last = (edit.start + edit.count).min(MAX_ROWS) - 1;
+            let rows = CellRange::new(
+                CellRef::new(edit.start, 0),
+                CellRef::new(last, MAX_COLS - 1),
+            );
+            self.fill_new_rows(rows, undo_len);
+        }
         Ok(())
     }
 
@@ -3703,20 +3807,29 @@ impl GridState {
         self.revision += 1;
     }
 
-    /// Whether there is a change to revert, which the Undo button shows.
+    /// Whether there is a change to revert, which the Undo button shows:
+    /// of the entry while one is made.
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        match &self.editor {
+            Some(e) => e.buffer.can_undo(),
+            None => !self.undo.is_empty(),
+        }
     }
 
     /// Whether there is a reverted change to apply again.
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        match &self.editor {
+            Some(e) => e.buffer.can_redo(),
+            None => !self.redo.is_empty(),
+        }
     }
 
-    /// Reverts the last change, or abandons the edit in progress.
+    /// Reverts the last change: while an entry is made, of its text. With
+    /// all of that taken back the entry stays open, as Excel's does.
     pub fn undo(&mut self) {
-        if self.editor.is_some() {
-            self.cancel();
+        if let Some(e) = &mut self.editor {
+            e.buffer.undo();
+            e.point = None;
             return;
         }
         self.entered.clear();
@@ -3737,7 +3850,9 @@ impl GridState {
     }
 
     pub fn redo(&mut self) {
-        if self.editor.is_some() {
+        if let Some(e) = &mut self.editor {
+            e.buffer.redo();
+            e.point = None;
             return;
         }
         self.entered.clear();
@@ -4521,14 +4636,14 @@ mod tests {
     #[test]
     fn syntax_error_keeps_editor_open() {
         let mut s = state();
-        s.type_text("=SUM(1,");
+        s.type_text("=SUM(");
         s.confirm(true);
         assert_eq!(s.active(), at("A1"));
         assert_eq!(s.mode_label(), "Edit");
         assert!(s.error().is_some());
         s.select(at("C3"), false); // clicking away is refused too
         assert_eq!(s.active(), at("A1"));
-        s.type_text("2)");
+        s.type_text("1,2)");
         s.confirm(true);
         assert_eq!(s.value(at("A1")), Some(&CellValue::Number(3.0)));
         assert_eq!((s.active(), s.error()), (at("A2"), None));
@@ -4619,10 +4734,13 @@ mod tests {
         s.type_text("x");
         s.confirm(true);
         assert!(!s.can_redo());
-        // Undo while typing just abandons the edit.
+        // Undo while typing takes back what was typed and no more.
         s.type_text("y");
         s.undo();
-        assert_eq!(s.input(at("C2")), None);
+        assert_eq!(s.editor().map(|e| e.buffer.text()), Some(""));
+        assert_eq!(s.input(at("C1")).as_deref(), Some("x"));
+        assert!(!s.can_undo() && s.can_redo());
+        s.cancel();
         assert!(s.can_undo());
     }
 

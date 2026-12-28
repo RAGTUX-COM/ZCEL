@@ -249,6 +249,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   `(5)`, `1 1/2`, `5-Jan-24`. With a decimal comma chosen, Excel also
   reads the commas of a formula among the pieces as decimal ones; zcel
   takes the formula as it is written.
+- **Sort Warning.** zcel asks where Excel 16.0 was seen to, in its own
+  words. Rows of a sheet that is protected are asked about before the
+  sort is refused. A selection that is partly in a table is refused with
+  a message, where Excel greys the commands. A lone column of text whose
+  heading is text too is taken for all data, where Excel finds a heading
+  such as `N` over small letters.
 - **Remove Duplicates** compares text as Windows does for case and for
   the letters checked (ß and ss, æ and ae, œ and oe, the fi ligature,
   final sigma); other letters Windows takes for one another, and accents
@@ -465,18 +471,38 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   UTF-16 and Windows-1252 are offered. Saving writes UTF-8, with or
   without a byte order mark, never the system code page Excel's plain
   CSV type writes. Fields are always loaded as data, never as formulas.
-- **Cell entry.** Typed numbers, dates and times are read as Excel 365
-  reads them in English (United States), whatever the computer's
-  settings. Where they still differ: digits of other scripts (`٣`) stay
-  text; an entry starting with a sign or `@` that is not a number
-  (`+A1`) stays text in the window, where Excel makes a formula of it,
-  and Excel's corrections of a mistyped formula (`=1,000`, `-5$`) are not
-  made; `#BUSY!`, `#PYTHON!` and `#TIMEOUT!` are text; and the formula bar
-  may round a time that ends in exactly half a second to the other
-  second. Every known difference is in
-  `crates/zcel_core/src/entry/oracle/known.txt`.
-- **Number formats.** Typing into a Text-format cell does not store the
-  entry as text. The system's long date and time (`[$-F800]`,
+- **Cell entry.** Typed numbers, dates and times are read as Excel 365 reads
+  them in English (United States), whatever the computer's settings. Where
+  they still differ: digits of other scripts (`٣`) stay text; an entry
+  starting with a sign or `@` that makes no formula (`@ann`, `@A1`, `+49
+  (0) 30 123`) is text, where Excel refuses it with a message, and so is
+  one of which Excel makes a number or a formula by leaving something out:
+  a telephone number with spaces (`+49 30 123`, 4930123 in Excel), `-5$`,
+  `-1.2.3`, `+1,234+1`, `+SUM(A1))`; the list of functions does not open in an entry begun with
+  a sign; and of the mistyped formulas Excel corrects these are refused:
+  `=1**2` (100 in Excel), `=1+*2`, `=1 2`, `=A 1`, `=1A`, `=>1`, `=1.2.3`,
+  `="a"b"`, `=1,2`, `=SUM(1,2)A1`, and `=SUM(A1;A3)`, of which Excel makes
+  `A1:A3`. Text left open that holds more than letters, digits, spaces and
+  points is closed only after a question: Excel, whose questions were not
+  watched, ends it where its words do and drops the rest (`"">1` of
+  `">1`). `#BUSY!`,
+  `#PYTHON!` and `#TIMEOUT!` are text; and the formula bar may round a time
+  that ends in exactly half a second to the other second. Every known
+  difference is in `crates/zcel_core/src/entry/oracle/known.txt`.
+- **Text cells.** What is typed into a cell formatted as Text is text, as
+  in Excel. Text typed there stays text when the cell is given another
+  format and entered again (F2, Enter), where Excel then reads it: zcel
+  keeps the `'` that says it is text, and the formula bar shows it. In a
+  cell of the format `General;General;General;@` Excel keeps `007` as
+  text and zcel makes it 7. Typed in several sheets at once, `007` is `007` in one whose cell is
+  Text while the cell shown is not; Excel puts `7` there.
+- **Undo inside an entry.** The `%` that is added to a number in a
+  percentage cell goes with the number in one step, where Excel takes two.
+  Ctrl+Backspace deletes a word, as a step; in Excel it does nothing in an
+  entry. Each change of an argument in Function Arguments is a step. A
+  reference F4 changed is not selected when Undo brings it back. Of an
+  entry of several megabytes fewer than 200 steps are kept.
+- **Number formats.** The system's long date and time (`[$-F800]`,
   `[$-F400]`) show in the English (United States) patterns, whatever the
   computer's settings. Some of what Excel shows for codes that make
   little sense is not followed: a span of time beside a date (`d
@@ -533,9 +559,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel. One press draws at most 2,000 arrows. Trace
   Error follows one path. The arrows' colours and sizes are zcel's, not
   measured in Excel.
-  A table named without brackets (`=ROWS(Sales)`) is not understood by
-  formulas at all yet, so it has no precedents either. References to
-  other workbooks are not listed.
+  References to other workbooks are not listed.
 - **Goal Seek** has no Step and Pause in its status, as a search is done
   before it shows. Of 60 searches
   checked against Excel under 20 pairs of limits each, 52 end on
@@ -685,9 +709,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - The line under the Total row of Anova: Two-Factor With Replication is
     as wide as the table; Excel's follows the number of samples.
 - **Formats an entry keeps.** A number typed over `12%` keeps the
-  percentage, and so does the cell once cleared; Replace, Paste and the
-  other commands that write cells do not keep a format that came with
-  an entry in this way.
+  percentage, and so does the cell once cleared; Paste and the other
+  commands that write cells do not keep a format that came with an entry
+  in this way. Replace does.
 - **Flash Fill** runs when asked (Ctrl+E); it does not offer to fill while
   a column is typed. It takes the text cells show and learns words,
   numbers, what stands between punctuation, first letters, fixed places
@@ -1031,10 +1055,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a protected sheet refuses (fonts, fills, alignment, number formats,
   sorting and filtering, validation, outlines, tracing) is enabled in
   the ribbon and answered with a notice, where Excel greys it.
-- **Tables.** A formula typed over one cell of a calculated column
-  changes that cell alone; Excel gives the whole column the new formula.
-  Where a table is to move down for its header row and a
-  merged cell lies across its columns below, zcel refuses where Excel
+- **Tables.** With sheets grouped, an entry fills a table's column on the
+  sheet in view only; what Excel does was not measured. What named a
+  table or a column of it that was deleted keeps the name, shows an error
+  and is saved with it, where Excel writes `#REF!`; Excel opens such a
+  file without complaint. A table's name typed in other letters (`sales`) keeps them,
+  as names do, where Excel writes the table's own. Where a
+  table is to move down for its header row and a merged cell lies across its columns below, zcel refuses where Excel
   unmerges it. A table style's element takes a font style and colour, borders and a
   solid fill. What else a file's element has (a pattern or gradient
   fill, a border set to none over another element's) is saved as the
@@ -1744,8 +1771,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   an extension and numbers the points 1, 2, 3; zcel keeps it in the
   series. The caches of a range that did not change still go stale when
   the cells it reads are edited, until Excel redraws the chart.
-- **Copying a sheet** takes its charts, shapes and pictures along, and
-  its charts and sparklines read the copy where they read the original,
+- **Copying a sheet** takes its tables, charts, shapes and pictures
+  along. The tables get a new name, the old one with a number after it,
+  which is not always the number Excel would give. The
+  charts and sparklines read the copy where they read the original,
   as Excel's copies do. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.

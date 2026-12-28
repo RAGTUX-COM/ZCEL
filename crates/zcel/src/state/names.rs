@@ -98,7 +98,7 @@ impl GridState {
         Result<Expr, zcel_core::FormulaError>,
         Option<(SheetId, CellRange)>,
     ) {
-        let parsed = formula::parse_with(text, &|name| self.book.worksheet_by_name(name));
+        let parsed = self.parse_typed(text);
         let target = match &parsed {
             Ok(Expr::Ref(at)) => Some((self.sheet, CellRange::single(*at))),
             Ok(Expr::Range(r)) => Some((self.sheet, *r)),
@@ -109,15 +109,20 @@ impl GridState {
         (parsed, target)
     }
 
+    /// Reads a reference or a name typed where one is asked for.
+    fn parse_typed(&self, text: &str) -> Result<Expr, zcel_core::FormulaError> {
+        formula::parse_with(text, &|name| self.book.worksheet_by_name(name))
+    }
+
     /// The cells `text` stands for when it is references or names of
     /// cells, several joined as a formula joins its arguments
     /// (`A1,C3:D4,Totals`).
     fn typed_areas(&self, text: &str) -> Option<(SheetId, Vec<CellRange>)> {
         // Only in parentheses is a list of references one expression.
         let list = self.formula_locale.delocalize_list(text);
-        let sheet_named = |name: &str| self.book.worksheet_by_name(name);
-        let expr = formula::parse_with(text, &sheet_named)
-            .or_else(|_| formula::parse_with(&format!("({list})"), &sheet_named))
+        let expr = self
+            .parse_typed(text)
+            .or_else(|_| self.parse_typed(&format!("({list})")))
             .ok()?;
         self.book.areas_meant_by(self.sheet, &expr)
     }
@@ -127,6 +132,9 @@ impl GridState {
     fn go_to_typed(&mut self, (sheet, areas): (SheetId, Vec<CellRange>)) -> Result<(), String> {
         match areas[..] {
             [] => Err(INVALID.to_owned()),
+            [_] if self.book.sheet_visibility(sheet) != zcel_core::SheetVisibility::Visible => {
+                Err(INVALID.to_owned())
+            }
             [range] => {
                 self.switch_sheet(sheet);
                 self.select_range(range);
@@ -194,8 +202,9 @@ impl GridState {
 
     /// Acts on text typed in the name box: a reference (`C7`, `B2:D9`,
     /// `Sheet2!A1`), a name standing for cells, or several of them with
-    /// commas (`A1,C3`) selects them, on their sheet; a name not yet defined is defined, for the whole book, as the
-    /// selection. Returns why nothing happened otherwise.
+    /// commas (`A1,C3`) selects them, on their sheet; a name not yet
+    /// defined is defined, for the whole book, as the selection. Returns
+    /// why nothing happened otherwise.
     pub fn name_box_enter(&mut self, text: &str) -> Result<(), String> {
         let text = text.trim();
         if text.is_empty() || !self.commit() {
@@ -285,6 +294,13 @@ impl GridState {
     ) -> Result<(), String> {
         if !self.commit() {
             return Ok(());
+        }
+        if scope.is_none()
+            && self.book.name_formula(name, None).is_none()
+            && let Some(table) = self.book.table_named(name)
+        {
+            // A file with both is one Excel says is damaged.
+            return Err(format!("\"{}\" is already the name of a table", table.name));
         }
         self.type_links(&format!("={formula}"))?;
         // Excel makes one for the whole workbook the sheet's.
@@ -461,6 +477,43 @@ mod tests {
         // One area alone leaves no others behind.
         s.go_to_reference("B7").unwrap();
         assert_eq!(s.areas(), [range("B7", "B7")]);
+    }
+
+    #[test]
+    fn a_table_is_gone_to_by_its_name_alone_and_in_a_list() {
+        let mut s = state();
+        for (cell, input) in [("F1", "Region"), ("G1", "Units"), ("F2", "North")] {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s.insert_table(range("F1", "G3"), true).unwrap();
+        let name = s.book.tables()[0].name.clone();
+        let steps = s.undo_len();
+        s.define_name("Data", None, &name).unwrap();
+        s.select(at("A9"), false);
+        s.name_box_enter(&name.to_lowercase()).unwrap();
+        assert_eq!(s.areas(), [range("F2", "G3")]);
+        assert_eq!(s.undo_len(), steps + 1, "no name is defined");
+        s.go_to_reference(&format!("A1,{name}")).unwrap();
+        assert_eq!(s.areas(), [range("A1", "A1"), range("F2", "G3")]);
+        s.go_to_reference(&format!("{name}[Units]")).unwrap();
+        assert_eq!(s.areas(), [range("G2", "G3")]);
+        s.go_to_reference("Data").unwrap();
+        assert_eq!(s.areas(), [range("F2", "G3")]);
+        assert!(s.go_to_names().contains(&"Data".to_owned()));
+    }
+
+    #[test]
+    fn names_that_multiply_are_given_up_on() {
+        let mut s = state();
+        s.define_name("N_0", None, "Sheet1!$A$1,Sheet1!$C$1").unwrap();
+        for i in 1..60 {
+            let of = format!("N_{},N_{}", i - 1, i - 1);
+            s.define_name(&format!("N_{i}"), None, &of).unwrap();
+        }
+        assert!(s.go_to_reference("N_59").is_err());
+        s.go_to_reference("N_3").unwrap();
+        assert_eq!(s.areas().len(), 16);
+        assert!(!s.go_to_names().contains(&"N_59".to_owned()));
     }
 
     #[test]

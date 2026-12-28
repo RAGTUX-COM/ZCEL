@@ -286,7 +286,8 @@ impl GridState {
             return;
         }
         let home = (self.sheet, self.active);
-        self.editor = Some(Editor::new(&text, EditKind::Edit, home));
+        let buffer = TextBuffer::typed_over(self.held_buffer(), &text);
+        self.editor = Some(Editor::with_buffer(buffer, EditKind::Edit, home));
         self.scroll_into_view(self.active);
     }
 

@@ -1118,7 +1118,7 @@ impl GridState {
             if let Some(text) = text {
                 let text = text.strip_suffix('\n').unwrap_or(text);
                 let text = text.strip_suffix('\r').unwrap_or(text);
-                editor.buffer.insert(&text.replace("\r\n", "\n"));
+                editor.buffer.paste(&text.replace("\r\n", "\n"));
                 editor.point = None;
             }
             return Ok(None);
@@ -1176,6 +1176,11 @@ impl GridState {
         // Order matters: later edits to the same cell win.
         let mut edits: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
         let moving = clip.cut && clip.sheet.is_some();
+        let columns = if moving && clip.follow {
+            self.moved_columns(&clip, dest)
+        } else {
+            Vec::new()
+        };
         if moving && special.what.inputs() {
             if clip.follow {
                 edits.extend(self.moved_reference_edits(&clip, dest));
@@ -1276,6 +1281,7 @@ impl GridState {
             {
                 change.rules = rules;
             }
+            self.set_columns_in_last_step(columns, undo_len);
             for (name, scope, definition) in self.moved_names(&clip, dest) {
                 // Moved references always make a valid definition.
                 let _ = self.define_name(&name, scope, &definition);
@@ -1522,6 +1528,9 @@ impl GridState {
             .collect();
         let shown: HashMap<CellRef, &CellValue> =
             clip.shown.iter().map(|(at, v)| (*at, v)).collect();
+        // Text from another program is read by the cell it lands in; cells
+        // copied bring what they hold.
+        let from_text = clip.sheet.is_none() && clip.formats.is_none();
         let mut edits = Vec::new();
         for origin in origins {
             for from_row in clip.source.start.row..=clip.source.end.row {
@@ -1593,6 +1602,9 @@ impl GridState {
                         _ => (*input).to_owned(),
                     };
                     let input = match special.operation {
+                        Operation::None if from_text => {
+                            CellInput::Typed(self.book.placed_into(sheet, to, &input))
+                        }
                         Operation::None => {
                             let value = shown.get(&from).copied();
                             self.book.copied_input(input, value)
@@ -1790,6 +1802,38 @@ impl GridState {
             }
         }
         edits
+    }
+
+    /// The formulas tables have for their columns, following the cells cut
+    /// as their cells do, for [`GridState::set_columns_in_last_step`].
+    fn moved_columns(&self, clip: &Clip, dest: CellRange) -> Vec<(usize, usize, Option<String>)> {
+        let Some(source_sheet) = clip.sheet else {
+            return Vec::new();
+        };
+        let delta = (
+            i64::from(dest.start.row) - i64::from(clip.source.start.row),
+            i64::from(dest.start.col) - i64::from(clip.source.start.col),
+        );
+        let (book, dest_sheet) = (&self.book, self.sheet);
+        book.plan_moved_columns(|src, sheet| {
+            let on = |this: SheetId| {
+                move |prefix: Option<&str>| match prefix {
+                    None => sheet == this,
+                    Some(name) => book.sheet_by_name(name) == Some(this),
+                }
+            };
+            let dest_prefix = (dest_sheet != sheet).then(|| book.sheet_name(dest_sheet));
+            move_references_onto(
+                src,
+                &on(source_sheet),
+                clip.source,
+                delta,
+                dest_prefix,
+                None,
+                &on(dest_sheet),
+                dest,
+            )
+        })
     }
 
     /// A cut formula as it lands: references to other cut cells follow

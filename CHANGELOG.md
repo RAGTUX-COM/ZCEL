@@ -97,6 +97,34 @@ ordinary code changes meet the optimised build before a tag.
   all, in one undo step, and a double click fits them all; with the whole
   sheet selected, every one. A tip shows the width or height while
   dragging, in Excel's units and in pixels.
+- A formula typed without its last brackets or closing quote is entered
+  with them (`=SUM(A1:A9`), and for other slips (`==1+1`, `=SUM(1,2))`,
+  `=A1=>2`, `=2(3)`, `=1,000+2`, `=$5+1`, `=IF(A1,"yes)`) zcel offers the
+  formula it takes to be meant.
+- Sorting one column of a list no longer tears its rows apart unasked.
+  When data beside the selection would be left out, Sort A to Z, Z to A,
+  the Sort dialog and Remove Duplicates ask first, as Excel does:
+  expand the selection, or go on with it alone. In a table the whole
+  table is sorted, and a selection partly in a table is refused. A list
+  beside a table is sorted without it.
+- A sort takes pictures and shapes in one row along with the row, and
+  arrays in one row too. An array over several rows is no longer broken
+  up: the sort is refused, and so is Remove Duplicates.
+- A copied sheet has its tables, under new names, and its formulas read
+  them.
+- A formula changed in a calculated column of a table changes the whole
+  column, and one typed or pasted beside a table fills the new column.
+  A column is calculated when a formula was entered down all of it or
+  the file says so: cells that only happen to hold the same formula are
+  left alone. Rows and cells inserted in a table, and rows it gains when
+  resized, get the formula where they are empty. Undo takes back the fill first, then the table's growth, then the
+  entry. A column with a value typed over one of its cells keeps them
+  all, and new rows still get its formula. A new column with no
+  heading is Column1, or the next number free, as in Excel.
+- A table's name alone is its data in formulas and defined names:
+  `=ROWS(Sales)`, `=VLOOKUP(A1,Sales,2)`.
+- The Sort dialog calls the orders of dates Oldest to Newest and Newest
+  to Oldest, going by what most of the column's cells are.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature
@@ -946,6 +974,10 @@ ordinary code changes meet the optimised build before a tag.
   again. Ctrl+Shift+#, @ and $ give Excel's formats (`d-mmm-yy`,
   `h:mm AM/PM`, and currency with negative amounts red in parentheses).
   The keys on macOS are as they were.
+- Undo and Redo work inside an entry, in the cell and in the formula bar,
+  and in the text fields of the window: they take back a run of typing, a
+  deletion, a paste, a correction or a reference pointed at. Ctrl+Z no
+  longer throws the whole entry away; Escape does that.
 - On a scaled screen columns are as wide as Excel's: at 175% a column
   nobody has resized is 7% wider than before, and amounts that fit in
   Excel no longer show as hashes. The widths in your files are not
@@ -1118,6 +1150,25 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- An entry begun with `+` or `-`, or with `@` and a function, is a
+  formula, as in Excel: `+A1*2` is `=+A1*2` and `@SUM(A1)` is `=SUM(A1)`.
+  The arrow keys point at cells after such a sign.
+- `=+A1` shows the text of A1, or TRUE, where it was `#VALUE!` and 1.
+- `=` alone is text, as in Excel.
+- An entry made in several sheets at once is read in each by the format of
+  its cell: `007` stays text where that is Text, and is 7 elsewhere.
+- AutoCorrect puts no `€` or `©` into formulas such as `=2*(e)`.
+- `5%` typed into a cell that shows percentages is 5%, no longer the text
+  `5%%`, and AutoComplete goes on suggesting after the first letter, also
+  for text composed with an input method.
+- Cells formatted as Text keep what is typed into them: `007`, `1-2`,
+  `TRUE`, `=1+1` and long card numbers used to become numbers, dates and
+  formulas and lose digits. The same holds for text pasted from another
+  program, for one entry put in a whole selection with Ctrl+Enter, for
+  Flash Fill and for the items of a drop-down list. A cell
+  made Text afterwards becomes text when it is entered again.
+- Replace gives a cell the format of a date or an amount it makes, as
+  typing one does.
 - A width given to all columns of a sheet, or to 256 or more next to each
   other, is still there when the file is opened again; zcel saved it and
   then read past it, and the next save took it out of the file.
