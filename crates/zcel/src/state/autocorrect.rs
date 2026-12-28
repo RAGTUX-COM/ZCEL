@@ -51,6 +51,12 @@ impl GridState {
         // The `'` that keeps an entry text is no part of its first word.
         let skipped = usize::from(text.starts_with('\''));
         let (range, to) = self.autocorrect.correction(&text[skipped..], next)?;
+        // In what may be a formula only words are put right, as in Excel:
+        // `(e)` is a name in brackets there. After an `@` nothing is.
+        let word = text[skipped..][range.clone()].starts_with(char::is_alphabetic);
+        if text.starts_with('@') || e.may_be_formula() && !word {
+            return None;
+        }
         Some((range.start + skipped..range.end + skipped, to))
     }
 
@@ -62,9 +68,9 @@ impl GridState {
         };
         let text = e.buffer.text();
         let after = text[e.buffer.cursor()..].chars().next();
-        if after.is_none_or(|c| !c.is_alphanumeric())
-            && self.book.input(e.home.0, e.home.1).as_deref() != Some(text)
-        {
+        // Entered again as it was, nothing in it was typed.
+        let held = self.book.edit_text(e.home.0, e.home.1).unwrap_or_default();
+        if after.is_none_or(|c| !c.is_alphanumeric()) && self.shown_input(&held) != text {
             let correction = self.correction(None);
             if let (Some((range, to)), Some(e)) = (correction, &mut self.editor) {
                 e.buffer.correct(range, &to);

@@ -40,6 +40,10 @@ pub struct TextBuffer {
 /// The most steps an entry can be taken back.
 const MAX_STEPS: usize = 200;
 
+/// The most bytes of text the steps may hold together, as each holds all of
+/// what the buffer held; the last step is kept however long it is.
+const MAX_HELD: usize = 32 << 20;
+
 /// What a buffer held at some moment, to go back to.
 #[derive(Debug)]
 struct Moment {
@@ -115,8 +119,10 @@ impl TextBuffer {
 
     /// A buffer for a cell's entry that holds `text`, typed in place of
     /// all of `held`, which undo brings back.
-    pub fn typed_over(held: Self, text: &str) -> Self {
+    pub fn typed_over(mut held: Self, text: &str) -> Self {
         let mut b = Self::new(text).joining();
+        // Brought back, it is selected, as in Excel.
+        held.select_all();
         b.history.undo.push(Arc::new(held.moment()));
         b.history.run = Run::Typing;
         b
@@ -179,8 +185,13 @@ impl TextBuffer {
         if self.history.undo.len() == MAX_STEPS {
             self.history.undo.remove(0);
         }
-        let now = Arc::new(self.moment());
-        self.history.undo.push(now);
+        let now = self.moment();
+        let steps = &mut self.history.undo;
+        let mut held = now.text.len() + steps.iter().map(|m| m.text.len()).sum::<usize>();
+        while held > MAX_HELD && !steps.is_empty() {
+            held -= steps.remove(0).text.len();
+        }
+        steps.push(Arc::new(now));
     }
 
     /// Makes the next change a step of its own, whatever came before it.
@@ -543,8 +554,13 @@ impl TextBuffer {
         if let Some(range) = self.selection() {
             self.replace(range, "");
         } else {
+            // Undo brings the character back selected, as in Excel.
+            let at = self.cursor;
             let next = self.next_boundary();
-            self.splice(self.cursor..next, "");
+            if next > at {
+                (self.anchor, self.cursor) = (Some(at), next);
+                self.replace(at..next, "");
+            }
             self.anchor = None;
         }
         self.end_step();
@@ -1133,5 +1149,24 @@ mod tests {
             undone += 1;
         }
         assert_eq!((undone, b.text().len()), (MAX_STEPS, 50));
+    }
+
+    #[test]
+    fn long_text_is_kept_in_fewer_steps() {
+        // Each step holds the whole text: 200 of these were 2 GB.
+        let mut b = TextBuffer::new("x".repeat(10 << 20));
+        for _ in 0..20 {
+            b.paste("y");
+        }
+        let held: usize = b.history.undo.iter().map(|m| m.text.len()).sum();
+        assert!(held <= MAX_HELD);
+        assert!(b.undo() && b.undo());
+        assert_eq!(b.text().len(), (10 << 20) + 18);
+        // What a cell can hold has all its steps.
+        let mut b = TextBuffer::new("\u{732b}".repeat(32_767));
+        for _ in 0..MAX_STEPS {
+            b.paste("y");
+        }
+        assert_eq!(b.history.undo.len(), MAX_STEPS);
     }
 }

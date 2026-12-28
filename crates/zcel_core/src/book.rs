@@ -1497,6 +1497,22 @@ impl Book {
     pub fn check_formula(&self, src: &str) -> Result<(), FormulaError> {
         let expr = self.parse_entry(src)?;
         self.check_tables(&expr)?;
+        // `$5` reads as a name, which none can be: it was meant as an amount.
+        let mut amount = None;
+        expr.for_each_name(&mut |_, name| {
+            if name
+                .strip_prefix('$')
+                .is_some_and(|n| n.is_empty() || n.starts_with(|c: char| c.is_ascii_digit()))
+            {
+                amount.get_or_insert_with(|| name.to_owned());
+            }
+        });
+        if let Some(name) = amount {
+            return Err(FormulaError {
+                message: format!("\"{name}\" is not a name; type an amount without its $"),
+                at: src.find(&name).unwrap_or_default(),
+            });
+        }
         formula::check_references(&expr)
     }
 
@@ -1636,16 +1652,6 @@ impl Book {
     pub fn signed_formula(&self, input: &str) -> Option<String> {
         let formula = crate::entry::signed_formula(input)?;
         let expr = formula::parse_with(&formula[1..], &|name| self.worksheet_by_name(name)).ok()?;
-        // `@ann` is someone's name, which Excel refuses to take.
-        if input.starts_with('@')
-            && let formula::Expr::Name(name) = &expr
-            && !self
-                .names()
-                .iter()
-                .any(|n| n.name().eq_ignore_ascii_case(name))
-        {
-            return None;
-        }
         (crate::entry::is_meant(&expr) && self.check_tables(&expr).is_ok()).then_some(formula)
     }
 
@@ -1862,6 +1868,8 @@ impl Book {
         input: &str,
     ) -> Result<Option<(Content, Option<NumberFormat>)>, FormulaError> {
         Ok(match input.strip_prefix('=') {
+            // Nothing after it: the sign itself, as in Excel.
+            Some("") => Some((Content::Value(CellValue::Text(input.to_owned())), None)),
             Some(src) => {
                 let expr = self.parse_entry(src)?;
                 self.check_tables(&expr)?;

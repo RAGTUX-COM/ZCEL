@@ -37,10 +37,24 @@ impl Book {
         }
     }
 
+    /// Whether entering `input` leaves the cell as it is: it holds what
+    /// `input` puts there, or in the Text format the same text.
+    pub fn holds_input(&self, sheet: SheetId, at: CellRef, input: &str) -> bool {
+        self.input(sheet, at).unwrap_or_default() == input
+            || self.keeps_text(sheet, at)
+                && !self.is_formula(sheet, at)
+                && matches!(self.get(sheet, at), Some(CellValue::Text(t))
+                    if t == input.strip_prefix('\'').unwrap_or(input))
+    }
+
     /// What `src`, a formula without its `=` that
     /// [`Book::check_formula`] refuses, was likely meant to be.
     pub fn mend_formula(&self, src: &str) -> Option<Mended> {
-        mend(src, &|src| self.check_formula(src).is_ok())
+        let good = |src: &str| self.check_formula(src).is_ok();
+        if good(src) {
+            return None;
+        }
+        mend(src, &good)
     }
 
     /// The text of a cell without the `'` that zcel keeps it text by, where

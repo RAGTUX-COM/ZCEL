@@ -589,7 +589,9 @@ fn the_arrows_point_after_a_sign(cx: &mut TestAppContext) {
     for (keys, shown, held) in [
         ("+", "+C2", "=+C2"),
         ("-", "-C2", "=-C2"),
-        ("@", "@C2", "=C2"),
+        // Pointed at in Excel too, which then refuses the entry: only a
+        // function makes a formula after an `@`.
+        ("@", "@C2", "@C2"),
         ("@SUM(", "@SUM(C2", "=SUM(C2)"),
     ] {
         go(&wb, vcx, "C3");
@@ -870,4 +872,302 @@ fn a_formula_left_open_is_closed_and_a_slip_is_asked_about(cx: &mut TestAppConte
     vcx.run_until_parked();
     assert!(!vcx.has_pending_prompt());
     assert_eq!(entry(&wb, vcx).as_deref(), Some("=SUM("));
+}
+
+/// What Excel refuses to make a formula of stays text, most of all where
+/// it would silently be another cell's value (`@bob5`).
+#[gpui::test]
+fn words_after_a_sign_stay_as_they_are_typed(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    for keys in [
+        "@bob5",
+        "@A5:A6",
+        "@ann smith",
+        "@ann+1",
+        "@ann(1)",
+        "- milk and eggs",
+        "-(a b) c",
+    ] {
+        go(&wb, vcx, "C3");
+        vcx.simulate_input(keys);
+        vcx.simulate_keystrokes("enter");
+        assert_eq!(value(&wb, vcx, "C3"), text(keys));
+        assert!(!vcx.has_pending_prompt());
+    }
+    // Nor is a text above suggested after a sign, and a formula of it made.
+    fill(&wb, vcx, &[("E1", "'- milk")]);
+    go(&wb, vcx, "E2");
+    vcx.simulate_input("- m");
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("- m"));
+    vcx.simulate_keystrokes("escape");
+    // In a formula words are put right, and names in brackets are not signs.
+    for (keys, shown) in [
+        ("=(e)*2 ", "=(e)*2 "),
+        ("=1*(c) ", "=1*(c) "),
+        ("-teh ", "-the "),
+        ("@teh ", "@teh "),
+        ("see (c) ", "see \u{a9} "),
+    ] {
+        go(&wb, vcx, "G1");
+        vcx.simulate_input(keys);
+        assert_eq!(entry(&wb, vcx).as_deref(), Some(shown));
+        vcx.simulate_keystrokes("escape");
+    }
+}
+
+/// A plus before a cell of text shows the text, which `+A1` would else
+/// turn into an error, and a lone `=` is text.
+#[gpui::test]
+fn a_plus_changes_nothing_and_an_equals_sign_is_text(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    fill(&wb, vcx, &[("A1", "name"), ("A2", "TRUE")]);
+    for (keys, held) in [
+        ("+A1", text("name")),
+        ("+A2", Some(CellValue::Bool(true))),
+        ("+A9", number(0.)),
+        ("=", text("=")),
+    ] {
+        for end in ["enter", primary("enter")] {
+            go(&wb, vcx, "C1");
+            vcx.simulate_input(keys);
+            vcx.simulate_keystrokes(end);
+            assert_eq!(value(&wb, vcx, "C1"), held, "{keys} {end}");
+        }
+    }
+    assert_eq!(bar(&wb, vcx, "C1"), "=");
+    let before = steps(&wb, vcx);
+    go(&wb, vcx, "C1");
+    vcx.simulate_keystrokes("f2 enter");
+    assert_eq!(value(&wb, vcx, "C1"), text("="));
+    assert_eq!(steps(&wb, vcx), before);
+}
+
+/// Text left open that took in a bracket used to be entered without a
+/// word, as `COUNTIF(A1:A3,">1)")`, which counts nothing.
+#[gpui::test]
+fn text_that_may_have_been_meant_shorter_is_asked_about(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    for (keys, offered) in [
+        ("=COUNTIF(A1:A3,\">1)", "=COUNTIF(A1:A3,\">1\")"),
+        ("=IFERROR(1/0,\"none)", "=IFERROR(1/0,\"none\")"),
+        ("=$5+1", "=5+1"),
+    ] {
+        go(&wb, vcx, "C1");
+        vcx.simulate_input(keys);
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let (_, detail) = vcx.pending_prompt().expect("a question");
+        assert_eq!(detail, offered);
+        vcx.simulate_prompt_answer("Yes");
+        vcx.run_until_parked();
+        assert_eq!(bar(&wb, vcx, "C1"), offered);
+    }
+}
+
+/// An entry that a rule asks about fills all of the selection once it is
+/// kept, whichever key entered it.
+#[gpui::test]
+fn an_entry_kept_after_ctrl_enter_fills_the_selection(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    go(&wb, vcx, "B1:B3");
+    wb.update(vcx, |wb, _| {
+        let whole = DataValidation {
+            formula1: "1".into(),
+            formula2: "10".into(),
+            error_style: zcel_core::ErrorStyle::Warning,
+            ..DataValidation::new(ValidationKind::WholeNumber)
+        };
+        wb.state.set_validation(whole).unwrap();
+    });
+    let before = steps(&wb, vcx);
+    // The formula lacks its bracket, too.
+    for (keys, held) in [("50", 50.), ("=SUM(40,2", 42.)] {
+        go(&wb, vcx, "B1:B3");
+        vcx.simulate_input(keys);
+        vcx.simulate_keystrokes(primary("enter"));
+        vcx.run_until_parked();
+        assert!(vcx.has_pending_prompt());
+        vcx.simulate_prompt_answer("Yes");
+        vcx.run_until_parked();
+        for cell in ["B1", "B2", "B3"] {
+            assert_eq!(value(&wb, vcx, cell), number(held), "{cell}");
+        }
+        assert_eq!(entry(&wb, vcx), None);
+    }
+    assert_eq!(steps(&wb, vcx), before + 2);
+    // No goes back to the entry, and nothing is filled.
+    go(&wb, vcx, "B1:B3");
+    vcx.simulate_input("60");
+    vcx.simulate_keystrokes(primary("enter"));
+    vcx.run_until_parked();
+    vcx.simulate_prompt_answer("No");
+    vcx.run_until_parked();
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("60"));
+    assert_eq!(value(&wb, vcx, "B2"), number(42.));
+}
+
+/// Each sheet of a group reads the entry by its own cell's format.
+#[gpui::test]
+fn sheets_grouped_read_an_entry_by_their_own_formats(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    let (first, second) = wb.update(vcx, |wb, _| {
+        let first = wb.state.sheet();
+        wb.state.add_sheet();
+        let second = wb.state.sheet();
+        let book = &mut wb.state.book;
+        book.set_format(second, range("B2"), NumberFormat::new("@"));
+        book.set_format(first, range("B3"), NumberFormat::new("@"));
+        wb.state.switch_sheet(first);
+        wb.state.ctrl_click_sheet(second);
+        (first, second)
+    });
+    let held = |vcx: &mut VisualTestContext, sheet, cell| {
+        wb.read_with(vcx, |wb, _| wb.state.book.get(sheet, at(cell)).cloned())
+    };
+    let before = steps(&wb, vcx);
+    go(&wb, vcx, "B2");
+    vcx.simulate_input("007");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(held(vcx, first, "B2"), number(7.));
+    assert_eq!(held(vcx, second, "B2"), text("007"));
+    go(&wb, vcx, "B3");
+    vcx.simulate_input("007");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(held(vcx, first, "B3"), text("007"));
+    assert_eq!(held(vcx, second, "B3"), number(7.));
+    // With Ctrl+Enter the active cell of each sheet decides for the rest.
+    go(&wb, vcx, "B2:C2");
+    vcx.simulate_input("008");
+    vcx.simulate_keystrokes(primary("enter"));
+    assert_eq!(held(vcx, first, "C2"), number(8.));
+    assert_eq!(held(vcx, second, "C2"), text("008"));
+    // Held here already, it still goes to the other sheet.
+    wb.update(vcx, |wb, _| {
+        wb.state.book.apply(&[(second, at("B2"), String::new())]);
+    });
+    vcx.simulate_input("008");
+    vcx.simulate_keystrokes(primary("enter"));
+    assert_eq!(held(vcx, second, "B2"), text("008"));
+    assert_eq!(steps(&wb, vcx), before + 4);
+}
+
+/// What Undo brings back is selected where Excel has it so: a letter
+/// Delete took and what was typed over, not what Backspace took.
+#[gpui::test]
+fn undo_puts_the_caret_and_the_selection_where_they_were(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    for (held, keys, shown) in [
+        ("one two", "{f2} {home} a ^z q", "qone two"),
+        ("one two", "{f2} {home} a ^z ^y q", "aqone two"),
+        ("one two", "{f2} {home} {delete} ^z q", "qne two"),
+        ("one", "{f2} {home} {delete} {delete} ^z ^z q", "qne"),
+        ("one", "{f2} {home} {delete} ^z ^y q", "qne"),
+        ("one", "{f2} {shift-left} {shift-left} w ^z q", "oq"),
+        ("one", "{f2} {shift-left} {shift-left} {delete} ^z q", "oq"),
+        (
+            "one",
+            "{f2} {shift-left} {shift-left} {backspace} ^z q",
+            "oq",
+        ),
+        ("one", "{f2} {backspace} ^z q", "oneq"),
+        ("one", "{f2} {backspace} {backspace} ^z q", "oneq"),
+        ("keep", "x ^z q", "q"),
+        ("keep", "x ^z ^y q", "xq"),
+    ] {
+        fill(&wb, vcx, &[("C3", held)]);
+        go(&wb, vcx, "C3");
+        for key in keys.split(' ') {
+            match key {
+                "^z" => vcx.simulate_keystrokes(primary("z")),
+                "^y" => vcx.simulate_keystrokes(primary("y")),
+                k if k.starts_with('{') => {
+                    vcx.simulate_keystrokes(k.trim_matches(['{', '}']));
+                }
+                k => vcx.simulate_input(k),
+            }
+        }
+        assert_eq!(entry(&wb, vcx).as_deref(), Some(shown), "{held}: {keys}");
+        vcx.simulate_keystrokes("escape");
+    }
+}
+
+/// Undo while an input method composes takes away the text it marked: the
+/// next it sends goes to the caret, not to where that text was.
+#[gpui::test]
+fn undo_amid_a_composition_leaves_no_mark(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    fill(&wb, vcx, &[("A1", "\u{e9}\u{e9}")]);
+    go(&wb, vcx, "A1");
+    vcx.simulate_keystrokes("f2 home");
+    let compose = |vcx: &mut VisualTestContext, s: &str| {
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.replace_and_mark_text_in_range(None, s, Some(1..1), window, cx);
+        });
+    };
+    compose(vcx, "k");
+    vcx.simulate_keystrokes(primary("z"));
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("\u{e9}\u{e9}"));
+    compose(vcx, "g");
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("g\u{e9}\u{e9}"));
+}
+
+/// F2 and Enter change nothing in what a cell holds, corrections included,
+/// whatever its format is and whether it was entered in that format.
+#[gpui::test]
+fn entered_again_a_text_is_left_as_it_is(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    fill(
+        &wb,
+        vcx,
+        &[
+            ("A1", "'=teh"),
+            ("A2", "teh"),
+            ("A3", "'007"),
+            ("A4", "'- x"),
+        ],
+    );
+    for code in ["General", "@"] {
+        format(&wb, vcx, "A1:A4", code);
+        let before = steps(&wb, vcx);
+        for (cell, held) in [("A1", "=teh"), ("A2", "teh"), ("A3", "007"), ("A4", "- x")] {
+            go(&wb, vcx, cell);
+            vcx.simulate_keystrokes("f2 enter");
+            assert_eq!(value(&wb, vcx, cell), text(held), "{code}");
+        }
+        assert_eq!(steps(&wb, vcx), before);
+    }
+}
+
+/// Brackets are closed and mistakes shown in the language formulas are
+/// typed in, and a text left open keeps its own separators.
+#[gpui::test]
+fn a_formula_in_another_language_is_mended_in_it(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    wb.update(vcx, |wb, _| {
+        let german = zcel_core::formula::FormulaLocale::from_tag("de").unwrap();
+        wb.state.set_formula_locale(german);
+    });
+    for (keys, asked, input) in [
+        ("=SUMME(1,5;2", None, "=SUM(1.5,2)"),
+        (
+            "=\"x\"&\"a;b 1,5",
+            Some("=\"x\"&\"a;b 1,5\""),
+            "=\"x\"&\"a;b 1,5\"",
+        ),
+        ("=SUMME(1,5;2))", Some("=SUMME(1,5;2)"), "=SUM(1.5,2)"),
+        ("-SUMME(1,5;2", None, "=-SUM(1.5,2)"),
+        ("-5,5", None, "-5,5"),
+    ] {
+        go(&wb, vcx, "C1");
+        vcx.simulate_input(keys);
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        let prompt = vcx.pending_prompt().map(|(_, detail)| detail);
+        assert_eq!(prompt.as_deref(), asked, "{keys}");
+        if asked.is_some() {
+            vcx.simulate_prompt_answer("Yes");
+            vcx.run_until_parked();
+        }
+        assert_eq!(bar(&wb, vcx, "C1"), input);
+    }
 }

@@ -1039,6 +1039,7 @@ impl Workbook {
             .text_of(target)
             .is_some_and(|b| if back { b.can_undo() } else { b.can_redo() });
         if can {
+            self.marked = None;
             self.edit_text_of(target, cx, |b| {
                 if back {
                     b.undo()
@@ -1190,9 +1191,8 @@ impl EntityInputHandler for Workbook {
     ) -> Option<Range<usize>> {
         let b = self.text_of(self.focused_text(window)?)?;
         let m = self.marked.clone()?;
-        if m.end > b.text().len() {
-            return None;
-        }
+        // Undo may have taken away what was composed.
+        b.text().get(m.clone())?;
         Some(b.utf16_of_byte(m.start)..b.utf16_of_byte(m.end))
     }
 
@@ -1224,7 +1224,7 @@ impl EntityInputHandler for Workbook {
         let marked = self.marked.take();
         let mut range = match (&range_utf16, self.text_of(target)) {
             (Some(r), Some(b)) => Some(b.byte_of_utf16(r.start)..b.byte_of_utf16(r.end)),
-            (None, Some(b)) => marked.filter(|m| m.end <= b.text().len()),
+            (None, Some(b)) => marked.filter(|m| b.text().get(m.clone()).is_some()),
             (_, None) => None,
         };
         // What an input method was composing in a cell is typed once it is
@@ -1257,7 +1257,7 @@ impl EntityInputHandler for Workbook {
         let range = match (range_utf16, self.text_of(target)) {
             (Some(r), Some(b)) => Some(b.byte_of_utf16(r.start)..b.byte_of_utf16(r.end)),
             (None, Some(b)) => marked
-                .filter(|m| m.end <= b.text().len())
+                .filter(|m| b.text().get(m.clone()).is_some())
                 .or_else(|| b.selection().or(Some(b.cursor()..b.cursor()))),
             (_, None) => None,
         };

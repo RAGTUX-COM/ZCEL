@@ -30,6 +30,7 @@ pub use catalog::{Category, FunctionInfo, function_info, functions};
 pub use external::{
     ExternalPlace, ExternalRead, book_file_name, external_reads, map_external_books, map_externals,
 };
+pub(crate) use functions::is_function;
 pub use legacy::{NameIsMany, with_implicit_intersections};
 pub use locale::FormulaLocale;
 pub use mend::Mended;

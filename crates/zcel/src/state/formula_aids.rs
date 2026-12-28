@@ -155,7 +155,9 @@ impl GridState {
         let typed = e.buffer.text();
         if typed.is_empty()
             || e.is_formula()
-            || typed.starts_with('\'')
+            // Excel suggests nothing after a sign, which would make a
+            // formula of the text suggested.
+            || typed.starts_with(['\'', '+', '-'])
             || e.buffer.cursor() != typed.len()
             || e.buffer.selection().is_some()
             || !matches!(CellValue::parse_input(typed), Some(CellValue::Text(_)))

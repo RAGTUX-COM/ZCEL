@@ -49,6 +49,18 @@ impl GridState {
             return;
         }
         let (sheet, active) = (self.sheet, self.active);
+        let others = self.entered_on_others(&text);
+        let input_at = |text: &str, to: CellRef| match text.strip_prefix('=') {
+            Some(src) => {
+                let (dr, dc) = (
+                    i64::from(to.row) - i64::from(active.row),
+                    i64::from(to.col) - i64::from(active.col),
+                );
+                format!("={}", shift_references(src, dr, dc))
+            }
+            None => text.to_owned(),
+        };
+        let mut cells: Vec<CellRef> = Vec::new();
         let mut edits: Vec<(SheetId, CellRef, String)> = Vec::new();
         let each = areas.iter().flat_map(|a| {
             (a.start.row..=a.end.row)
@@ -61,17 +73,12 @@ impl GridState {
                 if self.merge_anchor(to) != to || (areas.len() > 1 && !seen.insert(to)) {
                     continue;
                 }
-                let input = match text.strip_prefix('=') {
-                    Some(src) => {
-                        let (dr, dc) = (
-                            i64::from(to.row) - i64::from(active.row),
-                            i64::from(to.col) - i64::from(active.col),
-                        );
-                        format!("={}", shift_references(src, dr, dc))
-                    }
-                    None => text.clone(),
-                };
-                if self.input(to).unwrap_or_default() != input {
+                let input = input_at(&text, to);
+                let holds = self.book.holds_input(sheet, to, &input)
+                    && (others.iter())
+                        .all(|(s, t)| self.book.holds_input(*s, to, &input_at(t, to)));
+                if !holds {
+                    cells.push(to);
                     edits.push((sheet, to, input));
                 }
             }
@@ -79,12 +86,9 @@ impl GridState {
         self.editor = None;
         self.error = None;
         self.clip = None;
-        let cells: Vec<CellRef> = edits.iter().map(|(_, at, _)| *at).collect();
         // The sheets grouped with this one take the entries too.
-        for sheet in self.group_others() {
-            let there = cells.iter().zip(&edits);
-            let there: Vec<_> = there.map(|(at, e)| (sheet, *at, e.2.clone())).collect();
-            edits.extend(there);
+        for (sheet, text) in others {
+            edits.extend(cells.iter().map(|at| (sheet, *at, input_at(&text, *at))));
         }
         let edits = edits
             .into_iter()

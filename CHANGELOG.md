@@ -78,8 +78,8 @@ ordinary code changes meet the optimised build before a tag.
 
 - A formula typed without its last brackets or closing quote is entered
   with them (`=SUM(A1:A9`), and for other slips (`==1+1`, `=SUM(1,2))`,
-  `=A1=>2`, `=2(3)`, `=1,000+2`) zcel offers the formula it takes to be
-  meant.
+  `=A1=>2`, `=2(3)`, `=1,000+2`, `=$5+1`, `=IF(A1,"yes)`) zcel offers the
+  formula it takes to be meant.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature
@@ -1074,9 +1074,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
-- An entry begun with `+`, `-` or `@` is a formula, as in Excel: `+A1*2`
-  is `=+A1*2` and `@SUM(A1)` is `=SUM(A1)`. The arrow keys point at cells
-  after such a sign.
+- An entry begun with `+` or `-`, or with `@` and a function, is a
+  formula, as in Excel: `+A1*2` is `=+A1*2` and `@SUM(A1)` is `=SUM(A1)`.
+  The arrow keys point at cells after such a sign.
+- `=+A1` shows the text of A1, or TRUE, where it was `#VALUE!` and 1.
+- `=` alone is text, as in Excel.
+- An entry made in several sheets at once is read in each by the format of
+  its cell: `007` stays text where that is Text, and is 7 elsewhere.
+- AutoCorrect puts no `€` or `©` into formulas such as `=2*(e)`.
 - `5%` typed into a cell that shows percentages is 5%, no longer the text
   `5%%`, and AutoComplete goes on suggesting after the first letter, also
   for text composed with an input method.

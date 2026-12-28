@@ -1528,16 +1528,37 @@ impl GridState {
     /// (`+A1`), and else what it reads as.
     pub(super) fn entered_input(&self) -> Option<String> {
         let (sheet, at) = self.editor.as_ref()?.home;
-        let typed = self.entry_input()?;
+        Some(self.entered_on(sheet, at, self.entry_input()?))
+    }
+
+    /// What `typed`, an entry as [`GridState::entry_input`] gives it, puts
+    /// in the cell `at` of `sheet`.
+    fn entered_on(&self, sheet: SheetId, at: CellRef, typed: String) -> String {
         if self.book.keeps_text(sheet, at) {
-            return Some(self.book.placed_into(sheet, at, &typed));
+            return self.book.placed_into(sheet, at, &typed);
         }
         // `-1/8%` is a number where percentages are shown.
         let fraction = self.percent_fraction(sheet, at, &typed);
         if fraction != typed {
-            return Some(fraction);
+            return fraction;
         }
-        Some(self.signed_input(&typed).unwrap_or(typed))
+        self.signed_input(&typed).unwrap_or(typed)
+    }
+
+    /// What the entry in progress, `text` on its own sheet, is on each
+    /// sheet grouped with it: as in Excel each reads it by the format of
+    /// its own active cell, where one is Text and another is not.
+    pub(super) fn entered_on_others(&self, text: &str) -> Vec<(SheetId, String)> {
+        let (sheet, at) = (self.sheet, self.active);
+        let is_text = self.book.keeps_text(sheet, at);
+        (self.group_others().into_iter())
+            .map(|other| match self.entry_input() {
+                Some(typed) if self.book.keeps_text(other, at) != is_text => {
+                    (other, self.entered_on(other, at, typed))
+                }
+                _ => (other, text.to_owned()),
+            })
+            .collect()
     }
 
     /// The formula `typed`, begun with a sign or `@`, makes in the
@@ -1610,7 +1631,7 @@ impl GridState {
             self.confirm(true);
             return;
         };
-        if !text.starts_with('=') {
+        if !text.starts_with('=') || text == "=" {
             self.confirm(true);
             return;
         }
@@ -3233,13 +3254,14 @@ impl GridState {
         // An entry of text in runs goes in as rich text, and the cell
         // takes its first character's font.
         let rich = self.rich_commit(&text);
+        let (sheet, at) = (self.sheet, self.active);
+        let others = self.entered_on_others(&text);
         self.editor = None;
         self.error = None;
-        let (sheet, at) = (self.sheet, self.active);
         // An entry the cell already holds still goes to the sheets
         // grouped with this one that do not.
-        let differs = |sheet: SheetId| self.book.input(sheet, at).unwrap_or_default() != text;
-        let typed_changes = differs(sheet) || self.group_others().into_iter().any(differs);
+        let differs = |sheet, text: &str| !self.book.holds_input(sheet, at, text);
+        let typed_changes = differs(sheet, &text) || others.iter().any(|(s, t)| differs(*s, t));
         let now_rich = self.book.rich_text(sheet, at);
         let (input, mut patch, changes) = match rich {
             Some((CellInput::Rich(r), patch)) => {
@@ -3277,7 +3299,15 @@ impl GridState {
                 CellInput::Typed(typed)
             };
             // The sheets grouped with this one take the entry too.
-            let inputs = self.for_group(at, &input);
+            let mut inputs = vec![(sheet, at, input.clone())];
+            inputs.extend(others.into_iter().map(|(other, read)| {
+                let input = if read == text {
+                    input.clone()
+                } else {
+                    read.into()
+                };
+                (other, at, input)
+            }));
             match formats {
                 Some(_) => self.apply_inputs_with(inputs, formats),
                 None => self.apply_entry(inputs, None),

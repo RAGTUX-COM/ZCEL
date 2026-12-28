@@ -9170,7 +9170,12 @@ Excel does without saying so.
   `=-abc` and `#NAME?`, as Excel makes it, not text as this item said.
   What Excel refuses with a message (`@ann`, `+49 (0) 30 123`) and
   `+49 30 123`, which it makes the number 4930123, stay text in zcel.
-  Tests by keys: `zcel/src/workbook/entry_tests.rs`.
+  Tests by keys: `zcel/src/workbook/entry_tests.rs`. Reviewed the same
+  day against 130 entries typed into Excel
+  (`tools/oracle/windows/signs-cases.txt`): after an `@` only a function
+  makes a formula, since Excel refuses `@bob5` and zcel made the cell BOB5
+  of it, and words with a function's name among them (`- milk and eggs`)
+  stay text.
 - **S** A5. Sort Warning. Excel, by its documentation, asks when the
   column sorted has data beside it: expand the selection, or go on. zcel
   sorts the selected cells alone and the rows come apart unnoticed.
@@ -9353,6 +9358,9 @@ Exit: hands trained on Excel do not stop.
   `mend.rs` and by keys in `zcel/src/workbook/entry_tests.rs`. Alerts are
   off where Excel was watched, so which corrections it asks about first is
   by its documentation. Left: the slips listed in `docs/limitations.md`.
+  Reviewed the same day: brackets typed into a text left open
+  (`=COUNTIF(A1:A3,">1)`) were taken into it without a word, and are now
+  asked about, as is every other closing Excel does not make just so.
 - **M** D6. Options people look for: the default font and size, sheets in
   a new book, default folder and format, direction after Enter, fixed
   decimals, separators. zcel's Options has General, Formulas, Proofing,

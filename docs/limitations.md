@@ -450,14 +450,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Cell entry.** Typed numbers, dates and times are read as Excel 365 reads
   them in English (United States), whatever the computer's settings. Where
   they still differ: digits of other scripts (`٣`) stay text; an entry
-  starting with a sign or `@` that makes no formula (`@ann`, `+49 (0) 30
-  123`) is text, where Excel refuses it with a message, and so is a
-  telephone number with spaces (`+49 30 123`), of which Excel makes the
-  number 4930123; the list of functions does not open in an entry begun with
+  starting with a sign or `@` that makes no formula (`@ann`, `@A1`, `+49
+  (0) 30 123`) is text, where Excel refuses it with a message, and so is
+  one of which Excel makes a number or a formula by leaving something out:
+  a telephone number with spaces (`+49 30 123`, 4930123 in Excel), `-5$`,
+  `-1.2.3`, `+1,234+1`, `+SUM(A1))`; the list of functions does not open in an entry begun with
   a sign; and of the mistyped formulas Excel corrects these are refused:
   `=1**2` (100 in Excel), `=1+*2`, `=1 2`, `=A 1`, `=1A`, `=>1`, `=1.2.3`,
-  `="a"b"`, and `=SUM(A1;A3)`, of which Excel makes `A1:A3`; `=$5` (5 in
-  Excel) is `#NAME?`; `=` alone is refused and not text; `#BUSY!`,
+  `="a"b"`, `=1,2`, `=SUM(1,2)A1`, and `=SUM(A1;A3)`, of which Excel makes
+  `A1:A3`. Text left open that holds more than letters, digits, spaces and
+  points is closed only after a question: Excel, whose questions were not
+  watched, ends it where its words do and drops the rest (`"">1` of
+  `">1`). `#BUSY!`,
   `#PYTHON!` and `#TIMEOUT!` are text; and the formula bar may round a time
   that ends in exactly half a second to the other second. Every known
   difference is in `crates/zcel_core/src/entry/oracle/known.txt`.
@@ -466,11 +470,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   format and entered again (F2, Enter), where Excel then reads it: zcel
   keeps the `'` that says it is text, and the formula bar shows it. In a
   cell of the format `General;General;General;@` Excel keeps `007` as
-  text and zcel makes it 7.
+  text and zcel makes it 7. Typed in several sheets at once, `007` is `007` in one whose cell is
+  Text while the cell shown is not; Excel puts `7` there.
 - **Undo inside an entry.** The `%` that is added to a number in a
   percentage cell goes with the number in one step, where Excel takes two.
   Ctrl+Backspace deletes a word, as a step; in Excel it does nothing in an
-  entry. Each change of an argument in Function Arguments is a step.
+  entry. Each change of an argument in Function Arguments is a step. A
+  reference F4 changed is not selected when Undo brings it back. Of an
+  entry of several megabytes fewer than 200 steps are kept.
 - **Number formats.** The system's long date and time (`[$-F800]`,
   `[$-F400]`) show in the English (United States) patterns, whatever the
   computer's settings. Some of what Excel shows for codes that make

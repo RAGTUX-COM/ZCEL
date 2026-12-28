@@ -179,6 +179,8 @@ impl GridState {
     pub(super) fn mended_entry(&mut self, text: String) -> Option<String> {
         let refused = text
             .strip_prefix('=')
+            // A lone `=` is text.
+            .filter(|src| !src.is_empty())
             .and_then(|src| Some((src, self.book.check_formula(src).err()?)));
         let Some((src, why)) = refused else {
             return Some(text);

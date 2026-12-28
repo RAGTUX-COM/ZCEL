@@ -12,7 +12,7 @@
 //! the sheet shown, the sheets share the selection, and one Undo takes
 //! the change back on all of them and leaves them grouped.
 
-use zcel_core::{Axis, CellInput, CellRange, CellRef, ColWidth, RowHeight, SheetError, SheetId};
+use zcel_core::{Axis, CellInput, CellRange, ColWidth, RowHeight, SheetError, SheetId};
 
 use super::{Change, FormatLayers, GridState};
 
@@ -234,19 +234,6 @@ impl GridState {
         let mut sheets = self.grouped_sheets();
         sheets.retain(|s| *s != self.sheet);
         sheets
-    }
-
-    /// `input` for the cell `at` of the sheet shown and of every sheet
-    /// grouped with it: what is typed goes into them all.
-    pub(super) fn for_group(
-        &self,
-        at: CellRef,
-        input: &CellInput,
-    ) -> Vec<(SheetId, CellRef, CellInput)> {
-        let mut inputs = vec![(self.sheet, at, input.clone())];
-        let others = self.group_others();
-        inputs.extend(others.into_iter().map(|s| (s, at, input.clone())));
-        inputs
     }
 
     /// Runs `command` once for each sheet of the group, as one undoable
@@ -473,7 +460,7 @@ impl GridState {
 
 #[cfg(test)]
 mod tests {
-    use zcel_core::{Book, Color, StylePatch};
+    use zcel_core::{Book, CellRef, Color, StylePatch};
 
     use super::*;
     use crate::state::FontToggle;
