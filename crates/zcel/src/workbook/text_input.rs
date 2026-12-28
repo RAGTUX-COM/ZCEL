@@ -1011,7 +1011,7 @@ impl Workbook {
                 return;
             };
             let text = this.lines_for(target, &text);
-            this.edit_text_of(target, cx, |b| b.insert(&text));
+            this.edit_text_of(target, cx, |b| b.paste(&text));
         }))
         // A line break has no place in a field but a note's; keep it from
         // the grid.
@@ -1022,11 +1022,31 @@ impl Workbook {
                 this.edit_text_of(target, cx, |b| b.insert("\n"));
             }
         }))
-        // Undo and Redo typed in a field are not the sheet's: they would
-        // undo an edit of the grid behind the field. A field has no undo
-        // of its own yet, so they do nothing here.
-        .on_action(cx.listener(|_, _: &Undo, _, _| {}))
-        .on_action(cx.listener(|_, _: &Redo, _, _| {}))
+        // Undo and Redo in a field are of its text, never of the sheet
+        // behind it.
+        .on_action(cx.listener(move |this, _: &Undo, _, cx| this.undo_in_field(target, true, cx)))
+        .on_action(cx.listener(move |this, _: &Redo, _, cx| this.undo_in_field(target, false, cx)))
+    }
+
+    /// Undo, or Redo without `back`, in the text of the field `target`. A
+    /// password is not brought back, and a shape's text has steps of its
+    /// own.
+    fn undo_in_field(&mut self, target: TextTarget, back: bool, cx: &mut Context<Self>) {
+        if self.dialog_keys.on_control() || target.is_secret() || target == TextTarget::Shape {
+            return;
+        }
+        let can = self
+            .text_of(target)
+            .is_some_and(|b| if back { b.can_undo() } else { b.can_redo() });
+        if can {
+            self.edit_text_of(target, cx, |b| {
+                if back {
+                    b.undo()
+                } else {
+                    b.redo()
+                };
+            });
+        }
     }
 
     /// What `target` takes of `text` from elsewhere: a field holds one
@@ -1214,7 +1234,7 @@ impl EntityInputHandler for Workbook {
             && !text.is_empty()
             && let Some(composed) = range.take()
         {
-            self.edit_text_of(target, cx, |b| b.select(composed));
+            self.edit_text_of(target, cx, |b| b.select_composed(composed));
         }
         self.type_into(target, range, text, window, cx);
     }
@@ -1270,7 +1290,9 @@ impl EntityInputHandler for Workbook {
                 utf16_len_bytes(new_text, sel.start),
                 utf16_len_bytes(new_text, sel.end),
             );
-            self.edit_text_of(target, cx, |buf| buf.select(start + a..start + b));
+            self.edit_text_of(target, cx, |buf| {
+                buf.select_composed(start + a..start + b);
+            });
         }
         cx.notify();
     }

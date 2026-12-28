@@ -563,10 +563,6 @@ pub struct Editor {
 }
 
 impl Editor {
-    fn new(text: &str, kind: EditKind, home: (SheetId, CellRef)) -> Self {
-        Self::with_buffer(TextBuffer::new(text), kind, home)
-    }
-
     fn with_buffer(buffer: TextBuffer, kind: EditKind, home: (SheetId, CellRef)) -> Self {
         Self {
             buffer,
@@ -617,6 +613,9 @@ impl Editor {
             None => self.buffer.cursor()..self.buffer.cursor(),
         };
         let end = at.start + text.len();
+        // Each reference pointed at is a step to undo, with what is typed
+        // after it.
+        self.buffer.end_step();
         self.buffer.replace(at.clone(), text);
         self.point = Some(Point {
             start: at.start,
@@ -1510,7 +1509,8 @@ impl GridState {
         {
             let invariant = self.formula_locale.delocalize_input(e.buffer.text());
             let text = locale.localize_input(&invariant).into_owned();
-            e.buffer = TextBuffer::new(text);
+            // What was typed before is in the other language: no undo.
+            e.buffer = TextBuffer::new(text).joining();
             e.point = None;
         }
         self.formula_locale = locale;
@@ -3070,11 +3070,8 @@ impl GridState {
 
     /// Printable input: insert into the edit, or start one replacing the cell.
     pub fn type_text(&mut self, text: &str) {
-        if !self.composing
-            && let Some(next) = text.chars().next()
-        {
-            self.correct_word(Some(next));
-        }
+        let next = text.chars().next().filter(|_| !self.composing);
+        let correction = next.and_then(|next| self.correction(Some(next)));
         match &mut self.editor {
             Some(e) => {
                 if !e.steps_over_percent(text) {
@@ -3086,13 +3083,18 @@ impl GridState {
                 if self.refuse_entry(protection::AfterUnlock::Type(text.to_owned())) {
                     return;
                 }
-                self.editor = Some(Editor::new(
-                    text,
+                let held = self.held_buffer();
+                self.editor = Some(Editor::with_buffer(
+                    TextBuffer::typed_over(held, text),
                     EditKind::Enter,
                     (self.sheet, self.active),
                 ));
                 self.scroll_into_view(self.active);
             }
+        }
+        // After the key, so that undo first takes the correction back.
+        if let (Some((range, to)), Some(e)) = (correction, &mut self.editor) {
+            e.buffer.correct(range, &to);
         }
         if !self.composing {
             self.enter_percent(text);
@@ -3114,6 +3116,14 @@ impl GridState {
         }
     }
 
+    /// What the active cell holds, as an entry begins with it. A cell of
+    /// rich text is edited in its runs.
+    pub(super) fn held_buffer(&self) -> TextBuffer {
+        let input = self.input(self.active).unwrap_or_default();
+        let text = self.shown_input(&input).into_owned();
+        self.edit_buffer(&text).joining()
+    }
+
     /// Double-click or formula bar click: edit the cell's existing content.
     pub fn begin_edit(&mut self) {
         match &mut self.editor {
@@ -3125,10 +3135,7 @@ impl GridState {
                 if self.refuse_entry(protection::AfterUnlock::Edit) {
                     return;
                 }
-                let input = self.input(self.active).unwrap_or_default();
-                let text = self.shown_input(&input).into_owned();
-                // A cell of rich text is edited in its runs.
-                let buffer = self.edit_buffer(&text);
+                let buffer = self.held_buffer();
                 self.editor = Some(Editor::with_buffer(
                     buffer,
                     EditKind::Edit,
@@ -3600,20 +3607,29 @@ impl GridState {
         self.revision += 1;
     }
 
-    /// Whether there is a change to revert, which the Undo button shows.
+    /// Whether there is a change to revert, which the Undo button shows:
+    /// of the entry while one is made.
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        match &self.editor {
+            Some(e) => e.buffer.can_undo(),
+            None => !self.undo.is_empty(),
+        }
     }
 
     /// Whether there is a reverted change to apply again.
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        match &self.editor {
+            Some(e) => e.buffer.can_redo(),
+            None => !self.redo.is_empty(),
+        }
     }
 
-    /// Reverts the last change, or abandons the edit in progress.
+    /// Reverts the last change: while an entry is made, of its text. With
+    /// all of that taken back the entry stays open, as Excel's does.
     pub fn undo(&mut self) {
-        if self.editor.is_some() {
-            self.cancel();
+        if let Some(e) = &mut self.editor {
+            e.buffer.undo();
+            e.point = None;
             return;
         }
         self.entered.clear();
@@ -3634,7 +3650,9 @@ impl GridState {
     }
 
     pub fn redo(&mut self) {
-        if self.editor.is_some() {
+        if let Some(e) = &mut self.editor {
+            e.buffer.redo();
+            e.point = None;
             return;
         }
         self.entered.clear();
@@ -4505,10 +4523,13 @@ mod tests {
         s.type_text("x");
         s.confirm(true);
         assert!(!s.can_redo());
-        // Undo while typing just abandons the edit.
+        // Undo while typing takes back what was typed and no more.
         s.type_text("y");
         s.undo();
-        assert_eq!(s.input(at("C2")), None);
+        assert_eq!(s.editor().map(|e| e.buffer.text()), Some(""));
+        assert_eq!(s.input(at("C1")).as_deref(), Some("x"));
+        assert!(!s.can_undo() && s.can_redo());
+        s.cancel();
         assert!(s.can_undo());
     }
 

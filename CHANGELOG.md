@@ -863,6 +863,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Undo and Redo work inside an entry, in the cell and in the formula bar,
+  and in the text fields of the window: they take back a run of typing, a
+  deletion, a paste, a correction or a reference pointed at. Ctrl+Z no
+  longer throws the whole entry away; Escape does that.
 - A press on a locked object of a protected sheet does nothing and says
   nothing; the message comes only when a change is tried, as in Excel.
 - Pictures inserted together, or dropped together on the window, are one

@@ -607,3 +607,220 @@ fn the_arrows_point_after_a_sign(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("f4");
     assert_eq!(entry(&wb, vcx).as_deref(), Some("-$C$2"));
 }
+
+/// Runs Excel's own cases (`entry-keys.ps1 -Only undo`): what the entry
+/// shows after each key. `^z` and `^y` are Undo and Redo, `{..}` a key.
+fn shows(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, held: &str, keys: &[(&str, &str)]) {
+    fill(wb, vcx, &[("C3", held)]);
+    go(wb, vcx, "C3");
+    let before = steps(wb, vcx);
+    for (ix, (key, shown)) in keys.iter().enumerate() {
+        match *key {
+            "^z" => vcx.simulate_keystrokes(primary("z")),
+            "^y" => vcx.simulate_keystrokes(primary("y")),
+            k if k.starts_with('{') => {
+                vcx.simulate_keystrokes(k.trim_matches(['{', '}']));
+            }
+            k => vcx.simulate_input(k),
+        }
+        assert_eq!(entry(wb, vcx).as_deref(), Some(*shown), "key {ix} {key}");
+    }
+    assert_eq!(steps(wb, vcx), before, "the sheet's steps are left alone");
+}
+
+#[gpui::test]
+fn undo_and_redo_work_inside_an_entry(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    shows(
+        &wb,
+        vcx,
+        "",
+        &[
+            ("abc def", "abc def"),
+            ("^z", ""),
+            ("^z", ""),
+            ("^y", "abc def"),
+            ("^y", "abc def"),
+            ("q", "abc defq"),
+        ],
+    );
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "C3"), text("abc defq"));
+    // Typed over, what the cell held comes back, and entered again it is
+    // no step.
+    let before = steps(&wb, vcx);
+    shows(
+        &wb,
+        vcx,
+        "keep",
+        &[("x", "x"), ("^z", "keep"), ("^z", "keep")],
+    );
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "C3"), text("keep"));
+    assert_eq!(steps(&wb, vcx), before);
+    // Outside the entry they are the sheet's again.
+    vcx.simulate_keystrokes(primary("z"));
+    assert_eq!(steps(&wb, vcx), before - 1);
+    shows(
+        &wb,
+        vcx,
+        "one two",
+        &[
+            ("{f2}", "one two"),
+            (" four", "one two four"),
+            ("{backspace}", "one two fou"),
+            ("{backspace}", "one two fo"),
+            ("XY", "one two foXY"),
+            ("{home}", "one two foXY"),
+            ("m", "mone two foXY"),
+            ("^z", "one two foXY"),
+            ("^z", "one two"),
+            ("^z", "one two"),
+            ("^y", "one two foXY"),
+            ("^y", "mone two foXY"),
+        ],
+    );
+    vcx.simulate_keystrokes("escape");
+    shows(
+        &wb,
+        vcx,
+        "one two",
+        &[
+            ("{f2}", "one two"),
+            ("{home}", "one two"),
+            ("{delete}", "ne two"),
+            ("{delete}", "e two"),
+            ("^z", "ne two"),
+            ("^z", "one two"),
+        ],
+    );
+    vcx.simulate_keystrokes("escape");
+    shows(
+        &wb,
+        vcx,
+        "one",
+        &[
+            ("{f2}", "one"),
+            ("QQ", "oneQQ"),
+            ("{shift-left}", "oneQQ"),
+            ("{shift-left}", "oneQQ"),
+            ("w", "onew"),
+            ("^z", "oneQQ"),
+            ("^z", "one"),
+        ],
+    );
+    vcx.simulate_keystrokes("escape");
+    shows(
+        &wb,
+        vcx,
+        "",
+        &[("one", "one"), ("^z", ""), ("two", "two"), ("^y", "two")],
+    );
+}
+
+#[gpui::test]
+fn undo_takes_back_references_corrections_and_suggestions(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    shows(
+        &wb,
+        vcx,
+        "=A1+B2",
+        &[("{f2}", "=A1+B2"), ("{f4}", "=A1+$B$2"), ("^z", "=A1+B2")],
+    );
+    vcx.simulate_keystrokes("escape");
+    shows(
+        &wb,
+        vcx,
+        "",
+        &[
+            ("=1+", "=1+"),
+            ("{up}", "=1+C2"),
+            ("{up}", "=1+C1"),
+            ("+", "=1+C1+"),
+            ("{up}", "=1+C1+C2"),
+            ("^z", "=1+C1+"),
+            ("^z", "=1+C2"),
+            ("^z", "=1+"),
+            ("^z", ""),
+        ],
+    );
+    vcx.simulate_keystrokes("escape");
+    shows(
+        &wb,
+        vcx,
+        "",
+        &[("teh ", "the "), ("^z", "teh "), ("^z", "")],
+    );
+    vcx.simulate_keystrokes("escape");
+    fill(&wb, vcx, &[("C2", "apple")]);
+    shows(
+        &wb,
+        vcx,
+        "",
+        &[
+            ("a", "apple"),
+            ("p", "apple"),
+            ("x", "apx"),
+            ("^z", "apple"),
+            ("^z", "ap"),
+        ],
+    );
+    vcx.simulate_keystrokes("escape");
+    // Text pasted is a step, apart from what is typed round it.
+    vcx.write_to_clipboard(ClipboardItem::new_string("pasted".into()));
+    shows(&wb, vcx, "", &[("q", "q")]);
+    vcx.simulate_keystrokes(primary("v"));
+    vcx.run_until_parked();
+    vcx.simulate_input("r");
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("qpastedr"));
+    for left in ["qpasted", "q", ""] {
+        vcx.simulate_keystrokes(primary("z"));
+        assert_eq!(entry(&wb, vcx).as_deref(), Some(left));
+    }
+}
+
+/// In Excel's Go To: typing and Backspace are steps apart in a dialog.
+#[gpui::test]
+fn undo_works_in_a_dialogs_field(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    fill(&wb, vcx, &[("A1", "7")]);
+    vcx.dispatch_action(GoTo);
+    vcx.run_until_parked();
+    let field = |vcx: &mut VisualTestContext| {
+        wb.read_with(vcx, |wb, _| {
+            let b = wb.text_of(text_input::TextTarget::GoTo);
+            b.unwrap().text().to_owned()
+        })
+    };
+    vcx.simulate_input("abc");
+    vcx.simulate_keystrokes("backspace");
+    vcx.simulate_input("de");
+    assert_eq!(field(vcx), "abde");
+    for left in ["ab", "abc", "", ""] {
+        vcx.simulate_keystrokes(primary("z"));
+        assert_eq!(field(vcx), left);
+    }
+    vcx.simulate_keystrokes(primary("y"));
+    assert_eq!(field(vcx), "abc");
+    assert_eq!(value(&wb, vcx, "A1"), number(7.), "the sheet is left alone");
+}
+
+/// A composition is one step, however many the input method took.
+#[gpui::test]
+fn undo_takes_back_a_composition_whole(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    vcx.simulate_input("a");
+    vcx.simulate_keystrokes("f2 home end");
+    for s in ["k", "か", "かn", "かな"] {
+        let end = s.encode_utf16().count();
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.replace_and_mark_text_in_range(None, s, Some(end..end), window, cx);
+        });
+    }
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.replace_text_in_range(None, "仮名", window, cx);
+    });
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("a仮名"));
+    vcx.simulate_keystrokes(primary("z"));
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("a"));
+}

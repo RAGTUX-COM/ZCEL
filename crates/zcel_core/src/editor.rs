@@ -9,8 +9,12 @@
 //! A cell's text may also carry fonts in runs, as rich text does: then
 //! every edit keeps the runs around it, typed text taking the font of the
 //! character before it (or of the first it replaces), as in Excel.
+//!
+//! A buffer remembers what it held before each run of typing or deleting,
+//! for undo and redo inside the entry, until it is dropped.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::rich::{RichText, RunFont, TextRun};
 
@@ -30,7 +34,51 @@ pub struct TextBuffer {
     /// The font the next text typed takes, set by a font change with
     /// nothing selected; moving the caret drops it.
     typing: Option<Option<RunFont>>,
+    history: History,
 }
+
+/// The most steps an entry can be taken back.
+const MAX_STEPS: usize = 200;
+
+/// What a buffer held at some moment, to go back to.
+#[derive(Debug)]
+struct Moment {
+    text: String,
+    cursor: usize,
+    anchor: Option<usize>,
+    runs: Option<Vec<Span>>,
+}
+
+/// What the next change to the text does to the step before it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Run {
+    /// It is a step of its own.
+    #[default]
+    Ended,
+    /// Typing goes into the same step.
+    Typing,
+    /// Deleting with Backspace does.
+    Deleting,
+}
+
+/// The steps a buffer can be taken back and forward. It is no part of
+/// what the buffer holds: two buffers are equal whatever was done to them.
+#[derive(Debug, Clone, Default)]
+struct History {
+    undo: Vec<Arc<Moment>>,
+    redo: Vec<Arc<Moment>>,
+    run: Run,
+    /// Whether typing and Backspace after each other are one step.
+    joined: bool,
+}
+
+impl PartialEq for History {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for History {}
 
 /// What kind of character a word boundary separates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,7 +109,24 @@ impl TextBuffer {
             anchor: None,
             runs: None,
             typing: None,
+            history: History::default(),
         }
+    }
+
+    /// A buffer for a cell's entry that holds `text`, typed in place of
+    /// all of `held`, which undo brings back.
+    pub fn typed_over(held: Self, text: &str) -> Self {
+        let mut b = Self::new(text).joining();
+        b.history.undo.push(Arc::new(held.moment()));
+        b.history.run = Run::Typing;
+        b
+    }
+
+    /// The buffer with typing and Backspace in turn as one step, as Excel
+    /// has it in a cell; in the fields of its dialogs each is a step.
+    pub fn joining(mut self) -> Self {
+        self.history.joined = true;
+        self
     }
 
     /// A buffer holding `rich`'s text in its runs, with the caret at the
@@ -76,6 +141,81 @@ impl TextBuffer {
         normalize(&mut runs);
         b.runs = Some(runs);
         b
+    }
+
+    // ---- Undo ------------------------------------------------------------
+
+    fn moment(&self) -> Moment {
+        Moment {
+            text: self.text.clone(),
+            cursor: self.cursor,
+            anchor: self.anchor,
+            runs: self.runs.clone(),
+        }
+    }
+
+    /// Takes the buffer to `moment` and gives the one it was in.
+    fn go_to(&mut self, moment: &Moment) -> Arc<Moment> {
+        let now = Arc::new(self.moment());
+        self.text.clone_from(&moment.text);
+        self.cursor = moment.cursor;
+        self.anchor = moment.anchor;
+        self.runs.clone_from(&moment.runs);
+        self.typing = None;
+        self.history.run = Run::Ended;
+        now
+    }
+
+    /// Notes what the buffer holds before a change of the kind `run`,
+    /// unless the change goes on with the last.
+    fn before_change(&mut self, run: Run) {
+        let last = self.history.run;
+        let goes_on = last != Run::Ended && (last == run || self.history.joined);
+        self.history.run = run;
+        self.history.redo.clear();
+        if goes_on {
+            return;
+        }
+        if self.history.undo.len() == MAX_STEPS {
+            self.history.undo.remove(0);
+        }
+        let now = Arc::new(self.moment());
+        self.history.undo.push(now);
+    }
+
+    /// Makes the next change a step of its own, whatever came before it.
+    /// Moving the caret does so too.
+    pub fn end_step(&mut self) {
+        self.history.run = Run::Ended;
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.history.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.history.redo.is_empty()
+    }
+
+    /// Takes back the last run of typing or deleting, the last text pasted
+    /// or whatever else changed the text. Says whether there was any.
+    pub fn undo(&mut self) -> bool {
+        let Some(step) = self.history.undo.pop() else {
+            return false;
+        };
+        let now = self.go_to(&step);
+        self.history.redo.push(now);
+        true
+    }
+
+    /// Does again what [`TextBuffer::undo`] took back last.
+    pub fn redo(&mut self) -> bool {
+        let Some(step) = self.history.redo.pop() else {
+            return false;
+        };
+        let now = self.go_to(&step);
+        self.history.undo.push(now);
+        true
     }
 
     /// Whether the text carries fonts in runs.
@@ -163,6 +303,10 @@ impl TextBuffer {
     /// nothing selected it changes the font the next typing takes. Either
     /// way the text carries runs from now on.
     pub fn restyle(&mut self, f: impl Fn(Option<&RunFont>) -> Option<RunFont>) {
+        if self.selection().is_some() {
+            self.end_step();
+            self.before_change(Run::Ended);
+        }
         let len = self.text.len();
         if self.runs.is_none() {
             self.runs = Some(if len == 0 {
@@ -188,6 +332,14 @@ impl TextBuffer {
     /// Replaces the bytes in `range` with `s`, keeping the runs around
     /// them; `s` takes the font typing there takes.
     fn splice(&mut self, range: Range<usize>, s: &str) {
+        if range.is_empty() && s.is_empty() {
+            return;
+        }
+        self.before_change(if s.is_empty() {
+            Run::Deleting
+        } else {
+            Run::Typing
+        });
         let font = self.runs.is_some().then(|| self.font_for(&range));
         let emptied = s.is_empty() && !range.is_empty() && range == (0..self.text.len());
         if let (Some(font), Some(runs)) = (font, &mut self.runs) {
@@ -249,16 +401,19 @@ impl TextBuffer {
         }
         self.cursor = pos;
         self.typing = None;
+        self.end_step();
     }
 
     /// Selects `range`, with the caret at its end.
     pub fn select(&mut self, range: Range<usize>) {
+        self.end_step();
         self.anchor = Some(self.boundary(range.start));
         self.cursor = self.boundary(range.end);
         self.typing = None;
     }
 
     pub fn select_all(&mut self) {
+        self.end_step();
         self.anchor = Some(0);
         self.cursor = self.text.len();
         self.typing = None;
@@ -300,6 +455,64 @@ impl TextBuffer {
         self.replace(range, s);
     }
 
+    /// Puts `s` after the caret, which stays, as part of what is typed.
+    pub fn insert_after(&mut self, s: &str) {
+        self.splice(self.cursor..self.cursor, s);
+    }
+
+    /// Inserts `s` as pasting does: a step of its own.
+    pub fn paste(&mut self, s: &str) {
+        self.end_step();
+        self.insert(s);
+        self.end_step();
+    }
+
+    /// Offers `rest` after the caret, selected, so that typing goes over
+    /// it: a step of its own, as Excel has a suggestion.
+    pub fn suggest(&mut self, rest: &str) {
+        let start = self.cursor;
+        self.end_step();
+        self.insert(rest);
+        self.select(start..self.cursor);
+    }
+
+    /// Puts `s` in place of `range`, away from the caret, which stays in
+    /// the text it is in: a correction, and a step of its own.
+    pub fn correct(&mut self, range: Range<usize>, s: &str) {
+        let moved = |pos: usize| {
+            if pos >= range.end {
+                pos - range.len() + s.len()
+            } else {
+                pos.min(range.start)
+            }
+        };
+        let (cursor, anchor) = (moved(self.cursor), self.anchor.map(moved));
+        self.end_step();
+        self.splice(range.clone(), s);
+        (self.cursor, self.anchor) = (cursor, anchor);
+        self.end_step();
+    }
+
+    /// Puts `text` in place of all there is, with the caret at `caret`, as
+    /// a step of its own. The text is plain from then on.
+    pub fn rewrite(&mut self, text: String, caret: usize) {
+        if self.text != text {
+            self.end_step();
+            self.before_change(Run::Ended);
+            self.text = text;
+            self.runs = None;
+        }
+        self.move_to(caret, false);
+    }
+
+    /// [`TextBuffer::select`] for an input method, which goes on
+    /// composing what it selects: the step it is in goes on too.
+    pub fn select_composed(&mut self, range: Range<usize>) {
+        let run = self.history.run;
+        self.select(range);
+        self.history.run = run;
+    }
+
     /// Replaces the bytes in `range` with `s` and puts the caret after it.
     ///
     /// # Panics
@@ -325,24 +538,26 @@ impl TextBuffer {
 
     /// Deletes the selection, or the character after the caret.
     pub fn delete(&mut self) {
+        // Each press is a step in Excel.
+        self.end_step();
         if let Some(range) = self.selection() {
             self.replace(range, "");
-            return;
+        } else {
+            let next = self.next_boundary();
+            self.splice(self.cursor..next, "");
+            self.anchor = None;
         }
-        let next = self.next_boundary();
-        self.splice(self.cursor..next, "");
-        self.anchor = None;
+        self.end_step();
     }
 
     /// Deletes the selection, or back to the start of the word before the
     /// caret.
     pub fn delete_word_back(&mut self) {
-        if let Some(range) = self.selection() {
-            self.replace(range, "");
-            return;
-        }
+        self.end_step();
         let start = self.word_boundary_left();
-        self.replace(start..self.cursor, "");
+        let range = self.selection().unwrap_or(start..self.cursor);
+        self.replace(range, "");
+        self.end_step();
     }
 
     /// Left: to the start of the selection, or one character back.
@@ -844,5 +1059,79 @@ mod tests {
         assert_eq!(b.byte_of_utf16(1), 1);
         assert_eq!(b.byte_of_utf16(99), 6);
         assert_eq!(b.utf16_of_byte(6), 4);
+    }
+
+    #[test]
+    fn undo_goes_back_by_runs_and_redo_forward() {
+        let typed = |b: &mut TextBuffer, s: &str| {
+            for c in s.chars() {
+                b.insert(&c.to_string());
+            }
+        };
+        // A dialog's field: typing and Backspace are apart.
+        let mut b = TextBuffer::new("");
+        typed(&mut b, "abc");
+        b.backspace();
+        b.backspace();
+        typed(&mut b, "x");
+        for left in ["a", "abc", ""] {
+            assert!(b.undo());
+            assert_eq!(b.text(), left);
+        }
+        assert!(!b.undo() && b.can_redo());
+        assert!(b.redo());
+        assert_eq!((b.text(), b.cursor()), ("abc", 3));
+        // Typing drops what could be done again.
+        typed(&mut b, "d");
+        assert!(!b.redo());
+        // A cell's entry: they are one step, and what it held is under it.
+        let mut b = TextBuffer::typed_over(TextBuffer::new("held"), "a");
+        typed(&mut b, "bc");
+        b.backspace();
+        typed(&mut b, "d");
+        assert!(b.undo());
+        assert_eq!(b.text(), "held");
+        assert!(!b.undo());
+        assert!(b.redo());
+        assert_eq!(b.text(), "abd");
+        // The steps are no part of what a buffer holds.
+        assert_eq!(b, TextBuffer::new("abd"));
+    }
+
+    #[test]
+    fn a_step_brings_back_the_selection_and_the_fonts() {
+        let mut b = TextBuffer::new("one two");
+        b.select(0..3);
+        b.restyle(|_| {
+            Some(RunFont {
+                bold: true,
+                ..RunFont::default()
+            })
+        });
+        b.insert("1");
+        assert!(b.undo());
+        assert_eq!((b.text(), b.selection()), ("one two", Some(0..3)));
+        assert!(b.is_rich());
+        assert!(b.undo());
+        assert!(!b.is_rich());
+        // Putting a word right before the caret leaves the caret there.
+        let mut b = TextBuffer::new("teh cat");
+        b.correct(0..3, "that");
+        assert_eq!((b.text(), b.cursor()), ("that cat", 8));
+        assert!(b.undo());
+        assert_eq!((b.text(), b.cursor()), ("teh cat", 7));
+    }
+
+    #[test]
+    fn no_more_steps_are_kept_than_the_most() {
+        let mut b = TextBuffer::new("");
+        for _ in 0..MAX_STEPS + 50 {
+            b.paste("x");
+        }
+        let mut undone = 0;
+        while b.undo() {
+            undone += 1;
+        }
+        assert_eq!((undone, b.text().len()), (MAX_STEPS, 50));
     }
 }

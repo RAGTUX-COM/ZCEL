@@ -430,6 +430,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   keeps the `'` that says it is text, and the formula bar shows it. In a
   cell of the format `General;General;General;@` Excel keeps `007` as
   text and zcel makes it 7.
+- **Undo inside an entry.** The `%` that is added to a number in a
+  percentage cell goes with the number in one step, where Excel takes two.
+  Ctrl+Backspace deletes a word, as a step; in Excel it does nothing in an
+  entry. Each change of an argument in Function Arguments is a step.
 - **Number formats.** The system's long date and time (`[$-F800]`,
   `[$-F400]`) show in the English (United States) patterns, whatever the
   computer's settings. Some of what Excel shows for codes that make

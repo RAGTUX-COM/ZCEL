@@ -4,7 +4,7 @@
 //! holds them in the formula language.
 
 use zcel_core::formula::{CallText, call_text, call_to_edit};
-use zcel_core::{ArgumentValue, CellRange, CellRef, TextBuffer};
+use zcel_core::{ArgumentValue, CellRange, CellRef};
 
 use super::{EditKind, GridState};
 
@@ -31,9 +31,8 @@ impl GridState {
             let text = e.buffer.text();
             let typed = text.strip_prefix('@').unwrap_or(text);
             let caret = (e.buffer.cursor() + 1 - (text.len() - typed.len())).max(1);
-            let mut buffer = TextBuffer::new(format!("={typed}"));
-            buffer.move_to(caret, false);
-            e.buffer = buffer;
+            let text = format!("={typed}");
+            e.buffer.rewrite(text, caret);
         }
         let formula = self
             .editor
@@ -115,8 +114,7 @@ impl GridState {
         let after = locale.localize(&place.after).len();
         if let Some(e) = &mut self.editor {
             let caret = text.len().saturating_sub(after);
-            e.buffer = TextBuffer::new(text);
-            e.buffer.move_to(caret, false);
+            e.buffer.rewrite(text, caret);
             e.kind = EditKind::Edit;
             e.point = None;
         }

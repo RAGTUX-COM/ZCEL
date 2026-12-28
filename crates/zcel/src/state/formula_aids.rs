@@ -6,7 +6,7 @@
 use std::ops::Range;
 
 use zcel_core::formula::{FormulaLocale, function_info};
-use zcel_core::{CellRange, CellRef, CellValue, SheetId, TextBuffer};
+use zcel_core::{CellRange, CellRef, CellValue, SheetId};
 
 use super::GridState;
 
@@ -78,9 +78,8 @@ impl GridState {
             .toggle_absolute(&e.buffer.text()[1..], cursor)
         {
             let begins = &e.buffer.text()[..1];
-            let mut buffer = TextBuffer::new(format!("{begins}{src}"));
-            buffer.move_to(caret + 1, false);
-            e.buffer = buffer;
+            let text = format!("{begins}{src}");
+            e.buffer.rewrite(text, caret + 1);
             e.point = None;
         }
     }
@@ -113,7 +112,10 @@ impl GridState {
         let Some(span) = self.function_completion().map(|c| c.span) else {
             return;
         };
-        self.edit_text(|b| b.replace(span, &format!("{name}(")));
+        self.edit_text(|b| {
+            b.end_step();
+            b.replace(span, &format!("{name}("));
+        });
     }
 
     /// The function call the caret is in: its name (in the formula
@@ -217,10 +219,7 @@ impl GridState {
         };
         let rest: String = value.chars().skip(typed.chars().count()).collect();
         if let Some(e) = &mut self.editor {
-            let start = e.buffer.cursor();
-            e.buffer.insert(&rest);
-            let end = e.buffer.cursor();
-            e.buffer.select(start..end);
+            e.buffer.suggest(&rest);
         }
     }
 }

@@ -9076,15 +9076,18 @@ Excel does without saying so.
   printer behind a trait, the test one recording pages, copies and order;
   never a real printer in a test or probe. Files:
   `zcel/src/workbook/print.rs`, `preview.rs`, a new `printers.rs`.
-- **M** A7. Undo inside an entry. Excel, by its documentation, takes back
-  the last typing with Ctrl+Z and puts it again with Ctrl+Y. zcel's
-  `undo` cancels the entry, so a long formula being edited is lost.
-  Needs: a history in `EditBuffer`, a step for each run of typing,
-  deletion, paste or reference pointed at, used by cells, the formula bar
-  and the dialogs' fields; Ctrl+Z at its start does nothing. Test: type,
-  delete a word, paste, undo and redo each, then Enter. Files:
-  `zcel_core/src/editor.rs`, `zcel/src/state.rs` (`undo`, `redo`),
-  `workbook/text_input.rs`.
+- **M** ~~A7. Undo inside an entry. Excel takes back the last typing with
+  Ctrl+Z and puts it again with Ctrl+Y. zcel's `undo` cancels the entry,
+  so a long formula being edited is lost.~~ Done 2026-12-27: a history of
+  200 steps in `TextBuffer` (`zcel_core/src/editor.rs`), used by cells,
+  the formula bar, the Name Box, the search box and the fields of the
+  dialogs and panes, but not passwords; a shape's text keeps the undo it
+  had. What a step is was watched in Excel by keys posted to it
+  (`entry-keys.ps1 -Only undo`, and its Go To dialog): typing and
+  Backspace are one step in a cell and two in a dialog; each Delete, F4,
+  reference pointed at, correction and suggestion is one; moving the
+  caret ends one; under them all lies what the cell held. Tests by keys:
+  `zcel/src/workbook/entry_tests.rs`.
 - **M** A8. Tables as Excel keeps them. In Excel a formula changed in a
   calculated column changes the column (seen), a formula in a new column
   beside the table fills down, and `=ROWS(Tab1)` works (seen). zcel

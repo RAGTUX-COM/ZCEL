@@ -3,6 +3,8 @@
 //! is typed or the entry is made, an address becomes a link, and a list
 //! hands its format and formulas on to the entry after it.
 
+use std::ops::Range;
+
 use zcel_core::autocorrect::{AutoCorrect, typed_address};
 use zcel_core::{CellRange, CellRef, CellValue, Hyperlink, NumberFormat, SheetId, StylePatch};
 
@@ -35,33 +37,24 @@ impl GridState {
         self.autocorrect = options;
     }
 
-    /// Puts the word before the caret right, `next` being what is typed
-    /// after it: nothing when the entry is made. A completion offered
-    /// after the caret is left alone then, being what is entered.
-    pub fn correct_word(&mut self, next: Option<char>) {
-        let Some(e) = &mut self.editor else {
-            return;
-        };
+    /// What puts the word before the caret right, `next` being what is
+    /// typed after it: nothing when the entry is made. A completion
+    /// offered after the caret is left alone then, being what is entered.
+    pub(super) fn correction(&self, next: Option<char>) -> Option<(Range<usize>, String)> {
+        let e = self.editor.as_ref()?;
         let selection = e.buffer.selection();
         if next.is_none() && selection.is_some() {
-            return;
+            return None;
         }
         let caret = selection.map_or(e.buffer.cursor(), |s| s.start);
         let text = &e.buffer.text()[..caret];
         // The `'` that keeps an entry text is no part of its first word.
         let skipped = usize::from(text.starts_with('\''));
-        if let Some((range, to)) = self.autocorrect.correction(&text[skipped..], next) {
-            let rest = e.buffer.selection();
-            let (start, end) = (range.start + skipped, range.end + skipped);
-            e.buffer.replace(start..end, &to);
-            if let Some(rest) = rest {
-                let at = start + to.len();
-                e.buffer.select(at..at + rest.len());
-            }
-        }
+        let (range, to) = self.autocorrect.correction(&text[skipped..], next)?;
+        Some((range.start + skipped..range.end + skipped, to))
     }
 
-    /// [`GridState::correct_word`] as the entry is made: the last word,
+    /// [`GridState::correction`] as the entry is made: of the last word,
     /// when something was typed into the cell.
     pub(super) fn correct_entry(&mut self) {
         let Some(e) = &self.editor else {
@@ -72,7 +65,10 @@ impl GridState {
         if after.is_none_or(|c| !c.is_alphanumeric())
             && self.book.input(e.home.0, e.home.1).as_deref() != Some(text)
         {
-            self.correct_word(None);
+            let correction = self.correction(None);
+            if let (Some((range, to)), Some(e)) = (correction, &mut self.editor) {
+                e.buffer.correct(range, &to);
+            }
         }
     }
 
@@ -109,9 +105,7 @@ impl GridState {
             return;
         }
         if let Some(e) = &mut self.editor {
-            let caret = e.buffer.cursor();
-            e.buffer.insert("%");
-            e.buffer.move_to(caret, false);
+            e.buffer.insert_after("%");
         }
     }
 

@@ -29,9 +29,7 @@ use super::keyboard::Part;
 use super::shell_keys::Control;
 use super::text_input::{Surface, TextTarget};
 use super::tokens::{self, TokenStyle};
-use super::{
-    CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, Redo, TabNext, TabPrev, Undo, Workbook,
-};
+use super::{CONTEXT, Cancel, Confirm, LINE_H, MoveDown, MoveUp, TabNext, TabPrev, Workbook};
 use super::{colors, dialog};
 
 actions!(zcel, [Search]);
@@ -389,10 +387,6 @@ impl Workbook {
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_search(window, cx)))
             .on_action(cx.listener(|this, _: &MoveUp, _, cx| this.step_search(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveDown, _, cx| this.step_search(1, cx)))
-            // The grid's Undo and Redo are not the box's: what is typed
-            // here has none.
-            .on_action(cx.listener(|_, _: &Undo, _, _| {}))
-            .on_action(cx.listener(|_, _: &Redo, _, _| {}))
             // Tab leaves the box for the buttons beside it.
             .on_action(cx.listener(|this, _: &TabNext, window, cx| {
                 this.leave_search_for_buttons(true, window, cx);

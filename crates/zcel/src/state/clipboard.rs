@@ -1113,7 +1113,7 @@ impl GridState {
             if let Some(text) = text {
                 let text = text.strip_suffix('\n').unwrap_or(text);
                 let text = text.strip_suffix('\r').unwrap_or(text);
-                editor.buffer.insert(&text.replace("\r\n", "\n"));
+                editor.buffer.paste(&text.replace("\r\n", "\n"));
                 editor.point = None;
             }
             return Ok(None);
