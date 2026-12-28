@@ -1330,6 +1330,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A filter in an `.ods` file that asks for one of several values in one
+  column and for something else in another keeps both when the file is
+  opened and saved.
 - The fill handle goes on as Excel's does from a number beside texts (it
   counts), from a lone time (by the hour), from dates at month ends (at
   month ends), and from a lone number with Ctrl held (it counts).

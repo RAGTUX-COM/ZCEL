@@ -2,8 +2,8 @@
 //! conditions of a cell's style, and in LibreOffice's own elements), data
 //! validation and filters.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 
 use zcel_core::formula::shift_references_wrapping;
@@ -751,13 +751,39 @@ struct Column {
     blank: bool,
     custom: Vec<(&'static str, String)>,
     top: Option<String>,
+    /// One of the conditions is enough.
     any: bool,
+}
+
+type Columns = BTreeMap<u32, Column>;
+
+impl Column {
+    fn count(&self) -> usize {
+        self.values.len()
+            + usize::from(self.blank)
+            + self.custom.len()
+            + usize::from(self.top.is_some())
+    }
+
+    /// Adds what `other` asks, to hold as well or, with `any`, instead.
+    /// Returns whether a filter can ask it.
+    fn join(&mut self, other: Self, any: bool) -> bool {
+        let fits = |c: &Self| c.top.is_none() && (c.count() < 2 || c.any == any);
+        if !fits(self) || !fits(&other) {
+            return false;
+        }
+        self.values.extend(other.values);
+        self.custom.extend(other.custom);
+        self.blank |= other.blank;
+        self.any = any;
+        true
+    }
 }
 
 /// The `<autoFilter>` of a range, and whether some condition has no form
 /// in Excel.
 pub(super) fn filter(range: &str, node: Option<&Node>) -> (String, bool) {
-    let mut columns: std::collections::BTreeMap<u32, Column> = std::collections::BTreeMap::new();
+    let mut columns = Columns::new();
     let mut lost = false;
     if let Some(node) = node {
         gather(node, false, &mut columns, &mut lost, 0);
@@ -770,10 +796,11 @@ pub(super) fn filter(range: &str, node: Option<&Node>) -> (String, bool) {
         let mut xml = String::new();
         if let Some(top) = &column.top {
             xml += top;
-        } else if !column.custom.is_empty() {
+        } else if !column.custom.is_empty() || (!column.any && column.count() > 1) {
             // Values and comparisons in one column are all comparisons.
             let mut list = column.custom.clone();
             list.extend(column.values.iter().map(|v| ("equal", v.clone())));
+            list.extend(column.blank.then(|| ("equal", " ".to_owned())));
             if list.len() > 2 {
                 lost = true;
                 continue;
@@ -806,17 +833,21 @@ pub(super) fn filter(range: &str, node: Option<&Node>) -> (String, bool) {
     )
 }
 
-fn gather(
-    node: &Node,
-    any: bool,
-    columns: &mut std::collections::BTreeMap<u32, Column>,
-    lost: &mut bool,
-    depth: u32,
-) {
+/// Gathers what the conditions in `node` ask of each column. They hold all
+/// together or, with `any`, one of them does.
+fn gather(node: &Node, any: bool, columns: &mut Columns, lost: &mut bool, depth: u32) {
+    let alone = node.nodes().count() == 1;
     for child in node.nodes() {
+        let mut own = Columns::new();
         match child.tag.name.as_str() {
             "table:filter-and" | "table:filter-or" if depth < 8 => {
-                gather(child, child.is("table:filter-or"), columns, lost, depth + 1);
+                gather(
+                    child,
+                    child.is("table:filter-or"),
+                    &mut own,
+                    lost,
+                    depth + 1,
+                );
             }
             "table:filter-condition" => {
                 let Some(field) = child
@@ -826,17 +857,35 @@ fn gather(
                     *lost = true;
                     continue;
                 };
-                // Columns that need only one of them to hold, which
-                // Excel's filter does not do.
-                if any && !columns.is_empty() && !columns.contains_key(&field) {
-                    *lost = true;
-                    continue;
-                }
-                let column = columns.entry(field).or_default();
-                column.any = any;
-                condition(child, column, lost);
+                condition(child, own.entry(field).or_default(), lost);
             }
-            _ => {}
+            _ => continue,
+        }
+        if alone {
+            *columns = own;
+            return;
+        }
+        // Columns that need only one of them to hold, which Excel's filter
+        // does not do.
+        let same = |own: &Columns| own.len() == 1 && own.keys().all(|c| columns.contains_key(c));
+        if any && (own.len() > 1 || !columns.is_empty() && !same(&own)) {
+            *lost = true;
+            columns.clear();
+            return;
+        }
+        for (field, column) in own {
+            let Some(there) = columns.get_mut(&field) else {
+                columns.insert(field, column);
+                continue;
+            };
+            if !there.join(column, any) {
+                *lost = true;
+                // Without one of them the rest would hide too much.
+                if any {
+                    columns.clear();
+                    return;
+                }
+            }
         }
     }
 }
@@ -866,6 +915,7 @@ fn condition(node: &Node, column: &mut Column, lost: &mut bool) {
             if items.peek().is_none() {
                 column.values.push(value);
             } else {
+                column.any = true;
                 for item in items {
                     let value = item.get("table:value").unwrap_or_default();
                     if value.is_empty() {
@@ -1036,5 +1086,38 @@ mod tests {
             "{xml}"
         );
         assert!(read(r#"<table:filter-condition table:field-number="0" table:value="a.*" table:operator="match"/>"#).1);
+        // One within the other: a column of two values and another of one, or
+        // of two comparisons.
+        let ask = |field: u32, operator: &str, value: &str| {
+            format!(
+                r#"<table:filter-condition table:field-number="{field}" table:value="{value}" table:operator="{operator}"/>"#
+            )
+        };
+        let any =
+            |list: [String; 2]| format!("<table:filter-or>{}</table:filter-or>", list.concat());
+        let all =
+            |list: [String; 2]| format!("<table:filter-and>{}</table:filter-and>", list.concat());
+        let list = any([ask(1, "=", "a"), ask(1, "=", "b")]);
+        let (xml, lost) = read(&all([ask(0, "&gt;", "3"), list.clone()]));
+        assert!(!lost);
+        assert_eq!(
+            xml,
+            r#"<autoFilter ref="A1:C9"><filterColumn colId="0"><customFilters><customFilter operator="greaterThan" val="3"/></customFilters></filterColumn><filterColumn colId="1"><filters><filter val="a"/><filter val="b"/></filters></filterColumn></autoFilter>"#
+        );
+        let ends = any([ask(0, "&lt;", "2"), ask(0, "&gt;", "8")]);
+        let (xml, lost) = read(&all([ends, list]));
+        assert!(!lost);
+        assert_eq!(xml.matches("<filterColumn ").count(), 2, "{xml}");
+        assert!(xml.contains(r#"<customFilters><customFilter operator="lessThan" val="2"/>"#));
+        // What Excel's filter cannot ask is told of, and nothing else asked.
+        for inner in [
+            any([ask(0, "=", "a"), ask(1, "=", "b")]),
+            any([
+                all([ask(0, "&gt;", "1"), ask(0, "&lt;", "3")]),
+                ask(0, "=", "9"),
+            ]),
+        ] {
+            assert!(read(&inner).1, "{inner}");
+        }
     }
 }
