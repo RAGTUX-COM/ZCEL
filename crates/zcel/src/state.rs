@@ -1709,7 +1709,12 @@ impl GridState {
         if !is_text || !typed.starts_with(['+', '-', '@']) {
             return None;
         }
-        let invariant = self.typed_input(&format!("={typed}"), at);
+        let formula = format!("={typed}");
+        // The `c` of `- a b c` is a word where references are in A1.
+        if !self.is_r1c1() && self.typed_in_a1_at(&formula, at) != formula {
+            return None;
+        }
+        let invariant = self.typed_input(&formula, at);
         let typed = invariant.strip_prefix('=')?;
         self.book.signed_formula(typed).or_else(|| {
             // `+SUM(A1` lacks what `=SUM(A1` may lack too.

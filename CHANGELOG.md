@@ -1222,6 +1222,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A formula that says `=R2C2`, `=R*2` or `=C` in a workbook in A1 means
+  the cells it names in the R1C1 style, as in Excel, in cells, in names
+  and in Go To. It was `#NAME?`, and Excel refused to open the whole
+  workbook zcel saved with it.
 - In a workbook with dates from 1904, a cell holding January 1, 1904 is
   edited as `1/1/1904`. It was `1/0/1900`, which Enter made a text.
 - In a filtered list, Delete, Clear, Ctrl+Enter, Ctrl+D, formats and

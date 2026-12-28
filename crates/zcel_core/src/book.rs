@@ -1715,6 +1715,12 @@ impl Book {
     /// and is worked out. Text that does not parse is left to the checks
     /// that say why.
     pub fn check_rule_formula(&self, src: &str) -> Result<(), String> {
+        // Excel would open no file that keeps `C` or `R1C1` as a name.
+        if formula::from_either_style(src, CellRef::new(0, 0)) != src {
+            return Err("A rule takes references such as C5 or $C$5, not those of \
+                        the R1C1 style (R5C3, R or C alone)."
+                .to_owned());
+        }
         let joins = formula::parse_with(src, &|name| self.worksheet_by_name(name))
             .is_ok_and(|expr| expr.joins_references());
         if joins {
@@ -4150,12 +4156,12 @@ mod tests {
         );
         assert_eq!(book.row_height(S, 3), None);
 
-        let (sheet, edit) = book.undo_lines(undo);
+        let (sheet, edits) = book.undo_lines(undo);
         assert_eq!(snapshot(&book), before);
         assert_eq!(show(&book, "C1"), "5");
 
         // Redoing gives the same result as the first time.
-        let undo = book.edit_lines(sheet, edit).unwrap();
+        let undo = book.edit_lines(sheet, edits[0]).unwrap();
         assert_eq!(book.input(S, at("D1")).as_deref(), Some("=SUM(A2:A2)"));
         book.undo_lines(undo);
 

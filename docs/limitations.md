@@ -679,7 +679,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   An .ods file has no place for the style. A LAMBDA or LET name called `r`
   or `c` stays that name where it is known; the formula's own row beside it
   is written `R[0]`. Excel writes `R` for both, and refuses such a formula
-  when it is typed in R1C1.
+  when it is typed in R1C1. In a workbook in A1 a cell, a name and Go To
+  take R1C1 references as well, as in Excel; the formulas of conditional
+  formats and data validation refuse them, where Excel takes them.
 - **1904 dates.** EDATE, NETWORKDAYS and the other functions that Excel had
   from its Analysis ToolPak read a date given to them as text
   (`EDATE("3/4/2024",1)`) four years off in Excel when the workbook counts
