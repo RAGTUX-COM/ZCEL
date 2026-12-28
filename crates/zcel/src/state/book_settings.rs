@@ -434,6 +434,19 @@ mod tests {
         assert_eq!(s.input(at("B2")).as_deref(), Some("=+$A$2"));
     }
 
+    #[test]
+    fn a_list_of_areas_is_gone_to_in_r1c1() {
+        let mut s = r1c1(&[]);
+        s.go_to_reference("R1C1,R3C3:R4C4").unwrap();
+        assert_eq!(s.active, at("A1"));
+        assert!(s.several_areas());
+        let areas = [
+            CellRange::single(at("A1")),
+            CellRange::new(at("C3"), at("D4")),
+        ];
+        assert_eq!(s.areas(), areas);
+    }
+
     /// Opened and closed again, a formula is what it was.
     #[test]
     fn the_names_of_a_lambda_are_edited_in_r1c1() {

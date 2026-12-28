@@ -230,7 +230,7 @@ impl GridState {
             let (anchor, extent, active) = (self.anchor, self.extent, self.active);
             self.select_alone(range.start);
             self.select(CellRef::new(range.start.row, range.end.col), true);
-            let shifted = self.shift_cells(true, Axis::Rows);
+            let shifted = self.as_part(|s| s.shift_cells(true, Axis::Rows));
             (self.anchor, self.extent, self.active) = (anchor, extent, active);
             shifted.map_err(|_| "The cells can't move down to make room for headers")?;
             range.end.row += 1;

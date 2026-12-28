@@ -9455,7 +9455,7 @@ places at every scale.
 
 Exit: hands trained on Excel do not stop.
 
-- **M** D1. Excel's keys. Do nothing now: Ctrl+[ and ], Ctrl+' and
+- **M** ~~D1. Excel's keys. Do nothing now: Ctrl+[ and ], Ctrl+' and
   Ctrl+Shift+', Ctrl+Shift+*, Ctrl+Shift+& and _, Ctrl+2, 3 and 4,
   Ctrl+6, Ctrl+., Ctrl+/ and \, Shift+F4 and F5, F3, Alt+F1, Ctrl+F2,
   Ctrl+F4, Ctrl+Tab, Ctrl+F9 and F10, Alt+PageUp and PageDown,
@@ -9464,7 +9464,16 @@ Exit: hands trained on Excel do not stop.
   Most have their command already. Decide: Ctrl+G as Excel's on Windows
   and Linux, Cmd+G stays on macOS. Test: a table of keys and commands
   held against Microsoft's list. Files: `zcel/src/workbook.rs`
-  (bindings), `state.rs` (End mode), `docs/shortcuts.md`.
+  (bindings), `state.rs` (End mode), `docs/shortcuts.md`.~~ Done
+  2026-12-28: `workbook/excel_keys.rs` has the bindings and
+  `state/keys.rs` what they do; the table of Microsoft's list is in
+  `excel_keys/tests.rs` (`every_published_key_runs_its_command`), with the
+  keys zcel has nothing for and why. Decided: Linux has the same keys as
+  Windows, Ctrl+Q included; Ctrl+= stays Zoom In, which Excel has nothing
+  on; Ctrl+- and Ctrl+Shift+= ask before they move cells, since deleting
+  whole rows lost what stood beside them. Left: Quick Analysis (D11),
+  Scroll Lock (GPUI does not report it), and what `docs/limitations.md`
+  lists under Keys.
 - **M** D2. HTML on the clipboard. Excel puts a table with its formats on
   the clipboard and reads one from a browser, Word or mail. zcel has text
   and pictures only, and says it waits on GPUI. A crate that writes HTML
@@ -9475,11 +9484,22 @@ Exit: hands trained on Excel do not stop.
   from Excel and a browser as fixtures; the test clipboard, never the
   user's. Files: `zcel/src/workbook/clipboard.rs`, a new
   `zcel_io/src/html.rs`.
-- **M** D3. F4 and Ctrl+Y repeat the last command (Excel, by its
+- **M** ~~D3. F4 and Ctrl+Y repeat the last command (Excel, by its
   documentation): a format, an insertion, a deletion, a paste. zcel's F4
   only turns `$` in an entry. Needs: the last command kept as something
   that can run again at the selection. Test: bold, fill, insert row,
-  each repeated elsewhere. Files: `zcel/src/state.rs`, `workbook.rs`.
+  each repeated elsewhere. Files: `zcel/src/state.rs`, `workbook.rs`.~~
+  Done 2026-12-28: a command says in its first line that it can be
+  repeated (`GridState::repeated`, `state/repeat.rs`), and is kept with
+  what it was asked for: bold repeats as bold on, a decimal place as the
+  format it gave, as Excel's Repeat did (`tools/oracle/windows/repeat.ps1`,
+  run on 24 of its commands). What several commands of a dialog did repeats
+  together, in one undo step. The tests of `workbook/repeat.rs` go through
+  the kinds by F4 and Ctrl+Y. A filter is not repeated, as in Excel. Left:
+  sorting, and what is done to a drawing. The repeated paste is after
+  Excel's documentation, as measuring it takes the clipboard; decided on
+  review that it does nothing once something else was copied, and that a
+  command of which only a part can be repeated is not repeated at all.
 - **M** D4. The small helpers at the cell: the Paste Options, AutoFill
   Options and Insert Options buttons, the menu of a drag with the right
   button, Shift+drag to insert, and Sort, Filter, Pick From Drop-down
@@ -9527,10 +9547,20 @@ Exit: hands trained on Excel do not stop.
   Needs: the count off the window's thread and after a pause; the text of
   a large copy made there too. Test: `zcel_io/benches/grid.rs`. Files:
   `zcel/src/workbook/find.rs`, `clipboard.rs`.
-- **S** D10. Go To and the Name Box take several areas (`A1,C3`) and
+- **S** ~~D10. Go To and the Name Box take several areas (`A1,C3`) and
   names with them; both refuse now. Test: the selection of `A1,C3:D4`.
   Files: `zcel/src/state/navigation.rs`, `state/areas.rs`,
-  the name box.
+  the name box.~~ Done 2026-12-28: `Book::areas_meant_by` reads them and
+  `state/names.rs` goes there; tests
+  `several_areas_are_gone_to_with_names_among_them` and, by keys, the one
+  in `workbook/go_to.rs`. Left: an intersection typed with a space.
+- **S** ~~Dragging the edge of one of several selected columns or rows
+  sizes them all, a double click fits them all, and a tip says the size.~~
+  Done 2026-12-28: `GridState::end_col_resize` and `end_row_resize` in
+  `state/sizes.rs`, the tip in `workbook/line_sizes.rs`, whose tests drag
+  with the mouse: areas apart, the whole sheet, columns dragged shut, one
+  undo step. The tip's words are Excel's as they are commonly seen; they
+  were not read off a running Excel.
 - **M** D11. Quick Analysis (Ctrl+Q and the button at the corner of a
   selection): formats, charts, totals, tables and sparklines, all of
   which zcel has. After D1. Files: a new

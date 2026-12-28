@@ -78,7 +78,7 @@ impl GridState {
     ) -> Result<(usize, Before), String> {
         const REFUSED: &str = "A sheet for the PivotTable could not be added";
         let first = self.sheet;
-        self.add_sheet();
+        self.as_part(Self::add_sheet);
         let sheet = self.sheet;
         if sheet == first {
             return Err(REFUSED.to_owned());

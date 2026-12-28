@@ -15,6 +15,10 @@ use super::{Addr, Book};
 use crate::formula::{self, Expr, FormulaError, StructuredRef};
 use crate::{CellError, CellRange, CellRef, LineEdit, SheetId};
 
+/// The most references and names followed for the areas a name stands for:
+/// names of names of several areas multiply, and a file may have any.
+const MOST_PARTS: u32 = 10_000;
+
 /// Longest name other spreadsheets accept.
 const MAX_NAME: usize = 255;
 
@@ -374,6 +378,67 @@ impl Book {
             }
         }
         None
+    }
+
+    /// The areas `expr` stands for, as a formula on `sheet` sees them: a
+    /// reference, a name (a table's too, which is its data), or several of
+    /// them joined with commas, all on one sheet. In the order written.
+    pub fn areas_meant_by(&self, sheet: SheetId, expr: &Expr) -> Option<(SheetId, Vec<CellRange>)> {
+        self.areas_within(
+            sheet,
+            expr,
+            formula::MAX_NAME_DEPTH,
+            &mut MOST_PARTS.clone(),
+        )
+    }
+
+    fn areas_within(
+        &self,
+        sheet: SheetId,
+        expr: &Expr,
+        depth: u16,
+        left: &mut u32,
+    ) -> Option<(SheetId, Vec<CellRange>)> {
+        *left = left.checked_sub(1)?;
+        match expr {
+            Expr::Ref(at) => Some((sheet, vec![CellRange::single(*at)])),
+            Expr::Range(r) => Some((sheet, vec![*r])),
+            Expr::SheetRef(s, r) => Some((*s, vec![*r])),
+            Expr::Name(name) => match self.name_expr(sheet, name) {
+                Some(expr) => self.areas_within(sheet, expr, depth.checked_sub(1)?, left),
+                None => {
+                    if let Some((on, data)) = self.table_data(name) {
+                        return Some((on, vec![data]));
+                    }
+                    // Print areas are kept with the page setup.
+                    let areas = &self.page_setup(sheet).print_area;
+                    let is_area = name.eq_ignore_ascii_case(super::PRINT_AREA_NAME);
+                    (is_area && !areas.is_empty()).then(|| (sheet, areas.clone()))
+                }
+            },
+            Expr::SheetName(on, name) => {
+                let name = Expr::Name(name.to_string());
+                self.areas_within(*on, &name, depth.checked_sub(1)?, left)
+            }
+            Expr::Structured(s) => {
+                let (on, range) = self.resolve_structured(s, sheet, None).ok()?;
+                Some((on, vec![range]))
+            }
+            Expr::Union(parts) => {
+                let mut found: Option<(SheetId, Vec<CellRange>)> = None;
+                for part in parts {
+                    let (on, areas) =
+                        self.areas_within(sheet, part, depth.checked_sub(1)?, left)?;
+                    match &mut found {
+                        Some((first, all)) if *first == on => all.extend(areas),
+                        Some(_) => return None,
+                        None => found = Some((on, areas)),
+                    }
+                }
+                found
+            }
+            _ => None,
+        }
     }
 
     /// A name that stands for exactly `range` on `sheet`, as seen from that

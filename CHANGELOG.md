@@ -105,6 +105,34 @@ ordinary code changes meet the optimised build before a tag.
 - The AutoFilter list shows a column's dates as Excel does, by year, month,
   day, hour, minute and second, with groups that open and close (Left and
   Right on the keyboard) and tick all the dates in them.
+- Excel's keys for Windows, on Windows and Linux. Among those that did
+  nothing before: Ctrl+[ and Ctrl+] go to precedents and dependents,
+  Ctrl+' and Ctrl+Shift+' copy the formula or the value from above,
+  Ctrl+Shift+* selects the current region, Ctrl+Shift+& draws an outline
+  and Ctrl+Shift+_ takes the borders off, Ctrl+2, 3 and 4 are bold,
+  italic and underlined, Ctrl+6 hides the drawings, Ctrl+. goes round the
+  corners of the selection, F3 lists the names to put in a formula, Alt+F1
+  makes a chart, Ctrl+Tab goes to the next window, Alt+Page Up and Page
+  Down go a screen to the side, and End followed by an arrow jumps.
+  Ctrl+Shift and the wheel scroll sideways. `docs/shortcuts.md` has them
+  all.
+- F4 and Ctrl+Y repeat the last command on what is selected now, as in
+  Excel: a format, borders, a cell style, an insertion or deletion, a
+  size, hiding, a fill, clearing, merging, a new sheet, a paste. After an
+  Undo they redo. In an entry F4 still turns the `$` of a reference.
+  Rows deleted or inserted repeat as the column, or the cells, selected
+  now. A paste repeats only while the clipboard holds what was pasted.
+- Ctrl and a key of the digits go by the digit on keyboards that type
+  something else there without Shift, such as the French one (on Windows).
+- Go To and the Name Box take several areas and names, with commas between
+  them (`A1,C3:D4,Totals`), and names that stand for several areas.
+- Dragging the edge of one of several selected columns or rows sizes them
+  all, in one undo step, and a double click fits them all; with the whole
+  sheet selected, every one. A tip shows the width or height while
+  dragging, in Excel's units and in pixels. Escape while dragging leaves
+  the size as it was. Rows a filter hides keep their height and stay
+  hidden when the rows round them are sized, here and in Row Height.
+- Insert and Delete Cells work on every sheet of a group.
 - A formula typed without its last brackets or closing quote is entered
   with them (`=SUM(A1:A9`), and for other slips (`==1+1`, `=SUM(1,2))`,
   `=A1=>2`, `=2(3)`, `=1,000+2`, `=$5+1`, `=IF(A1,"yes)`) zcel offers the
@@ -971,6 +999,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- On Windows and Linux some keys do what they do in Excel instead of what
+  they did: Ctrl+G opens Go To (Find Next is Shift+F4), Ctrl+Shift+G opens
+  Workbook Statistics (Find Previous is Ctrl+Shift+F4), Ctrl+Shift+-
+  removes borders (Zoom Out is Ctrl+Alt+-), and Ctrl+Q no longer quits: it
+  is Excel's Quick Analysis, which zcel does not have yet, and the status
+  bar says so. Ctrl+- and Ctrl+Shift+= with cells selected ask where the
+  cells beside them go, where they took or added whole rows at once.
+  Ctrl+A selects the block of data first and the whole sheet when pressed
+  again. Ctrl+Shift+#, @ and $ give Excel's formats (`d-mmm-yy`,
+  `h:mm AM/PM`, and currency with negative amounts red in parentheses).
+  The keys on macOS are as they were.
 - Undo and Redo work inside an entry, in the cell and in the formula bar,
   and in the text fields of the window: they take back a run of typing, a
   deletion, a paste, a correction or a reference pointed at. Ctrl+Z no

@@ -83,8 +83,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   an undo step, and authors are one text, split by semicolons, rather
   than a list of people. Comments of several lines are shown on one, and
   become one line when they are edited.
-- **Workbook Statistics.** It has no shortcut: Excel's Ctrl+Shift+G is
-  Find Previous in zcel.
 - **Formats of very large blocks.** A format on whole columns or rows, or
   on a block that reaches the end of the sheet, is saved whole. One on
   another block of more than 500,000 cells is saved only as far as the
@@ -847,13 +845,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   ways of its own, and a block whose series would read cells that are
   apart (`A1:A3,C1:C3,A5,C5`), where Excel writes a reference of several
   areas into each series. Notes, Add Watch, error checking's menu and
-  Ctrl+Shift+Enter work on the area with the active cell alone. While a formula is typed, Ctrl+click points at a
-  cell as a plain click does and does not add a comma and a second
-  reference. Go To and the Name Box select one area: a name or reference
-  of several (`A1,C3`) is not gone to. F8's Extend Selection stays on
-  until F8 or Escape; whether Excel ends it at other moments was not
-  checked. The line round each area is Excel's grey, but Excel also
-  leaves a white line inside it on every side, and draws the active
+  Ctrl+Shift+Enter work on the area with the active cell alone. While a
+  formula is typed, Ctrl+click points at a cell as a plain click does
+  and does not add a comma and a second reference. F4 and Ctrl+Y do not
+  repeat a sort, typing, AutoSum, a size dragged with the mouse, or what
+  was done to a drawing or a chart, nor anything while one is selected.
+  They repeat what was done in any window on the same workbook, but not
+  what was done in another workbook.
+  Go To and the Name Box take several areas with commas, but not the
+  cells two references share (`A1:C3 B2:D4`). F8's Extend Selection
+  stays on until F8 or Escape; whether Excel ends it at other moments
+  was not checked. The line round each area is Excel's grey, but Excel
+  also leaves a white line inside it on every side, and draws the active
   cell's green line a pixel inside the cell.
 - **Indent, Comma Style and Accounting.** Increase Indent and Decrease
   Indent step each cell from its own indent, as Excel's do, while the
@@ -998,8 +1001,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (`1,000.00 €` in a column nobody has resized). Page Layout view and
   pictures of cells count columns as a screen at 100% does. A column
   narrower than 8 pixels is drawn 8 wide, though its file keeps the
-  width. Dragging a column's edge shows no tip with the width, and with
-  several columns selected sizes the one dragged; Excel sizes them all.
+  width. While several columns are sized together the one dragged follows
+  the pointer, and the others take its width when the edge is let go.
   A `<col>` in a file with no width at all hides its column in Excel and
   not in zcel; Excel writes none. A drawing stands as far into its
   column as the file says and no further than the column's edge, as in
@@ -1228,6 +1231,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   descriptions. The Function Library's menus name the functions in
   English whatever the formula language.
 - **Go To Special.** Objects, Precedents and Dependents are disabled. Last cell does not count cells that are only formatted.
+- **Keys.** Quick Analysis (Ctrl+Q) is not there; the key says so in the
+  status bar. Ctrl+6 hides the drawings of the window it is pressed in and
+  is not saved with the workbook, where Excel saves it. Ctrl+F2 edits the
+  cell as F2 does and does not go to the formula bar. Ctrl+Shift+' puts a
+  date that a formula gives in as its number. Insert and Delete Cells
+  offer the way that suits the selection's shape first; which one Excel
+  offers was not measured. Paste Name (F3) has no Paste List. Scroll Lock does nothing (waiting
+  on GPUI, which does not report it). F1, Ctrl+F7, Ctrl+F8, Ctrl+Alt+P,
+  Ctrl+Shift+F10 and the keys of macros, Power Query and Copilot do
+  nothing. Shift and the wheel over an outline do not fold it. On a
+  French keyboard Ctrl+6 deletes cells, as Ctrl+- does: the key is the
+  one of the `-`, which cannot be told from that of the numeric keypad.
 - **Formula bar.** The bar grows with an entry of several lines even when it
   is not expanded, which Excel's does not, and has no scroll arrows.
 - **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and
