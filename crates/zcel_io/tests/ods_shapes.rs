@@ -818,6 +818,26 @@ fn a_chart_is_hidden_decorative_and_not_printed_again() {
     assert_eq!(said, [(true, true, true), (false, false, false)]);
 }
 
+/// Excel opens a pie without its second axis as if it was not there.
+#[test]
+fn round_charts_have_both_axes() {
+    let (_dir, path) = as_ods("excel-oracle/chart-style-src.xlsx");
+    let mut package = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    let mut pies = 0;
+    for i in 1.. {
+        let Ok(mut part) = package.by_name(&format!("Object {i}/content.xml")) else {
+            break;
+        };
+        let mut chart = String::new();
+        std::io::Read::read_to_string(&mut part, &mut chart).unwrap();
+        if chart.contains(r#"<chart:chart chart:class="chart:circle""#) {
+            pies += 1;
+            assert!(chart.contains(r#"chart:dimension="y""#), "{chart}");
+        }
+    }
+    assert_eq!(pies, 1);
+}
+
 /// What of shapes is not written is named, and what need not be lost is
 /// there again.
 #[test]

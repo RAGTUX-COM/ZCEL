@@ -1139,6 +1139,8 @@ ordinary code changes meet the optimised build before a tag.
   descriptions. The question before the save now names custom views, the
   cells of very large array formulas, phonetic guides in cells and
   ActiveX controls. Pictures of cells are no longer left in the file.
+- Excel shows the pie and doughnut charts of the `.ods` files zcel saves.
+  It left them out without a word.
 - Saving as `.ods` keeps the values of a chart series that reads a
   defined name, which was written empty. The question before the save now
   names links' screen tips, links on empty cells, a sheet only a macro
