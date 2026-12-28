@@ -182,6 +182,10 @@ impl Workbook {
         if self.keys.next == password {
             return Ok(());
         }
+        // The next save would take the signatures, which nobody agreed to.
+        if self.state.is_signed() {
+            return Err(crate::state::SIGNED.to_owned());
+        }
         self.notice = Some(Notice::info(match &password {
             Some(_) => "A password will open this workbook once it is saved.",
             None => "This workbook will open without a password once it is saved.",

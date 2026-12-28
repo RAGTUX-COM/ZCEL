@@ -405,14 +405,14 @@ fn what_is_not_read_is_said() {
         r#"{}<table:data-pilot-tables><table:data-pilot-table/></table:data-pilot-tables>"#,
         sheet(&row(concat!(
             r#"<table:table-cell table:formula="of:=['file:///c:/b.ods'#$S.A1]" office:value-type="float" office:value="3"/>"#,
-            r#"<table:table-cell xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"><draw:custom-shape/></table:table-cell>"#
+            r#"<table:table-cell xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"><draw:control/></table:table-cell>"#
         )))
     ));
     let loaded = load_parts(&[("content.xml", &xml), ("Basic/script-lc.xml", "<a/>")]).unwrap();
     let said = loaded.report.summary().unwrap().to_lowercase();
     for what in [
         "links to other files",
-        "shapes and text boxes",
+        "form controls",
         "pivottables",
         "macros",
     ] {

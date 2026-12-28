@@ -74,7 +74,14 @@ impl<'a> Legacy<'a> {
     fn get(&self) -> Option<&(String, Option<Doc>)> {
         let read = || {
             let sheet = self.archive.read_entry(self.sheet)?;
-            let at = sheet.rfind("<legacyDrawing ")?;
+            // Other programs give the elements of a sheet a prefix, and
+            // the writers go by the name alone.
+            let at = sheet.rmatch_indices("legacyDrawing ").find_map(|(at, _)| {
+                let start = sheet[..at].rfind('<')?;
+                let prefix = &sheet[start + 1..at];
+                (prefix.is_empty() || (prefix.ends_with(':') && !prefix.contains(' ')))
+                    .then_some(start)
+            })?;
             let rel = self.rels.by_id(&Tag::parse(&sheet[at..])?.get("r:id")?)?;
             let part = Some(rel)
                 .filter(|rel| !rel.external)?
@@ -87,7 +94,7 @@ impl<'a> Legacy<'a> {
     }
 
     /// The name of its part, if the sheet has one.
-    fn part(&self) -> Option<&str> {
+    pub fn part(&self) -> Option<&str> {
         self.get().map(|(part, _)| part.as_str())
     }
 
@@ -563,7 +570,7 @@ pub(super) fn write_sheet(
                 if new != item.xml {
                     differs = true;
                     legacy.change(entry.shape, |shape| {
-                        moved_shape(shape, &entry, drawing, book, sheet)
+                        moved_shape(shape, entry.anchor, drawing, book, sheet)
                     });
                 }
                 legacy.change(entry.shape, |shape| {
@@ -611,6 +618,7 @@ pub(super) fn write_sheet(
     }
     for (drawing, object) in wanted {
         changed = true;
+        legacy.number_apart(out);
         let number = legacy.next_number(out, &numbered_so_far);
         let was_called = drawing.source.as_ref().and_then(|(xml, _)| names_of(xml));
         let renamed = controls::is_renamed(drawing, was_called.as_ref());
@@ -632,7 +640,7 @@ pub(super) fn write_sheet(
                         .anchor
                         .is_some_and(|a| !same_place(&a, &drawing.anchor)) =>
                 {
-                    moved_shape(&xml, &entry, drawing, book, sheet).unwrap_or(xml)
+                    moved_shape(&xml, entry.anchor, drawing, book, sheet).unwrap_or(xml)
                 }
                 _ => xml,
             };
@@ -716,7 +724,7 @@ fn add_item(doc: &mut Doc, list: usize, item: &str) {
 
 /// Whether two anchors put an object in the same place, whether or not it
 /// follows the cells there.
-fn same_place(a: &Anchor, b: &Anchor) -> bool {
+pub(super) fn same_place(a: &Anchor, b: &Anchor) -> bool {
     match (a, b) {
         (Anchor::TwoCell { from, to, .. }, Anchor::TwoCell { from: f, to: t, .. }) => {
             (from, to) == (f, t)
@@ -774,9 +782,9 @@ fn moved(item: &str, list: usize, entry: &Entry, drawing: &Drawing) -> String {
 
 /// The shape of an object with its anchor as the book has it; `None` when
 /// it cannot be read.
-fn moved_shape(
+pub(super) fn moved_shape(
     shape: &str,
-    was: &Entry,
+    was: Option<Anchor>,
     drawing: &Drawing,
     book: &Book,
     sheet: SheetId,
@@ -787,9 +795,7 @@ fn moved_shape(
         .iter()
         .find(|c| local(&c.name) == "ClientData")?;
     let client = vml::read(&data.xml)?;
-    let is_moved = was
-        .anchor
-        .is_none_or(|was| !same_place(&was, &drawing.anchor));
+    let is_moved = was.is_none_or(|was| !same_place(&was, &drawing.anchor));
     let (moves, sizes) = follows(&drawing.anchor);
     // The two say what does not follow the cells.
     let mut fields = String::new();

@@ -40,6 +40,12 @@ impl Global for SharedDrawing {}
 pub(super) const NOT_COPIED: &str = "zcel can't copy this object: the workbook's file, which has the rest \
      of it, can't be read";
 
+/// Said when nothing selected is of a kind zcel copies.
+const NO_COPY: &str = "zcel can't copy or cut form controls, embedded objects and signature lines";
+/// And when some of it is not.
+const LEFT: &str = "Form controls, embedded objects and signature lines were left out: zcel can't \
+     copy or cut them";
+
 /// What stands on the clipboard for copy `id` until its image is drawn,
 /// and for one no image can be drawn of: no text, marked with the copy.
 fn marker(id: u64) -> ClipboardItem {
@@ -90,8 +96,12 @@ impl Workbook {
     /// Copies or cuts the selected drawing, if one is selected. Says
     /// whether that was what there was to copy.
     pub(super) fn copy_selected_drawing(&mut self, cut: bool, cx: &mut Context<Self>) -> bool {
-        if self.is_modal() || !self.state.copies_drawing() {
+        if self.is_modal() {
             return false;
+        }
+        let leaves = self.state.leaves_drawings_out();
+        if !self.state.copies_drawing() {
+            return self.say_not_copied(cx);
         }
         // Of a picture the image is there; of the rest one is drawn, off
         // the window's thread.
@@ -130,8 +140,23 @@ impl Workbook {
                 s.cut_drawing();
             });
         }
+        if leaves {
+            self.notice = Some(Notice::info(LEFT));
+        }
         cx.notify();
         true
+    }
+
+    /// Says so when drawings are selected and none is of a kind that is
+    /// copied: the cells under them are not what was meant. Says whether
+    /// that was so.
+    fn say_not_copied(&mut self, cx: &mut Context<Self>) -> bool {
+        let none = self.state.leaves_drawings_out();
+        if none {
+            self.notice = Some(Notice::info(NO_COPY));
+            cx.notify();
+        }
+        none
     }
 
     /// Pastes the drawing copied last, when that is what the clipboard's
@@ -177,7 +202,7 @@ impl Workbook {
     /// one was selected.
     pub(super) fn duplicate_selected_drawing(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.state.copies_drawing() {
-            return false;
+            return self.say_not_copied(cx);
         }
         let package = self.package();
         self.update(cx, |s| {

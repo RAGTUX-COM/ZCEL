@@ -109,7 +109,8 @@ does not model and what was not understood, so the user is told once.
   pull reader (`ods/xml.rs`) that knows no entities but XML's own, and
   writes the same package; `ods/formula.rs` turns OpenFormula into
   Excel's formulas, and the other files each write one part of it (looks,
-  number formats, rules, pages, drawings, charts). Repeated rows and cells
+  number formats, rules, pages, drawings, shapes and the formulas of
+  their outlines, charts). Repeated rows and cells
   stay runs, clipped to the grid, and are written out up to a limit.
 - The converters take their files as untrusted: every read is checked
   (`binary/reader.rs`), what a record repeats or points at is read once,
@@ -207,7 +208,15 @@ does to both. Its file has it three times, in its `ctrlProp` part, the
 sheet's `<control>` and the VML drawing, and a save patches all three
 (`package/controls.rs`). Embedded objects and ActiveX controls have the
 same places but for the first, and Excel goes by the sheet's element:
-`package/objects.rs` writes them.
+`package/objects.rs` writes them. A signature line
+(`crates/zcel_core/src/signature.rs`) is in the VML drawing alone
+(`package/signature_lines.rs`).
+
+Insert > Screenshot (`workbook/screenshot.rs`) knows the system by two
+traits in `workbook/screen.rs`: one that lists windows and takes them
+(Windows), and one whose own picker does both (macOS, the portals of
+Linux). A test gives one of its own as a GPUI global and otherwise has
+none, so no test captures a real screen.
 
 ## Cell storage
 

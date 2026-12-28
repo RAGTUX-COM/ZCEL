@@ -19,6 +19,9 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
+use windows_sys::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT, GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, GetWindowRect, HWND_TOP, IsIconic, IsWindow, IsZoomed, SW_HIDE, SW_RESTORE,
     SW_SHOW, SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
@@ -44,6 +47,11 @@ impl Native {
             RawWindowHandle::Win32(raw) => Some(Self(raw.hwnd.get())),
             _ => None,
         }
+    }
+
+    /// The handle as a number.
+    pub(super) fn id(self) -> isize {
+        self.0
     }
 
     fn hwnd(self) -> HWND {
@@ -183,6 +191,32 @@ impl Native {
             }
         }
     }
+}
+
+/// Runs `work`, on this thread, with `window` as large as its own program
+/// takes it to be: a program that knows nothing of the scale of its screen
+/// has another size for its window than the screen does, and paints it
+/// at that.
+pub(super) fn in_pixels_of<T>(window: isize, work: impl FnOnce() -> T) -> T {
+    /// Puts back what the thread had, a panic in `work` too.
+    struct Before(DPI_AWARENESS_CONTEXT);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: takes by value what the thread had before.
+                unsafe {
+                    SetThreadDpiAwarenessContext(self.0);
+                }
+            }
+        }
+    }
+    // SAFETY: the first call takes any value for a handle and gives null
+    // for one that is no window, with which the second changes nothing and
+    // gives null too. It sets this thread alone.
+    let _before = Before(unsafe {
+        SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(window as HWND))
+    });
+    work()
 }
 
 fn place_of(rect: RECT) -> Place {

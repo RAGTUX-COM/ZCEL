@@ -95,7 +95,7 @@ struct LookSnapshot {
 }
 
 /// A new GUID as files write them.
-fn new_id() -> String {
+pub fn new_guid() -> String {
     // The standard library's hasher is keyed at random.
     let random = || std::hash::RandomState::new().build_hasher().finish();
     let (a, b) = (random(), random());
@@ -182,7 +182,7 @@ impl Book {
         if let Some(old) = self.custom_views.iter().find(same).map(|v| v.id.clone()) {
             self.delete_custom_view(&old);
         }
-        let id = new_id();
+        let id = new_guid();
         for sheet in self.sheet_ids() {
             if let Some(view) = self.capture_view(sheet, print, hidden) {
                 self.set_sheet_custom_view(sheet, &id, view);
@@ -230,7 +230,13 @@ impl Book {
             if shown.print
                 && let Some(setup) = &view.print
             {
-                self.change_print_setup(sheet, (**setup).clone());
+                let mut setup = (**setup).clone();
+                // The pictures of headers are the sheet's in every view:
+                // one put in since the view was made stays.
+                let pictures = &self.page_setup(sheet).header_footer.pictures;
+                let now = pictures.iter().map(|(slot, p)| (*slot, p.clone()));
+                setup.header_footer.pictures.extend(now);
+                self.change_print_setup(sheet, setup);
             }
             match view.hidden.filter(|_| shown.hidden) {
                 Some(_) if self.active_protection(sheet).is_some() => whole = false,

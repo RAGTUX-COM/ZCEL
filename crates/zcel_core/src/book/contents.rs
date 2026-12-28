@@ -173,7 +173,7 @@ impl Book {
                 }
                 SheetItemKind::Chart
             }
-            DrawingKind::Picture(_) => SheetItemKind::Picture,
+            DrawingKind::Picture(_) | DrawingKind::Signature(_) => SheetItemKind::Picture,
             DrawingKind::Shape(_)
             | DrawingKind::Diagram(_)
             | DrawingKind::Control(_)

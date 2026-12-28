@@ -132,6 +132,18 @@ impl crate::Book {
     pub fn set_properties(&mut self, properties: DocProperties) -> DocProperties {
         std::mem::replace(&mut self.properties, properties)
     }
+
+    /// Whether the file the book was read from carries digital signatures
+    /// that nobody has let go of yet. They are over the bytes of the file,
+    /// so that a file written from the book has none; until someone agrees
+    /// to that the book is one to read. No step undoes it.
+    pub fn is_signed(&self) -> bool {
+        self.is_signed
+    }
+
+    pub fn set_signed(&mut self, is_signed: bool) {
+        self.is_signed = is_signed;
+    }
 }
 
 #[cfg(test)]

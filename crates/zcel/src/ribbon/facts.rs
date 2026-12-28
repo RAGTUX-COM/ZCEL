@@ -625,6 +625,7 @@ impl Facts {
                 DrawingKind::Control(_)
                 | DrawingKind::Diagram(_)
                 | DrawingKind::Embedded(_)
+                | DrawingKind::Signature(_)
                 | DrawingKind::Other(_),
             ) => {}
             None => {
@@ -656,6 +657,7 @@ impl Facts {
                 DrawingKind::Control(_)
                 | DrawingKind::Diagram(_)
                 | DrawingKind::Embedded(_)
+                | DrawingKind::Signature(_)
                 | DrawingKind::Other(_) => {}
             }
         }
@@ -1212,7 +1214,7 @@ pub fn drawing_text_box(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.draws_text_box)
 }
 
-/// WordArt, which goes wherever a shape can be drawn.
+/// WordArt and a signature line, which go wherever a shape can be drawn.
 pub fn insert_wordart(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle())
 }
@@ -1825,8 +1827,14 @@ mod tests {
     #[test]
     fn a_command_zcel_lacks_is_never_enabled() {
         let facts = Facts::read(&state());
-        let smartart = shown("insert.illustrations.smartart", &facts);
-        assert!(!smartart.enabled);
+        for tab in content::TABS {
+            for control in tab.groups.iter().flat_map(|g| g.controls) {
+                let has_menu = matches!(control.kind, crate::ribbon::model::Kind::Split { .. });
+                if matches!(control.run, crate::ribbon::model::Run::Missing) && !has_menu {
+                    assert!(!control.state_in(&facts).enabled, "{}", control.id);
+                }
+            }
+        }
     }
 
     #[test]

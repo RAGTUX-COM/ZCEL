@@ -1,6 +1,8 @@
 //! Fill & Line, and the same of a shape's letters: what each is painted
 //! with, the stops of a gradient, and how a line is drawn.
 
+use std::sync::Arc;
+
 use zcel_core::shape::color::{ColorBase, ColorChange, Rgba, ShapeColor};
 use zcel_core::shape::geometry::Geometry;
 use zcel_core::shape::line::{Compound, Head, HeadKind};
@@ -389,7 +391,7 @@ impl GridState {
             }
             Part::TextFill => {
                 let look = letters(shape);
-                look.fill.unwrap_or_else(|| {
+                look.fill.map(Arc::unwrap_or_clone).unwrap_or_else(|| {
                     let of_style = style.and_then(|s| s.text.clone());
                     let color = look.color.or(of_style);
                     Fill::Solid(color.unwrap_or(ShapeColor::theme(1)))
@@ -397,7 +399,7 @@ impl GridState {
             }
             Part::TextLine => letters(shape)
                 .outline
-                .and_then(|l| l.fill)
+                .and_then(|l| l.fill.clone())
                 .unwrap_or_default(),
         }
     }
@@ -439,7 +441,12 @@ impl GridState {
         let looks: Vec<LineLook> = self
             .painted_shapes(Part::TextLine)
             .into_iter()
-            .map(|s| letters(s).outline.unwrap_or_default())
+            .map(|s| {
+                letters(s)
+                    .outline
+                    .map(Arc::unwrap_or_clone)
+                    .unwrap_or_default()
+            })
             .collect();
         if self.paints(Part::TextLine).iter().any(|f| *f != Fill::None) {
             line.push(row(

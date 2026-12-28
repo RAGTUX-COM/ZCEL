@@ -110,6 +110,18 @@ impl LineSet {
             .sum()
     }
 
+    /// The first and the last line from `first` to `last` that are not in
+    /// the set, going by its runs; `None` when all of them are in it.
+    pub(crate) fn ends_outside(&self, first: u32, last: u32) -> Option<(u32, u32)> {
+        let from = self
+            .run_at(first)
+            .map_or(Some(first), |(_, l)| l.checked_add(1));
+        let to = self
+            .run_at(last)
+            .map_or(Some(last), |(f, _)| f.checked_sub(1));
+        from.zip(to).filter(|(from, to)| from <= to)
+    }
+
     /// The lines of the set among `lines`, in order.
     pub fn range(&self, lines: impl RangeBounds<u32>) -> impl DoubleEndedIterator<Item = u32> + '_ {
         self.parts(lines).flat_map(|(first, last)| first..=last)
@@ -224,6 +236,11 @@ mod tests {
                 assert_eq!(
                     runs.contains_all(line..=to),
                     part.len() as u32 == to - line + 1
+                );
+                let outside = |l: &u32| !single.contains(l);
+                assert_eq!(
+                    runs.ends_outside(line, to),
+                    (line..=to).find(outside).zip((line..=to).rfind(outside))
                 );
                 assert_eq!(runs.contains(&line), single.contains(&line));
                 // Equal sets are held alike.

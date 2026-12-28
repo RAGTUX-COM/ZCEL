@@ -76,6 +76,28 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Insert > Signature Line puts in a line to sign on, and asks who is to
+  sign, their title and e-mail address, what they are told, and whether
+  they may add comments and the date shows. A double click, or Signature
+  Setup in its menu, asks again. Lines in Excel's files are shown,
+  printed and kept, and Excel reads back the setup of zcel's. Signing
+  itself is not there yet.
+- Insert > Screenshot puts in a picture of another window, chosen by its
+  title, or of the part of the screen you drag over. On macOS and Linux
+  the system's own picker asks which, and for the permission. Nothing is
+  captured before you choose. The picture waits for an entry or a dialog
+  you went on to, and is not put in another workbook opened meanwhile.
+  A file the Linux desktop keeps of it in your Pictures is left there.
+- A workbook that is digitally signed says so in a bar above the sheet
+  and opens to be read. Edit Anyway, and saving it, ask first, since the
+  file saved has no signatures. So does saving changes recovered for one,
+  and it is given no password before Edit Anyway.
+- Insert Picture and Format Picture work in the Header and Footer dialogs
+  of Page Setup.
+- Paste > Linked Picture: a picture of the copied cells that follows
+  them, on its own sheet or another. Linked pictures of Excel's files,
+  the Camera's too, follow their cells as well, and are saved as Excel
+  saves them.
 - Pictures in headers and footers show in Page Layout view and Print
   Preview and are printed and exported to PDF, where Excel prints them, at
   the size, with the crop and in the colours the file gives them. The
@@ -249,6 +271,15 @@ ordinary code changes meet the optimised build before a tag.
   has no place for something in the workbook, zcel says what and asks
   before it writes the file. Checkboxes in cells and the view and page
   setup of chart sheets are now read from `.xlsb` files too.
+- `.ods` files hold shapes, text boxes, connectors and groups, with their
+  fills, lines, text, shadows, places, turns and flips, and how pictures are
+  cropped, turned, outlined, lightened and shaded. zcel opens them from files
+  of Excel and LibreOffice and saves them; before, both left them out. So do
+  links on empty cells and pictures behind the cells of a sheet. Shapes,
+  pictures and charts size with their cells, only move with them or stay where
+  they are as they did, and are hidden, not printed or decorative again. The
+  question before saving names what else shapes lose, and the message on
+  opening what of a file's shapes zcel has no form for.
 - Shape Format > Shape Effects gives the selected shapes, lines and
   groups a shadow, a reflection, a glow or soft edges, each shown on the
   shape before it is chosen, and WordArt Styles > Text Fill colours a
@@ -283,7 +314,15 @@ ordinary code changes meet the optimised build before a tag.
 - A name can stand for several areas (`=Sheet1!$A$1:$A$3,Sheet1!$C$1`),
   which `SUM` and others take and which follow inserted lines.
 - SmartArt is shown and printed as Excel last drew it, and can be moved,
-  sized, copied and deleted. Its text and layout cannot be changed yet.
+  sized, copied and deleted.
+- Insert > SmartArt makes a diagram: a list, a process, a cycle or a
+  hierarchy, chosen and typed in one dialog that shows what comes of it.
+  Edit Text, F2 or a double click opens the lines of any diagram, Excel's
+  too: lines can be retyped, added, removed, and set a level lower or
+  higher, and the diagram is laid out again by its own rules. It stays
+  SmartArt, which Excel opens and edits. The menu of a diagram has Change
+  Colors, SmartArt Styles and Right to Left, and one that is sized is laid
+  out anew in its size.
 - A sheet's background is shown, repeated behind the cells and not printed,
   and Page Layout > Background sets or deletes it. Pictures that are linked
   to a file rather than kept in the workbook are shown when the file is on
@@ -479,8 +518,24 @@ ordinary code changes meet the optimised build before a tag.
   names and merges were: formats and styles, widths and heights, notes,
   hyperlinks, tables, conditional formats, validation, filters,
   protection, print settings, sparklines, charts, pictures and macros.
-  Saving one as `.xlsx` keeps them. PivotTables and connections are still
+  Saving one as `.xlsx` keeps them. Connections are still
   left out, which the message on opening says.
+- PivotTables of `.xlsb` workbooks are read, where only the values of
+  their cells were, and are written when a workbook is saved as `.xlsb`,
+  with their fields, items, filters, formulas, options, formats and the
+  data they keep. PivotCharts stay with their tables. One on outside data
+  or a Data Model still becomes plain values, which the question before
+  the save says.
+- Slicers and timelines of `.xlsb` workbooks, with styles of the
+  workbook's own for them, are read, and written when a workbook is saved
+  as `.xlsb`.
+- Scenarios, and the sorting a table or sheet remembers, are read from
+  `.xlsb` workbooks and written to them.
+- Custom views and phonetic guides, those of notes too, are read from
+  `.xlsb` workbooks and written to them, where both were left out.
+- Data connections, query tables and the PivotTables of a database are
+  read from `.xlsb` workbooks and written to them. zcel still does not
+  refresh them.
 - `.xls` workbooks (Excel 97 to 2003) are read with their formats and
   styles, widths and heights, notes, hyperlinks, conditional formats,
   validation, filters, protection, names, print settings and document
@@ -940,6 +995,10 @@ ordinary code changes meet the optimised build before a tag.
 - A link to a workbook whose path names no drive (`/Reports/Sales.xlsx`)
   is taken to be on the drive zcel was started from, and asked about
   before it is read when that drive is another computer's.
+- A crafted `.xlsb` file could end zcel when it was opened, with unsaved
+  work, by nesting the records of a PivotTable without end, and hang it or
+  use memory without bound by naming one list of records, one sheet or one
+  formula's names over and over.
 - Small crafted `.xls` and `.xlsb` files could make zcel hang or use
   memory without bound: with formulas nested thousands deep, arrays of
   billions of empty rows, thousands of sheets, notes or links to other
@@ -1031,6 +1090,78 @@ ordinary code changes meet the optimised build before a tag.
   it whatever its paragraph says.
 - A chart whose file holds a line, a place or an angle far beyond what
   Excel sets opens at once, and no longer stops zcel.
+- Excel showed the form controls and embedded objects of a copied sheet
+  twice when the sheet had notes and had been saved before.
+- Copy, Cut and Duplicate with only form controls, embedded objects or
+  signature lines selected took the cells under them, and a paste then
+  moved those. They say now that these are not copied, and which were left
+  out when other objects are selected too.
+- Saving a digitally signed workbook left its signatures in the file,
+  which the save had broken: Excel said they were not valid. They are
+  taken out, wherever in the file they are.
+- The SmartArt on a copied sheet is saved with its drawing, one deleted
+  and brought back after a save is saved whole, and the text of a deleted
+  one is no longer left in the file. Text in a turned shape of a diagram
+  is where Excel has it.
+- On a protected sheet a locked form control can no longer be hidden,
+  shown or renamed in the Selection Pane, and Move Chart no longer puts a
+  chart on a sheet whose objects are protected. The text of a locked shape
+  whose text is not locked can be formatted where the shape grows with it.
+- A shape made as high as its text keeps its size while the text has a
+  transform, as in Excel, also when the text is typed anew.
+- A shape with a transform and very many empty lines, and one whose list
+  style paints very much text with a long gradient, no longer take minutes
+  and gigabytes to open and draw. A spin button with the lowest step a file
+  can say no longer ends zcel.
+- Showing a custom view no longer takes away the pictures put in a sheet's
+  headers since the view was made, or brings back the ones they replaced.
+- Show Report Filter Pages for a filter of hundreds of items no longer
+  takes gigabytes of memory and many seconds.
+- A formula with thousands of references that have only a space between
+  them is refused, as in Excel, where it ended the program, and one whose
+  unions stand for more areas than there is memory for is #VALUE!.
+- Printing, previewing or exporting a sheet with very many hidden rows
+  under formatted cells no longer takes a minute to work out its pages.
+- A header's picture is saved without reading every image of the workbook
+  for each sheet.
+- Undoing Regroup, or a paste of slicers with other objects, selects what
+  was selected before it, and doing it again all that it made.
+- Copying a sheet with a PivotChart whose labels a damaged file gives in
+  uneven numbers no longer ends the program.
+- Undoing a paste from another workbook takes away the cell styles it
+  brought.
+- In a whole workbook printed, previewed or exported, the header and
+  footer for a different first page are on the first page of all and not
+  on each sheet's, headers for odd and even pages take turns over all the
+  pages, and a sheet after one that sets its first page number goes on
+  from it, all as in the PDFs Excel exports.
+- A new print area or new print titles keep the comment that the Name
+  Manager shows for `Print_Area` or `Print_Titles`, as in Excel.
+- While one window of a workbook has a dialog open, asks a question or
+  runs a tool, the workbook's other windows wait, as Excel's do. A row
+  inserted in one of them left the Analysis ToolPak, Solver and other
+  dialogs with the addresses typed before it, and running the tool again
+  could write over the wrong cells. A click in a window that waits brings
+  the one it waits for to the front.
+- Replacing or removing the subtotals of a long list no longer takes
+  minutes: with 200,000 rows in 20,000 groups 7 and 2 seconds, not 150
+  and 65.
+- In `.xlsb` files zcel saved, Excel filtered a PivotTable by something
+  else than its label filter said when that compares by order (greater
+  than, less than, between and the like) and the table was refreshed, and
+  showed `#VALUE!` in a data table until it was calculated again.
+- What a sheet remembers of Data > Consolidate is kept in `.xlsb` files,
+  where opening and saving one left it out without a word.
+- A PivotChart whose table has an exclamation mark in its name stays one
+  when the workbook is saved as `.xlsb`. A scenario that never had a
+  comment is read from such a file.
+- Scenarios and the settings of Data > Consolidate are read from every
+  sheet: on one with cells they were passed over, and the next save left
+  them out of the file.
+- A colour of the theme in a conditional format is no longer black when
+  Excel opens an `.xlsb` file zcel saved.
+- A conditional format of a PivotTable that covers no cells just now is
+  kept in `.xlsb` files.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started
@@ -1070,6 +1201,35 @@ ordinary code changes meet the optimised build before a tag.
   the damage without a word. Where the part has to be written anew, zcel
   asks first and names what will be lost. The same is said of the parts
   of `.xlsb` and `.ods` files.
+- A workbook opens though the lists of its parts (`[Content_Types].xml`,
+  `_rels/.rels`, `xl/_rels/workbook.xml.rels`) are damaged or missing.
+  zcel finds the sheets by the other parts, says which list was damaged
+  and which sheets it could tell only by their order, and saving writes a
+  file Excel opens without repair. A sheet whose part is gone is empty and
+  named. Before, such a file was refused, or its save failed.
+- A file with a part that does not unpack opens, and says which it is,
+  also when it is a picture or the macros. A part packed in a way zcel
+  cannot unpack is kept as it is when the workbook is saved.
+- Files of other programs whose lists of parts begin with a byte order
+  mark, are in UTF-16 or have backslashes in their paths open and are
+  saved, as Excel does it. Some were refused, others could be opened but
+  not saved.
+- Saving over a file that was damaged since it was opened asks first, as
+  the macros and whatever else zcel does not show are gone with it. So
+  does saving a workbook whose file cannot be read then, as on a drive
+  that is away: the macros were gone without a word.
+- Recovery after a crash keeps macros, also those of a workbook made from
+  a macro-enabled template, and what the workbook's file held if that is
+  gone. Where the copy of a damaged file lacks something, the notice says
+  what. A copy is not written over by one that holds less, as when the
+  file is cut short or its drive is away.
+- A workbook recovered from a copy made without its file no longer shows
+  or saves the notes of one sheet on another.
+- Changes given up by reading the file again are not offered for recovery
+  at the next start.
+- Setting a password for a recovered workbook closes its recovery copy at
+  once; the copy of the launch before could be read by anybody until the
+  next one was written.
 - A PivotTable zcel cannot read stays in the file when it is saved.
 - A file that does not say where its properties are, though it has them,
   can be saved.
@@ -1096,6 +1256,8 @@ ordinary code changes meet the optimised build before a tag.
   descriptions. The question before the save now names custom views, the
   cells of very large array formulas, phonetic guides in cells and
   ActiveX controls. Pictures of cells are no longer left in the file.
+- Excel shows the pie and doughnut charts of the `.ods` files zcel saves.
+  It left them out without a word.
 - Saving as `.ods` keeps the values of a chart series that reads a
   defined name, which was written empty. The question before the save now
   names links' screen tips, links on empty cells, a sheet only a macro

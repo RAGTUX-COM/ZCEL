@@ -150,6 +150,12 @@ pub fn preset_names() -> Vec<&'static str> {
     names
 }
 
+/// The adjustments of the preset `name`, in their order and with their
+/// defaults; `None` when there is no such preset.
+pub fn preset_adjusts(name: &str) -> Option<&'static [(String, f64)]> {
+    presets().get(name).map(|d| d.adjusts.as_slice())
+}
+
 fn read_preset(body: &str) -> Definition {
     let mut out = Definition::default();
     let angles = Values {
@@ -338,6 +344,12 @@ impl Geometry {
             Self::Custom(definition) => (definition, &none),
         };
         definition.outline(w, h, adjusts)
+    }
+
+    /// The names of its adjustments, in the order the preset has them.
+    pub(crate) fn adjust_names(&self) -> Vec<String> {
+        let adjusts = self.definition().map_or(&[][..], |(d, _)| &d.adjusts);
+        adjusts.iter().map(|(name, _)| name.clone()).collect()
     }
 
     /// Its definition, with the adjustments given.

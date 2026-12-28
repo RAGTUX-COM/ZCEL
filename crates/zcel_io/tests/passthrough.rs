@@ -173,6 +173,11 @@ fn every_corpus_file_keeps_the_parts_zcel_does_not_model() {
     let dir = tempfile::tempdir().unwrap();
     for path in corpus() {
         let file = path.file_name().unwrap().to_str().unwrap();
+        // Saved from a copy beside it: a link without a drive is written with
+        // the one it was on when the file is saved to another.
+        let copy = dir.path().join(format!("from-{file}"));
+        std::fs::copy(&path, &copy).unwrap();
+        let path = copy;
         let book = zcel_io::load(&path).unwrap().book;
         let saved = dir.path().join(file);
         zcel_io::save_as(&book, book.first_sheet(), &saved, Some(&path)).unwrap();

@@ -35,34 +35,14 @@ pub struct FileValidation {
 /// Every worksheet's rules, by sheet name, or `None` if the package
 /// cannot be read.
 pub(crate) fn read_validations(archive: &Archive) -> Option<HashMap<String, Vec<FileValidation>>> {
-    let workbook = archive.read_entry("xl/workbook.xml")?;
-    let rels = archive.read_entry("xl/_rels/workbook.xml.rels")?;
-    let targets: HashMap<String, String> = elements(&rels, "Relationship")
-        .into_iter()
-        .filter_map(|mut a| Some((a.remove("Id")?, a.remove("Target")?)))
-        .collect();
     let mut out = HashMap::new();
-    for sheet in elements(&workbook, "sheet") {
-        let Some(name) = sheet.get("name") else {
-            continue;
-        };
-        let Some(target) = sheet
-            .iter()
-            .find(|(k, _)| k.ends_with(":id"))
-            .and_then(|(_, id)| targets.get(id))
-        else {
-            continue;
-        };
-        let entry = match target.strip_prefix('/') {
-            Some(absolute) => absolute.to_owned(),
-            None => format!("xl/{target}"),
-        };
+    for (name, entry) in archive.sheet_entries()? {
         let Some(xml) = archive.read_entry(&entry) else {
             continue;
         };
         let rules = sheet_validations(xml.as_bytes());
         if !rules.is_empty() {
-            out.insert(name.clone(), rules);
+            out.insert(name, rules);
         }
     }
     Some(out)
@@ -96,21 +76,6 @@ pub(crate) fn load(
             }
         }
         report.not_understood(NotUnderstood::Validations, Some(name), skipped);
-    }
-}
-
-/// Attributes of every element named `tag` in `xml`.
-fn elements(xml: &str, tag: &str) -> Vec<HashMap<String, String>> {
-    let mut reader = Reader::from_str(xml);
-    let mut out = Vec::new();
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == tag => {
-                out.push(attributes(&e));
-            }
-            Ok(Event::Eof) | Err(_) => return out,
-            _ => {}
-        }
     }
 }
 

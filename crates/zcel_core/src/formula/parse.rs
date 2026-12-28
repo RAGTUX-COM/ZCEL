@@ -2185,7 +2185,8 @@ const MAX_NESTING: usize = 64;
 const MAX_BRACKETS: usize = 256;
 /// How many signs of a formula may have another right after them. Excel
 /// takes thousands in a row, but each is a level of a tree that is walked
-/// on the stack.
+/// on the stack. As many references may have only a space between them:
+/// Excel takes 1,024 of those and refuses 2,000.
 const MAX_SIGNS: usize = 1024;
 /// Most arguments one call may take.
 const MAX_ARGS: usize = 255;
@@ -2359,7 +2360,15 @@ impl Parser<'_> {
             }
             _ => false,
         };
+        let mut joined = 0;
         while self.gap_before() && starts_reference(self) {
+            joined += 1;
+            if joined > MAX_SIGNS {
+                return err(
+                    "The formula has too many references in a row",
+                    self.offset(),
+                );
+            }
             let rhs = self.implicit()?;
             expr = self.node(Expr::Intersect(Box::new(expr), Box::new(rhs)), start);
         }

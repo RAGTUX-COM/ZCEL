@@ -238,9 +238,13 @@ fn bytes_of_nothing_are_refused() {
 /// A file of a hundred bytes can say its image is of any size. What the
 /// reader then takes goes by what is said, so no more is believed than
 /// [`JPEG_XR`] lets through, nor more blocks than the file has bits for.
+///
+/// Refusing one takes a few milliseconds, and working on the four thousand
+/// million dots the first claims about a minute on an idle machine: the
+/// limit is far from both, for a machine that is busy. A dot past the bounds
+/// would be read sooner than that, and there the refusal itself tells.
 #[test]
 fn an_image_that_says_it_is_huge_is_refused_at_once() {
-    let at_once = Duration::from_millis(500);
     let side = (MOST_DOTS as f64).sqrt() as u32;
     let huge = [
         claim(65_536, 65_536, false, 64),
@@ -262,7 +266,7 @@ fn an_image_that_says_it_is_huge_is_refused_at_once() {
             assert_eq!(Original(file.clone().into()).dots(), None);
             assert!(read(&file).is_none());
             assert!(Original(file.into()).pixels().is_none());
-            assert!(started.elapsed() < at_once, "{:?}", started.elapsed());
+            assert!(started.elapsed() < SOON, "{:?}", started.elapsed());
         }
     }
     // Places far outside the file.

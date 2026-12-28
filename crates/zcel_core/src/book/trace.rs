@@ -32,6 +32,9 @@ use crate::{CellRange, CellRef, CellValue, SheetId};
 
 /// How many names deep a definition is followed, as when evaluating.
 const MAX_NAME_DEPTH: u8 = 32;
+/// The most areas followed for a formula. Names of unions of names, and
+/// unions with only a space between them, stand for any number.
+const MOST_TRACED: usize = 1 << 16;
 
 impl Book {
     /// The cells the formula in `at` reads directly, as ranges, sorted and
@@ -200,6 +203,9 @@ impl Book {
         depth: u8,
         out: &mut Vec<(SheetId, CellRange)>,
     ) {
+        if out.len() > MOST_TRACED {
+            return;
+        }
         if let Some(areas) = self.reference_areas(sheet, origin, expr, depth) {
             out.extend(areas);
             return;
@@ -300,6 +306,9 @@ impl Book {
                 let mut all = Vec::new();
                 for part in parts.iter() {
                     all.extend(self.reference_areas(sheet, origin, part, depth)?);
+                    if all.len() > MOST_TRACED {
+                        return None;
+                    }
                 }
                 all
             }
@@ -308,6 +317,9 @@ impl Book {
                 let r_areas = self.reference_areas(sheet, origin, r, depth)?;
                 if known_only_when_run(l) || known_only_when_run(r) {
                     return Some(l_areas.into_iter().chain(r_areas).collect());
+                }
+                if l_areas.len().saturating_mul(r_areas.len()) > MOST_TRACED {
+                    return None;
                 }
                 l_areas
                     .iter()

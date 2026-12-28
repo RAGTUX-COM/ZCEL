@@ -332,7 +332,7 @@ fn by_use(cx: &mut App, front: WindowId, book: bool) -> Vec<WindowHandle<Workboo
 
 /// The system's window. A test's has none.
 #[cfg(windows)]
-fn native(window: &Window) -> Option<Native> {
+pub(super) fn native(window: &Window) -> Option<Native> {
     if cfg!(test) {
         return None;
     }
