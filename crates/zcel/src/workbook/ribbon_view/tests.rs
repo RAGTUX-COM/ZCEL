@@ -698,6 +698,12 @@ fn the_table_styles_gallery_shows_styles_and_a_press_applies_one(cx: &mut TestAp
         .collect();
     assert!(styles.len() >= 3, "{}", styles.len());
     assert_eq!(styles[0].place, Some((1, styles.len())));
+    // All in one row: none under the band.
+    let mut at = |i: usize| {
+        let id = format!("table_design.table_styles.quick_styles-{i}");
+        vcx.debug_bounds(id.leak()).expect("shown")
+    };
+    assert_eq!(at(styles.len() - 1).top(), at(0).top());
     let style = |wb: &Entity<Workbook>, vcx: &mut VisualTestContext| {
         wb.read_with(vcx, |wb, _| {
             let table = wb.state.active_table().unwrap();

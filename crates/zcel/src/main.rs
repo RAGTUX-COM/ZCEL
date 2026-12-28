@@ -1,9 +1,16 @@
 // A release build on Windows is a GUI app: no console window opens with it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+// `shots` drives and pictures zcel for its engineers (`workbook/shots.rs`),
+// on Windows' private desktops, and is in nothing that anybody else gets.
+#[cfg(all(feature = "shots", not(debug_assertions)))]
+compile_error!("the feature `shots` is not for a release build");
+#[cfg(all(feature = "shots", not(windows)))]
+compile_error!("the feature `shots` works on Windows only");
+
 mod icons;
 mod ribbon;
-#[cfg(windows)]
+#[cfg(all(windows, any(test, not(feature = "shots"))))]
 mod single_instance;
 mod state;
 #[cfg(test)]
@@ -18,12 +25,24 @@ use zcel_core::Book;
 use workbook::Quit;
 
 fn main() {
+    // Before anything else: a build that takes pictures opens no window and
+    // speaks to no running zcel where a person could see it.
+    #[cfg(all(windows, feature = "shots"))]
+    let plan = match workbook::shots::admit() {
+        Ok(plan) => plan,
+        Err(why) => {
+            eprintln!("zcel: {why}");
+            std::process::exit(2);
+        }
+    };
     // A panic writes each window's unsaved changes to its recovery copy.
     workbook::guard_against_crashes();
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     // On Windows a second launch hands its files to the zcel already
     // running and exits; the first receives them here.
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "shots"))]
+    let handed_off = None::<std::sync::mpsc::Receiver<Vec<PathBuf>>>;
+    #[cfg(all(windows, not(feature = "shots")))]
     let handed_off = match single_instance::claim(&files) {
         single_instance::Launch::HandedOff => return,
         single_instance::Launch::Owner(rx) => Some(rx),
@@ -84,6 +103,8 @@ fn main() {
         cx.background_executor()
             .spawn(async { workbook::clear_printed() })
             .detach();
+        #[cfg(all(windows, feature = "shots"))]
+        workbook::shots::start(plan, cx);
         cx.activate(true);
     });
 }

@@ -2785,43 +2785,53 @@ impl Workbook {
         let count = previews.len();
         let look = c.look();
         let enabled = c.state.enabled;
-        let cells: Vec<Stateful<Div>> = previews
-            .into_iter()
-            .enumerate()
-            .map(|(i, preview)| {
-                let cell = self.wired(
-                    (control.id, 10 + i),
-                    Access::new(Role::ListBoxOption, preview.name.clone())
-                        .selected(preview.selected)
-                        .place(i, count),
-                    look,
-                    None,
-                    None,
-                    preview.pick,
-                    cx,
-                );
-                controls::tooltip(
-                    controls::gallery_cell(cell, preview.selected, false),
-                    preview.name,
+        let mut cells = previews.into_iter().enumerate().map(|(i, preview)| {
+            let cell = self.wired(
+                (control.id, 10 + i),
+                Access::new(Role::ListBoxOption, preview.name.clone())
+                    .selected(preview.selected)
+                    .place(i, count),
+                look,
+                None,
+                None,
+                preview.pick,
+                cx,
+            );
+            controls::tooltip(
+                controls::gallery_cell(cell, preview.selected, false),
+                preview.name,
+            )
+            .w(px(item_w - 2.))
+            .min_w_0()
+            .mx(px(1.))
+            .h_full()
+            .debug_selector(|| format!("{}-{i}", control.id))
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .when(!enabled, |d| d.opacity(0.5))
+            .when_some(preview.style, |d, name| {
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.open_style_menu(name, event.position, cx);
+                    }),
                 )
-                .w(px(item_w - 2.))
-                .mx(px(1.))
-                .h(gpui::relative(1. / rows as f32))
-                .flex()
-                .items_center()
-                .justify_center()
-                .overflow_hidden()
-                .when(!enabled, |d| d.opacity(0.5))
-                .when_some(preview.style, |d, name| {
-                    d.on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.open_style_menu(name, event.position, cx);
-                        }),
-                    )
-                })
-                .child(preview.picture)
+            })
+            .child(preview.picture)
+        });
+        // Row by row, not wrapped: the cells' widths, rounded to device
+        // pixels, may add up to more than the band's, and the last would
+        // go to a row under it.
+        let lines: Vec<Div> = (0..count.div_ceil(shown))
+            .map(|_| {
+                div()
+                    .flex()
+                    .w_full()
+                    .h(gpui::relative(1. / rows as f32))
+                    .children(cells.by_ref().take(shown))
             })
             .collect();
         let rest = self
@@ -2857,11 +2867,11 @@ impl Workbook {
                 .child(
                     div()
                         .flex()
-                        .flex_wrap()
+                        .flex_col()
                         .flex_none()
                         .w(px(item_w * shown as f32))
                         .h_full()
-                        .children(cells),
+                        .children(lines),
                 )
                 .child(rest)
                 .into_any_element(),

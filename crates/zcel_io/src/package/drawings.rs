@@ -2188,10 +2188,8 @@ fn with_own_size(xml: &str, size: (i64, i64)) -> String {
 /// the sizes Excel gives the columns and rows.
 pub(super) fn place_of(book: &Book, sheet: SheetId, anchor: &Anchor) -> ((i64, i64), (i64, i64)) {
     const EMU: f64 = zcel_core::EMU_PER_PIXEL as f64;
-    let col = |c: u32| match book.is_col_hidden(sheet, c) {
-        true => 0.,
-        false => f64::from(book.col_width(sheet, c).map_or(64., |w| (w * 7.).round())),
-    };
+    let geometry = zcel_core::print::Geometry::WINDOWS;
+    let col = |c: u32| f64::from(book.col_px(sheet, c, &geometry));
     let row = |r: u32| match book.is_row_hidden(sheet, r) {
         true => 0.,
         false => f64::from(book.row_points(sheet, r)) * 96. / 72.,
@@ -2217,7 +2215,8 @@ pub(super) fn place_of(book: &Book, sheet: SheetId, anchor: &Anchor) -> ((i64, i
             .col_widths_in(sheet, 0..m.col)
             .map(|(c, _)| (c, book.is_col_hidden(sheet, c)));
         let hidden = book.hidden_cols_in(sheet, 0..m.col);
-        let x = before(cols, hidden, m.col, 64., &col);
+        let usual = f64::from(book.usual_col_px(sheet, &geometry));
+        let x = before(cols, hidden, m.col, usual, &col);
         let rows = &mut book
             .row_heights_in(sheet, 0..m.row)
             .map(|(r, _)| (r, book.is_row_hidden(sheet, r)));

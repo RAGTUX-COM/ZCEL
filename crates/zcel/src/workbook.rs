@@ -486,6 +486,9 @@ mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
+#[cfg(all(windows, any(test, feature = "shots")))]
+#[cfg_attr(not(feature = "shots"), allow(dead_code))]
+pub mod shots;
 mod signature_line;
 mod sizes;
 mod slicer_dialogs;
@@ -2587,7 +2590,8 @@ impl Workbook {
     ) -> impl IntoElement + use<> {
         // Columns are counted in the widest digit of the book's default
         // font and rows are as tall as a line of it, as it is drawn here.
-        self.state.set_font_metrics(styling::book_font_metrics());
+        self.state
+            .set_font_metrics(styling::book_font_metrics(), window.scale_factor());
         if self.state.on_chart_sheet() {
             let height = f32::from(window.viewport_size().height)
                 - self.grid_top()
@@ -2689,8 +2693,9 @@ impl Workbook {
         );
         // Frozen columns first, then the scrolling ones from the origin;
         // hidden columns take no space and headers keep the real letters.
-        // Text spills over empty cells within its own run of columns.
-        let col_runs = [
+        // Text spills over empty cells within its own run of columns, and
+        // past the frozen ones only while no column is scrolled away.
+        let mut col_runs = [
             (0..frozen.cols)
                 .filter(|col| !self.state.is_col_hidden(*col))
                 .take_while(|col| self.state.col_offset(*col) < grid_w)
@@ -2698,6 +2703,10 @@ impl Workbook {
             self.state
                 .cols_on_screen(grid_w - self.state.frozen_width()),
         ];
+        if self.state.origin().col <= frozen.cols {
+            let [first, rest] = &mut col_runs;
+            first.append(rest);
+        }
         // In Page Layout view a page's columns are a run of their own.
         let col_runs: Vec<Vec<u32>> = col_runs
             .into_iter()
@@ -3063,6 +3072,9 @@ impl Workbook {
                     .children(checkbox_layer)
                     .children(picture_layer)
                     .children(sparkline_layer)
+                    // On the cells, so under what is drawn over them.
+                    .children(self.table_handles((grid_w, grid_h), cx))
+                    .children(fill_handle)
                     .children(drawing_layer)
                     .children(self.new_shape_layer())
                     .children(self.objects_layer())
@@ -3076,9 +3088,7 @@ impl Workbook {
                     .children(self.note_marks((grid_w, grid_h), cx))
                     .children(self.trace_layer((grid_w, grid_h)))
                     .children(self.totals_button((grid_w, grid_h), cx))
-                    .children(self.error_button((grid_w, grid_h), cx))
-                    .children(self.table_handles((grid_w, grid_h), cx))
-                    .children(fill_handle),
+                    .children(self.error_button((grid_w, grid_h), cx)),
             );
 
         div()
@@ -4107,7 +4117,9 @@ impl Workbook {
             )
             .on_action(
                 cx.listener(|this, _: &format_cells::FormatCells, window, cx| {
-                    this.open_format_cells(window, cx);
+                    if !this.format_selected_object(window, cx) {
+                        this.open_format_cells(window, cx);
+                    }
                 }),
             )
             .on_action(

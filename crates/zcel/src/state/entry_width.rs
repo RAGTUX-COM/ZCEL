@@ -75,7 +75,7 @@ impl GridState {
             let before = self.col_width_setting(at.col);
             let format = self.format_at(at);
             let style = self.style_at(at);
-            if before.is_some_and(|w| !w.fitted)
+            if before.is_some_and(|w| w.custom && !w.fitted)
                 || format.is_some_and(NumberFormat::is_text)
                 || style.shrink
                 || style.rotation != Rotation::None

@@ -266,8 +266,10 @@ pub fn looks(
     }
     for col in 0..cols {
         let width = |b: &Book, s| {
-            let width = b.col_width(s, col).map(|w| format!("{w:.0}"));
-            format!("{width:?} {}", b.is_col_hidden(s, col))
+            // As wide as it is, whoever says so: .ods has no default.
+            let width = b.col_width(s, col).or(b.default_col_width(s).width);
+            let width = width.unwrap_or(zcel_core::print::DEFAULT_COL_CHARS);
+            format!("{width:.0} {}", b.is_col_hidden(s, col))
         };
         check(
             format!("column {}", col + 1),

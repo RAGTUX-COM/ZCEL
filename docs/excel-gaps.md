@@ -487,6 +487,39 @@ Excel from memory and `docs/design.md`, not side by side:
 Not looked at: the dark theme, the other dialogs, the contextual tabs,
 and any other scale.
 
+Looked at since, with `tools/zcel_shots` (2026-12-27): the SmartArt
+dialog and its colours menu, Screenshot's two dialogs, Signature Setup, a
+signature line on the sheet, the Signed bar, all contextual tabs, and the
+main tabs in the dark theme; the dialogs and four of the contextual tabs
+at 150% too. Mended: the last style of the Table Styles and Sparkline
+galleries, and symbols of the Equation tab, drawn under their gallery;
+the three boxes of Scale to Fit ending at different edges; long titles in
+lists of dialogs cut without an ellipsis; the instructions of Signature
+Setup cut at the box's edge. Left:
+
+- While the instructions are typed in, a long line does not wrap; it
+  scrolls. The entry (`text_input.rs`) draws each line on one.
+- The text of the top level of a SmartArt pyramid is wider than the
+  triangle, and white on the white sheet outside it. Not compared with
+  Excel.
+- The header of a pivot table's first column runs under its filter
+  button, and "Sum of Amount" over the edge of its column, at 100%.
+- The pictures of the Sparkline styles stand on grey squares in the dark
+  theme while the gallery is disabled.
+
+Looked at in the second reading (the same day), at 100, 150 and 175%,
+light and dark: a sheet with every cell style, a chart selected and its
+Format pane, the form controls, and the questions asked on saving `.xls`
+and `.ods`. Mended: Ctrl+1 with a chart or shape selected opened Format
+Cells on the cells behind it; the fill handle was drawn over a chart
+standing on it; a title in a frozen column was cut at the freeze line
+though nothing was scrolled away. Left:
+
+- Text of a column scrolled out of sight does not run on into the empty
+  cells beside it that are still in sight, as it does in Excel (S).
+- Dragging the edge of one of several selected columns or rows sizes that
+  one only, and no tip says the size (S).
+
 ### Counts of the 0.5 plan
 
 | Group | S | M | L | Items |

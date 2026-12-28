@@ -317,13 +317,7 @@ pub(crate) fn row_points(book: &Book, sheet: SheetId, row: u32, geo: &Geometry) 
 /// pixels of the default font's digit (see [`Geometry`]); nothing when it
 /// is hidden.
 pub(crate) fn col_points(book: &Book, sheet: SheetId, col: u32, geo: &Geometry) -> f32 {
-    if book.is_col_hidden(sheet, col) {
-        return 0.;
-    }
-    let px = book
-        .col_width(sheet, col)
-        .map_or(geo.default_col_px, |chars| geo.width_px(chars));
-    px * geo.points_per_px
+    book.col_px(sheet, col, geo) * geo.points_per_px
 }
 
 /// The room headings take: the row numbers' column and the column

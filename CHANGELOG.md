@@ -914,6 +914,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- On a scaled screen columns are as wide as Excel's: at 175% a column
+  nobody has resized is 7% wider than before, and amounts that fit in
+  Excel no longer show as hashes. The widths in your files are not
+  changed.
 - A press on a locked object of a protected sheet does nothing and says
   nothing; the message comes only when a change is tried, as in Excel.
 - Pictures inserted together, or dropped together on the window, are one
@@ -1082,6 +1086,34 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A width given to all columns of a sheet, or to 256 or more next to each
+  other, is still there when the file is opened again; zcel saved it and
+  then read past it, and the next save took it out of the file.
+- Columns whose width is in the file without the mark that someone set it
+  (other programs write them so, and Excel for some of its own) have that
+  width, as in Excel, and keep it when the workbook is saved.
+- Columns with a style, a group or a collapsed group on a sheet with a
+  Standard Width of its own keep that width in Excel; zcel wrote them at
+  the usual one, or so that Excel hid the column beside a collapsed group.
+- Drawings on a sheet whose Standard Width is not the usual stand where
+  Excel has them, and stay there in Excel when they are moved in zcel.
+- Sheets with a Standard Width of their own print, and go into a PDF file,
+  with columns of that width.
+- A column whose edge is dragged and put back keeps the width it had.
+- Ctrl+1 with a chart, picture or shape selected opens its Format pane, and
+  with a form control Format Control; it opened Format Cells, whose OK
+  changed the cells behind the object.
+- The fill handle is no longer drawn over a chart or shape that covers it.
+- Text in the last frozen column runs on over empty cells beside it while
+  the sheet is not scrolled.
+- Column widths of Excel files saved on a scaled screen are written back as
+  they were read; zcel rounded them to the pixels of a screen at 100%, and
+  dropped the ones as wide as a default column there.
+- The galleries of the Table Design, Sparkline and Equation tabs no longer
+  draw their last pictures below the gallery at some scales.
+- The boxes of Page Layout > Scale to Fit end at one edge, a title too
+  long for a list in a dialog ends in an ellipsis, and the instructions
+  in Signature Setup can be read in full.
 - A fill, an outline, a shadow or a glow set on a series of a chart reaches
   its points that have a look of their own, as in Excel: an outline set on
   a pie of Excel's goes round every slice, where it changed nothing. What
