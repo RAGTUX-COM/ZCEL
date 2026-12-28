@@ -897,6 +897,7 @@ fn write_sheet(
             let Some(now) = book.control(sheet, drawn.id) else {
                 continue;
             };
+            legacy.number_apart(out);
             let next = legacy.next_number(out, &numbered);
             numbers.insert((sheet, drawn.id), next);
             let name = out.fresh("xl/ctrlProps/ctrlProp", "xml");

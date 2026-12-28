@@ -618,6 +618,7 @@ pub(super) fn write_sheet(
     }
     for (drawing, object) in wanted {
         changed = true;
+        legacy.number_apart(out);
         let number = legacy.next_number(out, &numbered_so_far);
         let was_called = drawing.source.as_ref().and_then(|(xml, _)| names_of(xml));
         let renamed = controls::is_renamed(drawing, was_called.as_ref());
