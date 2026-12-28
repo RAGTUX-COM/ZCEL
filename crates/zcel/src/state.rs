@@ -122,6 +122,8 @@ mod sizes;
 pub use sizes::{format_size, parse_size};
 mod merges;
 mod move_copy;
+use move_copy::MoveSide;
+pub use move_copy::{ENTRY_OPEN, Moved};
 mod validation;
 pub use links::Followed;
 use links::LinkStep;
@@ -465,8 +467,9 @@ enum SheetStep {
     Moved(SheetId, usize),
     /// The sheets were in this order: put them so again.
     Ordered(Vec<SheetId>),
-    /// Sheets were copied, or came from another workbook or went to it.
-    Copied(Box<zcel_core::SheetsUndo>),
+    /// Sheets were copied, or came from another workbook or went to it: for
+    /// those moved, which of the two.
+    Copied(Box<zcel_core::SheetsUndo>, Option<MoveSide>),
     /// A sheet was hidden or shown: give it this visibility again.
     Visibility(SheetId, zcel_core::SheetVisibility),
     /// A sheet's tab had this colour: colour it so again.
@@ -1529,7 +1532,7 @@ impl GridState {
                         | SheetStep::Background(s, _),
                     ) => *s == gone,
                     Some(SheetStep::Removed(r)) => r.id() == gone,
-                    Some(SheetStep::Copied(undo)) => undo.touches(gone),
+                    Some(SheetStep::Copied(undo, _)) => undo.touches(gone),
                     Some(SheetStep::Ordered(_)) | None => false,
                 }
         };
@@ -4302,6 +4305,7 @@ impl GridState {
         self.offer = None;
         // What was done before the mark waits for the mark to come off.
         let refusal = self.undo.last().and_then(|c| self.final_refusal(c));
+        let refusal = refusal.or_else(|| self.undo.last()?.loses_sheets(true));
         if let Some(reason) = refusal {
             self.refuse(reason);
             return;
@@ -4324,6 +4328,10 @@ impl GridState {
         }
         self.entered.clear();
         self.offer = None;
+        if let Some(reason) = self.redo.last().and_then(|c| c.loses_sheets(false)) {
+            self.refuse(reason);
+            return;
+        }
         if let Some(change) = self.redo.pop() {
             let change = self.keeping_drawings(change);
             self.book.settle_slicers();
@@ -4477,7 +4485,7 @@ impl GridState {
         // A sheet just put back is shown.
         let back = match &sheet_step {
             Some(SheetStep::Added(id)) => Some(*id),
-            Some(SheetStep::Copied(undo)) => undo.added().first().copied(),
+            Some(SheetStep::Copied(undo, _)) => undo.added().first().copied(),
             _ => None,
         };
         if let Some(sheet) = back {
@@ -4561,9 +4569,12 @@ impl GridState {
                 self.order_sheets(&order);
                 Some(SheetStep::Ordered(now))
             }
-            SheetStep::Copied(undo) => {
+            SheetStep::Copied(undo, side) => {
                 let now = self.revert_sheets(*undo);
-                Some(SheetStep::Copied(Box::new(now)))
+                if let Some(MoveSide::Went(moved)) = &side {
+                    moved.stay();
+                }
+                Some(SheetStep::Copied(Box::new(now), side))
             }
             SheetStep::Visibility(id, visibility) => {
                 let now = self.book.sheet_visibility(id);

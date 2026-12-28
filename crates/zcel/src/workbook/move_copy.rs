@@ -6,6 +6,8 @@
 //!
 //! Excel cannot undo a move or copy to another workbook. Here it is a step
 //! in each of the two workbooks, and undoing one leaves the other as it is.
+//! A sheet moved is never in neither: it is undone where it came from first
+//! (`state/move_copy.rs`), and leaves only once the other workbook has it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,6 +19,8 @@ use gpui::{
 use zcel_core::{
     Arrival, Book, CarriedSheet, DateSystem, NameChoice, SheetId, SheetVisibility, SheetsCopied,
 };
+
+use crate::state::{ENTRY_OPEN, Moved};
 
 use super::dialog_field::column;
 use super::document::Notice;
@@ -98,6 +102,9 @@ struct Taken {
     sheets: Vec<(SheetId, SheetId)>,
     book: Book,
     path: String,
+    /// Something of them stays behind.
+    left: bool,
+    step: Moved,
 }
 
 impl Handed {
@@ -317,16 +324,43 @@ impl Workbook {
         );
     }
 
+    /// What to say while this workbook cannot change.
+    fn is_waiting(&self) -> String {
+        format!(
+            "{} is busy: a dialog is open there, or it is being read, saved or calculated. Try \
+             again when that is done.",
+            self.display_name()
+        )
+    }
+
     /// Why this workbook takes no sheets of another now.
     fn takes_none(&self) -> Option<String> {
         if self.is_busy() || self.is_modal() {
-            let name = self.display_name();
-            return Some(format!(
-                "{name} is busy: a dialog is open there, or it is being read, saved or \
-                 calculated. Try again when that is done."
-            ));
+            return Some(self.is_waiting());
         }
         self.state.takes_no_sheets()
+    }
+
+    /// The workbook with the sheets that are on their way, unless they may
+    /// not leave any more: asked last thing before the other workbook gets
+    /// them, as no more than a copy would come of it.
+    fn sends(&mut self, sent: &Sent, cx: &mut Context<Self>) -> Result<Book, String> {
+        if sent.moved {
+            if self.is_busy() || self.is_modal() {
+                return Err(self.is_waiting());
+            }
+            if let Some(why) = self.state.keeps_sheets(&sent.sheets, sent.to == Place::New) {
+                return Err(why);
+            }
+            let mut done = false;
+            self.update(cx, |s| done = s.commit());
+            if !done {
+                return Err(ENTRY_OPEN.to_owned());
+            }
+        }
+        // They are looked at there as they are here.
+        self.state.store_views();
+        Ok(self.state.book.clone())
     }
 
     /// What links to this workbook say: its path, or the name it goes by
@@ -381,11 +415,17 @@ impl Workbook {
         let made = made?;
         let book = self.state.book.clone();
         self.notice = handed.said(&made.left, &made.renamed, book.date_system());
+        if handed.sent.moved {
+            // They may be in no file from now on.
+            self.autosave_now(cx);
+        }
         cx.notify();
         Ok(Taken {
             sheets: made.sheets,
             book,
             path,
+            left: !made.left.is_empty() || handed.sent.macros,
+            step: made.moved,
         })
     }
 
@@ -394,6 +434,14 @@ impl Workbook {
     fn give_sheets(&mut self, taken: &Taken, window: &mut Window, cx: &mut Context<Self>) {
         let gone = |s: &SheetId| taken.sheets.iter().any(|(old, _)| old == s);
         if self.state.book.sheet_ids().iter().all(gone) {
+            // What stays behind would go with the window, unless a file has
+            // it.
+            if taken.left && self.is_dirty() {
+                self.notice = Some(Notice::warning(COPIED_ONLY));
+                cx.notify();
+                return;
+            }
+            taken.step.leave();
             self.saved_revision = self.state.kept_revision();
             self.clear_recovery();
             for other in self.others(cx) {
@@ -410,12 +458,13 @@ impl Workbook {
             window.remove_window();
             return;
         }
-        let mut made = Ok(());
+        let mut made = Err(self.is_waiting());
         self.update(cx, |s| {
-            made = s.give_sheets(&taken.sheets, &taken.book, &taken.path)
+            made = s.give_sheets(&taken.sheets, &taken.book, &taken.path, &taken.step)
         });
-        if let Err(e) = made {
-            self.notice = Some(Notice::error(e.to_string()));
+        if let Err(why) = made {
+            let text = format!("The sheets were copied, but they are still here too. {why}");
+            self.notice = Some(Notice::error(text));
         }
         cx.notify();
     }
@@ -506,6 +555,9 @@ impl Workbook {
     }
 }
 
+const COPIED_ONLY: &str = "The sheets are in the other workbook now, and here too: not all they \
+     had went along, and this workbook has changes that are not saved.";
+
 const GONE: &str = "That workbook is not open any more.";
 
 /// `name`, or with a number after it if a workbook is called that.
@@ -528,55 +580,64 @@ async fn hand_over(
     let (book, from_path) = from
         .update_in(cx, |wb, _, cx| {
             let path = wb.link_name(cx);
-            // They are looked at there as they are here.
-            wb.state.store_views();
             (wb.state.book.clone(), path)
         })
         .map_err(gone)?;
     let mut names = HashMap::new();
     if let Place::Window(there) = sent.to {
-        let to = cx
-            .update(|_, cx: &mut App| there.read(cx).map(|wb| wb.state.book.clone()))
-            .map_err(gone)?
-            .map_err(gone)?;
-        let clashes = to.name_clashes(&book, &sent.sheets);
         let mut all = false;
-        for (i, name) in clashes.iter().enumerate() {
-            if !all {
-                let several = i + 1 < clashes.len();
-                let answers: &[&str] = match several {
-                    true => &["Yes", "Yes to All", "No", "Cancel"],
-                    false => &["Yes", "No", "Cancel"],
-                };
-                let answer = from
-                    .update_in(cx, |_, window, cx| {
-                        window.prompt(
-                            PromptLevel::Warning,
-                            &format!("The name \u{201c}{name}\u{201d} already exists."),
-                            Some(
-                                "Click Yes to use that version of the name, or No to bring the \
-                                 one you're moving or copying along under another name.",
-                            ),
-                            answers,
-                            cx,
-                        )
-                    })
-                    .map_err(gone)?;
-                match answer.await.ok().and_then(|i| answers.get(i).copied()) {
-                    Some("Yes") => {}
-                    Some("Yes to All") => all = true,
-                    Some("No") => {
-                        let new = to.free_name(&book, name);
-                        names.insert(name.to_lowercase(), NameChoice::Rename(new));
-                        continue;
-                    }
-                    _ => return Ok(()),
-                }
+        // Another name may be given there while a question is open.
+        loop {
+            let to = cx
+                .update(|_, cx: &mut App| there.read(cx).map(|wb| wb.state.book.clone()))
+                .map_err(gone)?
+                .map_err(gone)?;
+            let mut clashes = to.name_clashes(&book, &sent.sheets);
+            clashes.retain(|name| !names.contains_key(&name.to_lowercase()));
+            if clashes.is_empty() {
+                break;
             }
-            names.insert(name.to_lowercase(), NameChoice::UseTheirs);
+            for (i, name) in clashes.iter().enumerate() {
+                if !all {
+                    let several = i + 1 < clashes.len();
+                    let answers: &[&str] = match several {
+                        true => &["Yes", "Yes to All", "No", "Cancel"],
+                        false => &["Yes", "No", "Cancel"],
+                    };
+                    let answer = from
+                        .update_in(cx, |_, window, cx| {
+                            window.prompt(
+                                PromptLevel::Warning,
+                                &format!("The name \u{201c}{name}\u{201d} already exists."),
+                                Some(
+                                    "Click Yes to use that version of the name, or No to bring the \
+                                 one you're moving or copying along under another name.",
+                                ),
+                                answers,
+                                cx,
+                            )
+                        })
+                        .map_err(gone)?;
+                    match answer.await.ok().and_then(|i| answers.get(i).copied()) {
+                        Some("Yes") => {}
+                        Some("Yes to All") => all = true,
+                        Some("No") => {
+                            let new = to.free_name(&book, name);
+                            names.insert(name.to_lowercase(), NameChoice::Rename(new));
+                            continue;
+                        }
+                        _ => return Ok(()),
+                    }
+                }
+                names.insert(name.to_lowercase(), NameChoice::UseTheirs);
+            }
         }
     }
     let to = sent.to;
+    // Either workbook may have changed while the questions were open.
+    let book = from
+        .update_in(cx, |wb, _, cx| wb.sends(&sent, cx))
+        .map_err(gone)??;
     let handed = Handed {
         sent,
         from: book,
@@ -627,12 +688,15 @@ fn in_a_new_book(handed: &Handed, cx: &mut App) -> Result<Taken, String> {
         sheets,
         book: book.clone(),
         path: path.clone(),
+        left: !left.is_empty() || handed.sent.macros,
+        step: Moved::default(),
     };
     document::open_window_with(cx, None, move |cx| {
         let mut wb = Workbook::new(book, None, notice, cx);
         wb.links_ui.called = Some(path);
         // Nothing of it is in a file.
         wb.saved_revision = u64::MAX;
+        wb.autosave_now(cx);
         wb
     });
     Ok(taken)
@@ -965,6 +1029,114 @@ mod tests {
         let (formula, value) = cell(to, "B1", cx);
         assert!(formula.contains("[Rates.xlsx]First'!A1"), "{formula}");
         assert_eq!(value, "2");
+    }
+
+    fn redo(handle: Handle, cx: &mut TestAppContext) {
+        let redo = |wb: &mut Workbook, _: &mut Window, cx: &mut Context<Workbook>| {
+            wb.apply(cx, |s| s.redo());
+        };
+        handle.update(cx, redo).unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Undone where they went first, sheets that moved would be in no
+    /// workbook, and so they would if they were taken out anew.
+    #[gpui::test]
+    fn a_moved_sheet_is_never_in_neither_book(cx: &mut TestAppContext) {
+        let from = window(book(&["First", "Second"]), cx);
+        let to = window(book(&["Other"]), cx);
+        ask(from, cx);
+        keys(from, "alt-t down enter", cx);
+        undo(to, cx);
+        assert_eq!(sheets(to, cx), ["First", "Other"]);
+        assert!(notice(to, cx).contains("in no other workbook"));
+        undo(from, cx);
+        assert_eq!(sheets(from, cx), ["First", "Second"]);
+        undo(to, cx);
+        assert_eq!(sheets(to, cx), ["Other"]);
+        redo(from, cx);
+        assert_eq!(sheets(from, cx), ["First", "Second"]);
+        assert!(notice(from, cx).contains("not moved again with Redo"));
+        redo(to, cx);
+        assert_eq!(sheets(to, cx), ["First", "Other"]);
+    }
+
+    #[gpui::test]
+    fn sheets_of_a_closed_book_are_not_undone_away(cx: &mut TestAppContext) {
+        let from = window(book(&["First"]), cx);
+        let to = window(book(&["Other"]), cx);
+        ask(from, cx);
+        keys(from, "alt-t down enter", cx);
+        undo(to, cx);
+        assert_eq!(sheets(to, cx), ["First", "Other"]);
+    }
+
+    /// Asks to move a sheet with a name both workbooks have, and has the
+    /// first changed by `meanwhile` before the question is answered.
+    fn moved_meanwhile(
+        meanwhile: impl FnOnce(&mut Book),
+        cx: &mut TestAppContext,
+    ) -> (Handle, Handle) {
+        let mut ours = book(&["First", "Second"]);
+        ours.define_name("Rate", None, "3").unwrap();
+        ours.set_input(ours.first_sheet(), at("C1"), "=Rate")
+            .unwrap();
+        let mut theirs = book(&["Other"]);
+        theirs.define_name("Rate", None, "7").unwrap();
+        let (from, to) = (window(ours, cx), window(theirs, cx));
+        ask(from, cx);
+        keys(from, "alt-t down enter", cx);
+        from.update(cx, |wb, _, _| meanwhile(&mut wb.state.book))
+            .unwrap();
+        cx.simulate_prompt_answer("Yes");
+        cx.run_until_parked();
+        (from, to)
+    }
+
+    #[gpui::test]
+    fn what_changed_during_the_question_goes_along(cx: &mut TestAppContext) {
+        let change = |book: &mut Book| {
+            book.set_input(book.first_sheet(), at("A1"), "99").unwrap();
+        };
+        let (from, to) = moved_meanwhile(change, cx);
+        assert_eq!(sheets(from, cx), ["Second"]);
+        assert_eq!(cell(to, "A1", cx).0, "99");
+    }
+
+    #[gpui::test]
+    fn sheets_that_may_not_leave_any_more_stay(cx: &mut TestAppContext) {
+        let lock = |book: &mut Book| {
+            book.set_workbook_protection(Some(WorkbookProtection {
+                structure: true,
+                ..WorkbookProtection::default()
+            }));
+        };
+        let (from, to) = moved_meanwhile(lock, cx);
+        assert_eq!(sheets(from, cx), ["First", "Second"]);
+        assert_eq!(sheets(to, cx), ["Other"]);
+        assert!(notice(from, cx).contains("structure is protected"));
+    }
+
+    /// What did not go along is in no file: closing would lose it.
+    #[gpui::test]
+    fn a_book_with_something_left_behind_stays_open(cx: &mut TestAppContext) {
+        let ours = book(&["First", "Second"]);
+        let taken = Taken {
+            sheets: ours.sheet_ids().into_iter().map(|s| (s, s)).collect(),
+            book: ours.clone(),
+            path: "Untitled 2".to_owned(),
+            left: true,
+            step: Moved::default(),
+        };
+        let from = window(ours, cx);
+        let give = |wb: &mut Workbook, window: &mut Window, cx: &mut Context<Workbook>| {
+            wb.saved_revision = u64::MAX;
+            wb.give_sheets(&taken, window, cx);
+        };
+        from.update(cx, give).unwrap();
+        cx.run_until_parked();
+        assert_eq!(sheets(from, cx), ["First", "Second"]);
+        assert!(notice(from, cx).contains("here too"));
     }
 
     #[test]

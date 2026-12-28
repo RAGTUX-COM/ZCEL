@@ -3,18 +3,74 @@
 //! copies are selected in their place. What a copy takes along is
 //! `zcel_core`'s `book/across.rs`.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use zcel_core::{Arrival, Book, SheetError, SheetId, SheetVisibility, SheetsUndo};
 
-use super::{GridState, SheetStep};
+use super::{Change, GridState, SheetStep};
 
 /// What Excel says when no sheet would be left to show.
 const NONE_LEFT: &str = "A workbook must contain at least one visible worksheet. To hide, \
                          delete, or move the selected sheet(s), you must first insert a new \
                          sheet or unhide a sheet that is already hidden.";
 
+/// Why sheets do not leave with an entry half made.
+pub const ENTRY_OPEN: &str = "This workbook has an entry open that cannot be finished.";
+
 /// What Excel says when the structure of the workbook the sheets are to go
 /// to is protected.
 const TAKES_NONE: &str = "That workbook is protected and cannot be changed.";
+
+/// Why the workbook sheets moved to does not undo that alone.
+const ONLY_HERE: &str = "The sheets moved here are in no other workbook now. Undo the move in \
+                         the workbook they came from first, or delete them here.";
+
+/// Why the workbook sheets moved from does not take them out anew.
+const NOT_AGAIN: &str = "Sheets moved to another workbook are not moved again with Redo. Use \
+                         Move or Copy Sheet, or delete them here.";
+
+/// Sheets that move to another workbook, a step in each of the two: undoing
+/// one alone must not leave them in neither.
+#[derive(Debug, Clone, Default)]
+pub struct Moved(Arc<AtomicBool>);
+
+impl Moved {
+    /// Says that the first workbook has them no more.
+    pub fn leave(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    /// Says that it has them again.
+    pub(super) fn stay(&self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+
+    fn have_left(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// Which of the two workbooks a step of moving sheets is in.
+#[derive(Debug, Clone)]
+pub(super) enum MoveSide {
+    Came(Moved),
+    Went(Moved),
+}
+
+impl Change {
+    /// Why this step, undone or done again, would leave sheets that were
+    /// moved in no workbook.
+    pub(super) fn loses_sheets(&self, undo: bool) -> Option<&'static str> {
+        match &self.sheet {
+            Some(SheetStep::Copied(_, Some(MoveSide::Came(moved)))) => {
+                (undo && moved.have_left()).then_some(ONLY_HERE)
+            }
+            Some(SheetStep::Copied(_, Some(MoveSide::Went(_)))) => (!undo).then_some(NOT_AGAIN),
+            _ => None,
+        }
+    }
+}
 
 /// The sheets brought from another workbook with what each became here,
 /// what they came without, and the names called otherwise here.
@@ -23,6 +79,8 @@ pub struct Brought {
     pub sheets: Vec<(SheetId, SheetId)>,
     pub left: Vec<&'static str>,
     pub renamed: Vec<(String, String)>,
+    /// For [`GridState::give_sheets`], if they are moved.
+    pub moved: Moved,
 }
 
 impl GridState {
@@ -53,7 +111,7 @@ impl GridState {
         let picked = self.picked_sheets();
         let (view, shown) = (self.view(), self.sheet());
         let copied = self.book.copy_sheets(&picked, index)?;
-        self.record_sheet(SheetStep::Copied(Box::new(copied.undo)), view);
+        self.record_sheet(SheetStep::Copied(Box::new(copied.undo), None), view);
         for (old, new) in &copied.sheets {
             self.look_alike(*old, *new);
         }
@@ -165,35 +223,46 @@ impl GridState {
         let view = self.view();
         let made = self.book.bring_sheets(arrival, sheets, index);
         let made = made.map_err(|e| e.to_string())?;
-        self.record_sheet(SheetStep::Copied(Box::new(made.undo)), view);
+        let moved = Moved::default();
+        let side = arrival.moved.then(|| MoveSide::Came(moved.clone()));
+        self.record_sheet(SheetStep::Copied(Box::new(made.undo), side), view);
         self.show_copies(&made.sheets, sheets[0]);
         Ok(Brought {
             sheets: made.sheets,
             left: made.left,
             renamed: made.renamed,
+            moved,
         })
     }
 
     /// Takes out sheets that went to the workbook `to`, which links call
-    /// `path`, as one undoable step: each with what it is there.
+    /// `path`, as one undoable step: each with what it is there. `moved` is
+    /// what bringing them there gave. Where it cannot be, says why.
     pub fn give_sheets(
         &mut self,
         sheets: &[(SheetId, SheetId)],
         to: &Book,
         path: &str,
-    ) -> Result<(), SheetError> {
-        if self.refuse_structure() || !self.commit() {
-            return Ok(());
+        moved: &Moved,
+    ) -> Result<(), String> {
+        let going: Vec<SheetId> = sheets.iter().map(|s| s.0).collect();
+        if let Some(why) = self.keeps_sheets(&going, true) {
+            return Err(why);
+        }
+        if !self.commit() {
+            return Err(ENTRY_OPEN.to_owned());
         }
         let view = self.view();
-        let going: Vec<SheetId> = sheets.iter().map(|s| s.0).collect();
         let next = self.shown_after(&going);
-        let undo = self.book.give_sheets(sheets, to, path)?;
+        let undo = self.book.give_sheets(sheets, to, path);
+        let undo = undo.map_err(|e| e.to_string())?;
+        moved.leave();
         self.ungroup_sheets();
         for sheet in going {
             self.leave_sheet(sheet, next);
         }
-        self.record_sheet(SheetStep::Copied(Box::new(undo)), view);
+        let side = Some(MoveSide::Went(moved.clone()));
+        self.record_sheet(SheetStep::Copied(Box::new(undo), side), view);
         Ok(())
     }
 

@@ -2024,7 +2024,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   map is copied without the map.
 - **Moving or copying sheets to another workbook** follows Excel, with
   these differences. It can be undone, in each of the two workbooks by
-  itself: undoing the move in one leaves the sheet in the other. Where
+  itself. A move is undone in the workbook the sheet came from first, so
+  that the sheet is never in neither, and Redo does not take it out again.
+  A workbook all of whose sheets moved closes, as in Excel, but stays open
+  if it has changes not saved and not all of it went along. Where
   both have a name with another meaning, Yes uses the one that is there,
   and No brings the other as `Name_2`, where Excel asks what to call it;
   Excel's question was not seen, as an Excel run by a program does not ask.
