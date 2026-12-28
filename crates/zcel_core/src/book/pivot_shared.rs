@@ -292,6 +292,7 @@ mod tests {
         for (name, rows, place) in [("Sales", sales, "A3"), ("Other", other, "H3")] {
             let index = book.add_pivot_table(PivotTable {
                 source: PivotSource {
+                    book: None,
                     sheet: Some("Data".to_owned()),
                     range: Some(CellRange::new(at("A1"), at("E14"))),
                     name: None,

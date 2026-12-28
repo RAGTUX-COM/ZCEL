@@ -1101,6 +1101,13 @@ impl GridState {
     /// Source writes it.
     pub fn pivot_data_text(&self, index: usize) -> String {
         let pivot = &self.book.pivot_tables()[index];
+        if let Some(book) = &pivot.source.book {
+            let sheet = pivot.source.sheet.as_deref().unwrap_or_default();
+            return match (&pivot.source.name, pivot.source.range) {
+                (None, Some(range)) => format!("'[{book}]{sheet}'!{range}"),
+                (name, _) => format!("'{book}'!{}", name.as_deref().unwrap_or_default()),
+            };
+        }
         if let Some(name) = &pivot.source.name {
             return name.clone();
         }
@@ -1114,6 +1121,9 @@ impl GridState {
     /// table or a defined name, as one undoable step.
     pub fn change_pivot_source(&mut self, index: usize, source: &str) -> Result<(), String> {
         if !self.commit() {
+            return Ok(());
+        }
+        if index < self.book.pivot_tables().len() && source == self.pivot_data_text(index) {
             return Ok(());
         }
         let source = self.source_named(source);
@@ -1137,11 +1147,13 @@ impl GridState {
     pub(super) fn source_named(&self, text: &str) -> PivotSource {
         match self.range_named(text) {
             Some((sheet, range)) => PivotSource {
+                book: None,
                 sheet: Some(self.book.sheet_name(sheet).to_owned()),
                 range: Some(range),
                 name: None,
             },
             None => PivotSource {
+                book: None,
                 sheet: None,
                 range: None,
                 name: Some(text.trim().trim_start_matches('=').to_owned()),

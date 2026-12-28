@@ -8111,8 +8111,7 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   (`state/copy_drawings.rs`, `Book::paste_timeline`, and
   `Book::paste_slicer`). Excel makes
   timelines for PivotTables only. Left: the workbook's own timeline
-  styles, drawn as the first built-in one; copying a timeline with its
-  sheet, which waits for PivotTables that are copied so, and as itself
+  styles, drawn as the first built-in one; copying a timeline as itself
   into another workbook; saving where it is scrolled to; timelines of a
   data model.
 - **M** ~~Recommended PivotTables. Done when the first recommendation for
@@ -9883,12 +9882,30 @@ dialog to do what Excel does in one.
   question to answer. Format Cells opens the Custom list on the cell's own
   code, and Insert Function's box wraps its text on two lines. Held by the
   tests of those files. Left: a name's comment is not edited.
-- **L** E6. Sheets moved or copied to another open workbook, and copies
-  that keep PivotTables, slicers and timelines. Excel does both; zcel's
-  dialog has no "To book" and a copied sheet loses them. Needs styles,
-  names, tables and links carried over. Test: Excel's copy of the same
-  sheet, part for part. Files: `zcel/src/workbook/commands.rs`,
-  `zcel_core/src/book/` (a new module).
+- **L** ~~E6. Sheets moved or copied to another open workbook, and copies
+  that keep PivotTables, slicers and timelines.~~ Done 2026-12-28. What a
+  copy takes along and how its formulas change is
+  `zcel_core/src/book/across.rs`, after Excel 365's `Sheet.Copy` and
+  `Sheet.Move` on the same files. What zcel keeps and shows nowhere
+  (printer settings, ActiveX controls, queries, PivotTable records) is
+  copied in the file: before a save each copy gets the parts of its
+  original under names of their own (`zcel_io/src/package/grafts.rs`), so
+  the original may go afterwards. The dialog with "To book" is
+  `zcel/src/workbook/move_copy.rs`, the steps `state/move_copy.rs`.
+  Tests: `book/across_tests.rs`, `zcel_io/tests/sheets_copied.rs` (18
+  workbooks in .xlsx, .xlsb, .xls and .ods, both workbooks saved three
+  times, the original deleted between; Excel opened the copies made
+  within a workbook and in another without a repair), and the dialog's own.
+  Decided: taking sheets to another workbook is one step to undo in each
+  of the two, though Excel cannot undo it; No to the question about a name
+  brings it as `Name_2`, where Excel asks for one; a 3-D reference keeps
+  reading the sheets it read, where Excel's copy has `#REF!`; an ActiveX
+  control is copied as itself, where Excel's automated copy is a picture;
+  a workbook without a file is linked to by the name in its title.
+  Left: a tab dragged to another window; a sheet's own macros; tables
+  mapped to XML; a slicer whose table stays behind, which Excel keeps
+  though it filters nothing. Excel's question about names was not seen, as
+  an automated Excel asks nothing.
 - **M** E7. Printed pages: notes and comments (at the end or as shown), rich text in
   the PDF with its own runs, SVG pictures printed. Test: the text runs of
   the PDF. Files: `zcel/src/workbook/print.rs` and the PDF writer.

@@ -736,7 +736,7 @@ pub(crate) fn apply(
         let part = existing.clone().unwrap_or_else(|| {
             (1..)
                 .map(|n| format!("xl/drawings/drawing{n}.xml"))
-                .find(|name| !taken.contains(name))
+                .find(|name| !super::is_taken(&taken, name))
                 .expect("some number is free")
         });
         let part_rels_name = rels_part(&part);
@@ -1152,7 +1152,7 @@ pub(crate) fn apply(
                     None => {
                         let name = (1..)
                             .map(|n| format!("xl/charts/{stem}{n}.xml"))
-                            .find(|name| !taken.contains(name))
+                            .find(|name| !super::is_taken(&taken, name))
                             .expect("some number is free");
                         taken.insert(name.clone());
                         types.add_override(&name, chart_type);
@@ -1204,7 +1204,11 @@ pub(crate) fn apply(
                         let name = (1..)
                             .find(|n| {
                                 let stem = format!("xl/media/image{n}.");
-                                !taken.iter().any(|t| t.starts_with(&stem))
+                                let there = |t: &String| {
+                                    let start = t.get(..stem.len());
+                                    start.is_some_and(|s| s.eq_ignore_ascii_case(&stem))
+                                };
+                                !taken.iter().any(there)
                             })
                             .map(|n| format!("xl/media/image{n}.{extension}"))
                             .expect("some number is free");
@@ -1858,7 +1862,7 @@ fn write_styles(
     }
     let name = (1..)
         .map(|n| format!("xl/charts/style{n}.xml"))
-        .find(|name| !out.taken.contains(name))
+        .find(|name| !super::is_taken(out.taken, name))
         .expect("some number is free");
     out.taken.insert(name.clone());
     out.types.add_override(&name, STYLE_TYPE);
@@ -1904,7 +1908,7 @@ fn write_palette(
     }
     let name = (1..)
         .map(|n| format!("xl/charts/colors{n}.xml"))
-        .find(|name| !out.taken.contains(name))
+        .find(|name| !super::is_taken(out.taken, name))
         .expect("some number is free");
     out.taken.insert(name.clone());
     out.types.add_override(&name, COLORS_TYPE);

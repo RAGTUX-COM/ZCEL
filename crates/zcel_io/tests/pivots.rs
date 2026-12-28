@@ -143,6 +143,7 @@ fn a_rearranged_a_new_and_a_removed_table_are_written() {
     // A second table, made here, on the data's own sheet.
     let mut made = PivotTable::new(book.fresh_pivot_name(), data, at("H2"));
     made.source = PivotSource {
+        book: None,
         sheet: Some("Data".to_owned()),
         range: Some(zcel_core::CellRange::new(at("A1"), at("E13"))),
         name: None,

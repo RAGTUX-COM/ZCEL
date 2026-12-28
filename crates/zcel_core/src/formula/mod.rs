@@ -51,6 +51,7 @@ pub(crate) use eval::{
     call_function, evaluate_areas, is_out, list_headings, spend, text_as_number, wildcard_span,
     with_stack, within,
 };
+pub(crate) use external::{prefix as external_prefix, split_prefix};
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, adjust_series_references, canonical, eta_to_file,
     formula_error, has_relative_references, implicit_from_file, implicit_to_file, move_references,
@@ -60,7 +61,9 @@ pub use parse::{
     shift_references_wrapping, spill_refs_from_file, spill_refs_to_file, transpose_references,
     without_implicit,
 };
-pub(crate) use parse::{follow_lines, looks_like_reference, replace_names};
+pub(crate) use parse::{
+    follow_lines, looks_like_reference, map_names, map_prefixes, replace_names, sheet_prefix,
+};
 pub use r1c1::{A1Text, RefStyle, from_either_style, from_r1c1, to_r1c1};
 pub(crate) use reference_arguments::check_references;
 pub(crate) use relative::RelativeFormula;

@@ -179,10 +179,13 @@ impl Workbook {
     /// The sheet commands beyond the Sheet menu's basics.
     pub(super) fn tab_actions(&self, root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &DuplicateSheet, _, cx| {
+            let made = this.state.steps_made();
             let mut result = Ok(());
             this.update(cx, |s| result = s.duplicate_sheet());
             if let Err(e) = result {
                 this.notice = Some(Notice::error(e.to_string()));
+            } else if this.state.steps_made() != made {
+                this.say_code_stays();
             }
         }))
         .on_action(cx.listener(|this, _: &HideSheet, _, cx| {

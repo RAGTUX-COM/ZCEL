@@ -79,6 +79,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Move or Copy Sheet has "To book": the sheets selected go to another open
+  workbook or a new one, moved or copied, with their formats, styles,
+  names, tables, PivotTables, slicers, drawings, notes and rules. Formulas
+  that read a sheet left behind become links, and those of the workbook a
+  sheet left read it where it went. Where both workbooks have a name, zcel
+  asks which to use, and it says what could not come along. Each of the
+  two workbooks can undo it.
+- A copied sheet keeps its PivotTables, slicers, timelines, ActiveX
+  controls, printer settings, queries and the ranges Consolidate remembers,
+  also when the sheet it was copied from is deleted later. Move or Copy and
+  Duplicate Sheet take all sheets selected.
 - Quick Analysis, by Ctrl+Q or the button at the corner of cells selected
   that hold data: conditional formats, recommended charts, totals under or
   beside the cells, a table or PivotTable, and sparklines, with the choices
@@ -1337,6 +1348,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A filter in an `.ods` file that asks for one of several values in one
+  column and for something else in another keeps both when the file is
+  opened and saved.
 - A formula that gives a function by its name, such as
   `=GROUPBY(A1:A9,B1:B9,SUM)` or `=MAP(A1:A3,SQRT)`, works in Excel after
   saving as `.ods`. It was `#NAME?` or `#VALUE!`.

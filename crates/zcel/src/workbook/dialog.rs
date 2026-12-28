@@ -2891,18 +2891,19 @@ mod tests {
             vcx.run_until_parked();
             // A label's key reaches the list it names, not what follows.
             let list_key = match name {
-                "Move or Copy" => Some('b'),
-                "New Formatting Rule" => Some('s'),
+                // After the list of workbooks.
+                "Move or Copy" => Some((1, 'b')),
+                "New Formatting Rule" => Some((0, 's')),
                 _ => None,
             };
-            if let Some(key) = list_key {
-                let first = wb.read_with(vcx, |wb, _| {
+            if let Some((place, key)) = list_key {
+                let has = wb.read_with(vcx, |wb, _| {
                     let dialogs = &wb.dialog_keys.dialogs;
                     let top = dialogs.iter().rev().find(|stops| !stops.is_empty());
-                    top.and_then(|stops| stops[0].access)
+                    top.and_then(|stops| stops[place].access)
                 });
-                if first != Some(key) {
-                    faults.push(format!("{name}: its list has the key {first:?}, not {key}"));
+                if has != Some(key) {
+                    faults.push(format!("{name}: its list has the key {has:?}, not {key}"));
                 }
             }
             // Insert Chart still closes on such a click (the charts' own

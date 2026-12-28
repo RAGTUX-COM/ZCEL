@@ -121,6 +121,9 @@ mod signature_lines;
 mod sizes;
 pub use sizes::{format_size, parse_size};
 mod merges;
+mod move_copy;
+use move_copy::MoveSide;
+pub use move_copy::{ENTRY_OPEN, Moved};
 mod validation;
 pub use links::Followed;
 use links::LinkStep;
@@ -466,6 +469,11 @@ enum SheetStep {
     Renamed(SheetId, String),
     /// A sheet was moved from this position in tab order: put it back.
     Moved(SheetId, usize),
+    /// The sheets were in this order: put them so again.
+    Ordered(Vec<SheetId>),
+    /// Sheets were copied, or came from another workbook or went to it: for
+    /// those moved, which of the two.
+    Copied(Box<zcel_core::SheetsUndo>, Option<MoveSide>),
     /// A sheet was hidden or shown: give it this visibility again.
     Visibility(SheetId, zcel_core::SheetVisibility),
     /// A sheet's tab had this colour: colour it so again.
@@ -1330,49 +1338,6 @@ impl GridState {
         });
     }
 
-    /// Copies the current sheet to a new one after it and shows the copy,
-    /// as one undoable step.
-    pub fn duplicate_sheet(&mut self) -> Result<(), SheetError> {
-        if self.refuse_structure() {
-            return Ok(());
-        }
-        if !self.commit() {
-            return Ok(());
-        }
-        let view = self.view();
-        let copy = self.book.duplicate_sheet(self.sheet)?;
-        self.record_sheet(SheetStep::Added(copy), view);
-        self.switch_sheet(copy);
-        Ok(())
-    }
-
-    /// Move or Copy with "Create a copy": copies the current sheet to
-    /// position `index` in tab order (past the last tab is the end) and
-    /// shows the copy, as one undoable step.
-    pub fn copy_sheet_to(&mut self, index: usize) -> Result<(), SheetError> {
-        if self.refuse_structure() || !self.commit() {
-            return Ok(());
-        }
-        let view = self.view();
-        let copy = self.book.duplicate_sheet(self.sheet)?;
-        let last = self.book.sheet_ids().len() - 1;
-        self.book.move_sheet(copy, index.min(last));
-        self.record_sheet(SheetStep::Added(copy), view);
-        self.switch_sheet(copy);
-        Ok(())
-    }
-
-    /// Move or Copy: moves the current sheet before the one now at
-    /// position `before` in tab order (past the last tab is the end), as
-    /// one undoable step.
-    pub fn move_sheet_before(&mut self, before: usize) {
-        let Some(from) = self.book.sheet_index(self.sheet) else {
-            return;
-        };
-        let index = if before > from { before - 1 } else { before };
-        self.move_sheet(self.sheet, index);
-    }
-
     /// Moves `sheet` to position `index` in tab order, as one undoable
     /// step.
     pub fn move_sheet(&mut self, sheet: SheetId, index: usize) {
@@ -1574,7 +1539,8 @@ impl GridState {
                         | SheetStep::Background(s, _),
                     ) => *s == gone,
                     Some(SheetStep::Removed(r)) => r.id() == gone,
-                    None => false,
+                    Some(SheetStep::Copied(undo, _)) => undo.touches(gone),
+                    Some(SheetStep::Ordered(_)) | None => false,
                 }
         };
         self.undo.retain(|c| !c.any(&touches));
@@ -4385,6 +4351,7 @@ impl GridState {
         self.offer = None;
         // What was done before the mark waits for the mark to come off.
         let refusal = self.undo.last().and_then(|c| self.final_refusal(c));
+        let refusal = refusal.or_else(|| self.undo.last()?.loses_sheets(true));
         if let Some(reason) = refusal {
             self.refuse(reason);
             return;
@@ -4407,6 +4374,10 @@ impl GridState {
         }
         self.entered.clear();
         self.offer = None;
+        if let Some(reason) = self.redo.last().and_then(|c| c.loses_sheets(false)) {
+            self.refuse(reason);
+            return;
+        }
         if let Some(change) = self.redo.pop() {
             let change = self.keeping_drawings(change);
             self.book.settle_slicers();
@@ -4558,8 +4529,13 @@ impl GridState {
             self.scroll_into_view(view.active);
         }
         // A sheet just put back is shown.
-        if let Some(SheetStep::Added(id)) = &sheet_step {
-            self.switch_sheet(*id);
+        let back = match &sheet_step {
+            Some(SheetStep::Added(id)) => Some(*id),
+            Some(SheetStep::Copied(undo, _)) => undo.added().first().copied(),
+            _ => None,
+        };
+        if let Some(sheet) = back {
+            self.switch_sheet(sheet);
         }
         // The drawings the step was of are selected again; of a step of
         // cells or lines, which took drawings along, the cells are.
@@ -4633,6 +4609,18 @@ impl GridState {
                 let now = self.book.sheet_ids().iter().position(|s| *s == id)?;
                 self.book.move_sheet(id, index);
                 Some(SheetStep::Moved(id, now))
+            }
+            SheetStep::Ordered(order) => {
+                let now = self.book.sheet_ids();
+                self.order_sheets(&order);
+                Some(SheetStep::Ordered(now))
+            }
+            SheetStep::Copied(undo, side) => {
+                let now = self.revert_sheets(*undo);
+                if let Some(MoveSide::Went(moved)) = &side {
+                    moved.stay();
+                }
+                Some(SheetStep::Copied(Box::new(now), side))
             }
             SheetStep::Visibility(id, visibility) => {
                 let now = self.book.sheet_visibility(id);
@@ -6535,7 +6523,7 @@ mod tests {
         assert_eq!(s.book.sheet_name(s.sheet()), "Sheet1 (2)");
         assert_eq!(s.display(CellRef::new(0, 0)).as_deref(), Some("kept"));
         s.copy_sheet_to(9).unwrap();
-        assert_eq!(names(&s).last().map(String::as_str), Some("Sheet1 (2) (2)"));
+        assert_eq!(names(&s).last().map(String::as_str), Some("Sheet1 (3)"));
         s.undo();
         s.undo();
         assert_eq!(names(&s), ["Sheet1", "Two", "Three"]);

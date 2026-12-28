@@ -34,6 +34,9 @@ pub(super) struct Template {
     pub package: Arc<Vec<u8>>,
 }
 
+/// What a workbook made of nothing is called.
+pub(super) const UNTITLED: &str = "Untitled";
+
 /// What a save carries over what the book does not model from.
 #[derive(Debug, Clone)]
 pub(super) enum Source {
@@ -145,9 +148,13 @@ impl Workbook {
     /// What the workbook is called without a file: after its template,
     /// or Untitled.
     pub(super) fn unsaved_name(&self) -> String {
+        // What links to it call it, it goes on being called.
+        if let Some(called) = &self.links_ui.called {
+            return called.clone();
+        }
         self.template
             .as_ref()
-            .map_or_else(|| "Untitled".to_owned(), |t| t.name.clone())
+            .map_or_else(|| UNTITLED.to_owned(), |t| t.name.clone())
     }
 
     /// The name of the workbook's file without its extension, or what it

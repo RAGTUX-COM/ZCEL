@@ -376,6 +376,7 @@ fn made() -> Book {
     .unwrap();
     let mut pivot = PivotTable::new("Totals", list, CellRef::new(20, 0));
     pivot.source = PivotSource {
+        book: None,
         sheet: Some(book.sheet_name(list).to_owned()),
         range: Some(range),
         name: None,

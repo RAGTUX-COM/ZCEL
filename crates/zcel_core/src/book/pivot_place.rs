@@ -214,6 +214,7 @@ mod tests {
         }
         let index = book.add_pivot_table(PivotTable {
             source: PivotSource {
+                book: None,
                 sheet: None,
                 range: Some(CellRange::new(at("A1"), at("E9"))),
                 name: None,

@@ -130,6 +130,10 @@ impl Links {
     }
 
     /// The books, to change them.
+    pub(super) fn push(&mut self, links: &[ExternalBook]) {
+        self.books_mut().extend_from_slice(links);
+    }
+
     fn books_mut(&mut self) -> &mut Vec<ExternalBook> {
         self.places = Places::default();
         &mut self.books
@@ -338,6 +342,14 @@ impl Book {
                 book.names.clone_from(&now.names);
                 book.changed |= now.changed;
             }
+        }
+        // A linked object that came with a sheet names its link by number,
+        // which a save gave it.
+        let now = &self.links.books;
+        let kept = now.iter().rposition(|b| b.path.is_empty());
+        if let Some(kept) = kept.filter(|last| *last >= back.books.len()) {
+            let from = back.books.len();
+            back.push(&now[from..=kept]);
         }
         self.set_links(Arc::new(back))
     }
@@ -723,6 +735,38 @@ impl Book {
             changed: true,
             ..was.clone()
         }
+    }
+
+    /// Adds to link `index` what another book knew of the same workbook, but
+    /// for what is known here.
+    pub(super) fn learn_link(&mut self, index: usize, known: &ExternalBook) {
+        let link = &mut Arc::make_mut(&mut self.links).books_mut()[index];
+        for sheet in &known.sheets {
+            let mut sheets = link.sheets.iter_mut();
+            match sheets.find(|s| s.name.eq_ignore_ascii_case(&sheet.name)) {
+                Some(own) => {
+                    for (at, value) in &sheet.cells {
+                        own.cells.entry(*at).or_insert_with(|| value.clone());
+                    }
+                }
+                None => link.sheets.push(sheet.clone()),
+            }
+        }
+        for name in &known.names {
+            let mut names = link.names.iter();
+            if !names.any(|n| n.name.eq_ignore_ascii_case(&name.name)) {
+                link.names.push(name.clone());
+            }
+        }
+        if link.alternate.is_none() {
+            link.alternate.clone_from(&known.alternate);
+        }
+        link.changed = true;
+    }
+
+    /// Says that something other than a cell or a name reads link `index`.
+    pub(super) fn link_read_elsewhere(&mut self, index: usize) {
+        Arc::make_mut(&mut self.links).books_mut()[index].elsewhere = true;
     }
 
     /// Leads link `index` to the workbook at `path`, which is `source`,

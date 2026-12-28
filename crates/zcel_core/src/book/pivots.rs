@@ -687,6 +687,9 @@ pub struct PivotStyleInfo {
 /// Where a pivot table's records come from.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PivotSource {
+    /// The workbook they are in when it is another, as links call it. zcel
+    /// does not read it: the table shows what was last read of it.
+    pub book: Option<String>,
     /// The sheet's name, when the range is on another sheet (or always,
     /// as files write it).
     pub sheet: Option<String>,
@@ -778,6 +781,9 @@ pub struct PivotTable {
     /// The part the file keeps it in, with its cache's, for a save.
     pub part: Option<String>,
     pub cache_part: Option<String>,
+    /// For a copy, the part the file keeps its original in, which a save
+    /// makes its own of.
+    pub copied_from: Option<String>,
     /// zcel has worked the table out again (or changed its layout) since
     /// the file was read, so the file's own records of it are behind.
     pub refreshed: bool,
@@ -858,6 +864,7 @@ impl PivotTable {
             column_keys: Vec::new(),
             part: None,
             cache_part: None,
+            copied_from: None,
             refreshed: false,
             rearranged: false,
             moved: false,
@@ -1817,6 +1824,9 @@ impl Book {
         source: &PivotSource,
         on: SheetId,
     ) -> Option<(SheetId, CellRange)> {
+        if source.book.is_some() {
+            return None;
+        }
         if let Some(name) = &source.name {
             if let Some(table) = self
                 .tables
@@ -3351,6 +3361,7 @@ impl Book {
         self.keep_items_of_slicers(&going);
         self.pivots.retain_mut(|pivot| {
             let source_sheet = match &pivot.source.sheet {
+                _ if pivot.source.book.is_some() => None,
                 Some(name) => names
                     .iter()
                     .find(|(_, n)| n.eq_ignore_ascii_case(name))
@@ -3382,7 +3393,8 @@ impl Book {
 
     /// Follows a sheet's new name in the sources of pivot tables.
     pub(super) fn rename_sheet_in_pivots(&mut self, old: &str, new: &str) {
-        for pivot in &mut self.pivots {
+        let own = self.pivots.iter_mut();
+        for pivot in own.filter(|p| p.source.book.is_none()) {
             if pivot
                 .source
                 .sheet
@@ -3558,6 +3570,7 @@ mod tests {
         }
         let index = book.add_pivot_table(PivotTable {
             source: PivotSource {
+                book: None,
                 sheet: Some("Data".to_owned()),
                 range: Some(range("A1:E13")),
                 name: None,

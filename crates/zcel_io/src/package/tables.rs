@@ -411,7 +411,7 @@ pub(super) fn prepare(
                     entries.push((token, Placement::Keep(rid.clone())));
                 }
                 None => {
-                    let part = if m.taken.contains(&gen_part) {
+                    let part = if super::is_taken(m.taken, &gen_part) {
                         fresh_part(&gen_part, m.taken)
                     } else {
                         gen_part.clone()

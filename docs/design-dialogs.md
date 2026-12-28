@@ -91,7 +91,7 @@ do something.
 | Zoom | same | same | same | |
 | Custom Views | same | same | same | |
 | Arrange Windows | same | same | same | |
-| Move or Copy | same | same but "To book" | corrected | No "To book" list (`docs/limitations.md`). |
+| Move or Copy | same | same | corrected | "To book" came later (Alt+T). |
 | Create Names from Selection | same | same | same | |
 | Insert Function | same | same | same | |
 | Style | same | same | same | |

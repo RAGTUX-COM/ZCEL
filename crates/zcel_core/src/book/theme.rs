@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use super::cell_styles::{NamedStyle, SheetLooks, looks_of};
 use super::sparklines::Sparklines;
-use super::table_styles::TableLooks;
-use super::{Book, SheetId};
+use super::table_styles::{TableLooks, TableStyleDef};
+use super::{Book, Grid, SheetId};
 use crate::shape::ShapeTheme;
 use crate::theme::{Retheme, Theme, ThemeColors, ThemeFonts};
 use crate::{
@@ -97,6 +97,58 @@ impl Retheme<'_> {
     }
 }
 
+/// Gives a table style the colours of the new theme. What was read moves
+/// with it: the file's text names the theme, and is still the element's
+/// format.
+pub(super) fn retheme_table_style(style: &mut TableStyleDef, change: &Retheme<'_>) {
+    let own = style.elements.iter_mut().map(|(_, _, f)| f);
+    let read = style.kept.formats.iter_mut().map(|(_, f, _)| f);
+    for format in own.chain(read) {
+        change.patch(&mut format.patch);
+        change.border(&mut format.vertical);
+        change.border(&mut format.horizontal);
+    }
+}
+
+/// Gives a sheet's cells, rows, columns and conditional formats the look they
+/// have in the new theme.
+fn retheme_looks(grid: &mut Grid, change: &Retheme<'_>) {
+    let mut styles = grid.styles.as_slice().to_vec();
+    for (_, patch) in &mut styles {
+        change.patch(patch);
+    }
+    grid.styles = styles.into();
+    for style in grid.cell_styles.values_mut() {
+        change.style(style);
+    }
+    let lines = grid.col_styles.values_mut();
+    for style in lines.chain(grid.row_styles.values_mut()) {
+        change.style(style);
+    }
+    let mut rules = grid.conditional.as_slice().to_vec();
+    for rule in &mut rules {
+        change.rule(rule);
+    }
+    grid.conditional = rules.into();
+}
+
+/// Gives all of a sheet from a book in another theme the look it has in the
+/// new one.
+pub(super) fn retheme_grid(grid: &mut Grid, change: &Retheme<'_>) {
+    retheme_looks(grid, change);
+    grid.sparklines = grid.sparklines.rethemed(change);
+    let rich: Vec<(CellRef, RichText)> = (grid.cells.iter())
+        .filter_map(|(at, cell)| Some((at, change.rich(cell.rich()?)?)))
+        .collect();
+    for (at, rich) in rich {
+        if let Some(cell) = grid.cells.get_mut(&at)
+            && let super::Content::Rich(held) = &mut cell.content
+        {
+            held.text = rich;
+        }
+    }
+}
+
 impl Book {
     /// The theme's lights and darks for a chart ([`crate::chart::Chart::grounds`]).
     pub fn chart_grounds(&self) -> [u32; 4] {
@@ -128,18 +180,7 @@ impl Book {
         };
         self.table_looks.theme = theme.colors.colors.to_vec();
         for style in &mut self.table_looks.custom {
-            for (_, _, format) in &mut style.elements {
-                change.patch(&mut format.patch);
-                change.border(&mut format.vertical);
-                change.border(&mut format.horizontal);
-            }
-            // What was read moves with it: the file's text names the
-            // theme, and is still the element's format.
-            for (_, format, _) in &mut style.kept.formats {
-                change.patch(&mut format.patch);
-                change.border(&mut format.vertical);
-                change.border(&mut format.horizontal);
-            }
+            retheme_table_style(style, &change);
         }
         self.chart_accents = accents(&theme.colors);
         self.default_font.family = change.family(self.default_font.family);
@@ -153,23 +194,7 @@ impl Book {
             let Some(grid) = self.grid_mut(sheet) else {
                 continue;
             };
-            let mut styles = grid.styles.as_slice().to_vec();
-            for (_, patch) in &mut styles {
-                change.patch(patch);
-            }
-            grid.styles = styles.into();
-            for style in grid.cell_styles.values_mut() {
-                change.style(style);
-            }
-            let lines = grid.col_styles.values_mut();
-            for style in lines.chain(grid.row_styles.values_mut()) {
-                change.style(style);
-            }
-            let mut rules = grid.conditional.as_slice().to_vec();
-            for rule in &mut rules {
-                change.rule(rule);
-            }
-            grid.conditional = rules.into();
+            retheme_looks(grid, &change);
             if let Some(groups) = groups {
                 grid.sparklines = groups;
             }
