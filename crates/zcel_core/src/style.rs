@@ -1660,6 +1660,14 @@ mod tests {
     }
 
     #[test]
+    fn a_font_size_is_in_bounds_whatever_a_file_says() {
+        let points = |said: f32| FontSize::from_points(said).points();
+        assert_eq!([f32::NAN, -3., 0., f32::NEG_INFINITY].map(points), [1.; 4]);
+        assert_eq!(points(f32::INFINITY), FontSize::MAX_POINTS);
+        assert_eq!(points(10.5), 10.5);
+    }
+
+    #[test]
     fn rotations_round_trip_through_the_file_numbers() {
         for (value, rotation) in [
             (0, Rotation::None),
