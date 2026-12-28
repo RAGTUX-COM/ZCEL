@@ -250,7 +250,7 @@ impl GridState {
         // What filters something is a step of its own, made one with the
         // others.
         let mut made = Vec::new();
-        let done = self.one_step(|s| {
+        self.one_step(|s| {
             for part in tied {
                 let Some(ties) = &part.ties else { continue };
                 let drawing = s.to_paste(part, from, corner);
@@ -265,12 +265,9 @@ impl GridState {
                 }
                 made.extend(s.selected_drawings());
             }
+            s.select_drawings(&made);
             true
-        });
-        if done {
-            self.select_drawings(&made);
-        }
-        done
+        })
     }
 
     /// Pastes the copies that filter nothing, as one step, and selects

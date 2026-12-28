@@ -38,18 +38,47 @@ pub fn picture_of_range(
     dots: f64,
     opaque: bool,
 ) -> Option<RangePicture> {
-    let as_shown = screen.is_some();
-    let geometry = screen.unwrap_or(Geometry::WINDOWS);
-    let (w, h) = range_points(book, sheet, range, &geometry);
-    let (w, h) = (w * PX as f32, h * PX as f32);
-    if w <= 0. || h <= 0. || w.max(h) > LONGEST {
-        return None;
+    LaidRange::of(book, sheet, range, screen)?.picture(dots, opaque)
+}
+
+/// What a picture of cells is drawn from, to tell whether one made before
+/// is still what they look like.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaidRange {
+    page: PageLayout,
+    as_shown: bool,
+    /// In pixels at 100%, as [`RangePicture::size`].
+    pub size: (f32, f32),
+}
+
+impl LaidRange {
+    /// Lays out cells as [`picture_of_range`] draws them.
+    pub fn of(
+        book: &Book,
+        sheet: SheetId,
+        range: CellRange,
+        screen: Option<Geometry>,
+    ) -> Option<Self> {
+        let as_shown = screen.is_some();
+        let geometry = screen.unwrap_or(Geometry::WINDOWS);
+        let (w, h) = range_points(book, sheet, range, &geometry);
+        let (w, h) = (w * PX as f32, h * PX as f32);
+        if w <= 0. || h <= 0. || w.max(h) > LONGEST {
+            return None;
+        }
+        let fonts = FontBook::system();
+        Some(Self {
+            page: layout_range(book, sheet, range, as_shown, geometry, fonts),
+            as_shown,
+            size: (w.round() + 1., h.round() + 1.),
+        })
     }
-    let fonts = FontBook::system();
-    let page = layout_range(book, sheet, range, as_shown, geometry, fonts);
-    let size = (w.round() + 1., h.round() + 1.);
-    let marks = marks(&page, as_shown, dots, size, fonts);
-    raster::picture(&marks, dots, size, opaque, fonts)
+
+    pub fn picture(&self, dots: f64, opaque: bool) -> Option<RangePicture> {
+        let fonts = FontBook::system();
+        let marks = marks(&self.page, self.as_shown, dots, self.size, fonts);
+        raster::picture(&marks, dots, self.size, opaque, fonts)
+    }
 }
 
 /// Images drawn apart in one picture, where they stand to each other, the

@@ -2777,9 +2777,16 @@ impl Book {
                         .collect();
                 }
             }
+            match edits {
+                [edit] => {
+                    hidden::shift_lines(grid, edit);
+                    outline::shift_lines(grid, edit);
+                }
+                // Each would go through every group, and a list with
+                // subtotals has thousands of both.
+                _ => outline::shift_runs(grid, edits, moves),
+            }
             for edit in edits {
-                hidden::shift_lines(grid, edit);
-                outline::shift_lines(grid, edit);
                 data_tables::shift_lines(grid, edit);
                 error_check::shift_lines(grid, edit);
                 watches::shift_lines(grid, edit);

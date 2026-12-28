@@ -267,3 +267,31 @@ fn changed_added_and_removed_ones_are_saved() {
         }
     }
 }
+
+/// A file has one set of pictures for a sheet, which every custom view of
+/// it shows: a view made before a picture was put in does not take it away
+/// or bring back the one that was there.
+#[test]
+fn a_custom_view_leaves_the_sheets_header_pictures() {
+    let mut book = open(&fixture("header-pictures.xlsx"));
+    let sheet = book.sheet_ids()[0];
+    let was = pictures(&book, sheet).clone();
+    book.add_custom_view("Before", true, true, Vec::new());
+    let view = book.custom_views()[0].id.clone();
+    let mut setup = book.page_setup(sheet).clone();
+    let changed = setup.header_footer.pictures.get_mut(&slot("LH")).unwrap();
+    changed.width = 33.;
+    let changed = changed.clone();
+    book.set_page_setup(sheet, setup);
+
+    assert!(book.show_custom_view(&view));
+    assert_eq!(pictures(&book, sheet)[&slot("LH")], changed);
+    assert_eq!(pictures(&book, sheet)[&slot("RF")], was[&slot("RF")]);
+
+    // One the sheet no longer has comes with the view that prints it.
+    let mut setup = book.page_setup(sheet).clone();
+    setup.header_footer = Default::default();
+    book.set_page_setup(sheet, setup);
+    assert!(book.show_custom_view(&view));
+    assert_eq!(pictures(&book, sheet), &was);
+}

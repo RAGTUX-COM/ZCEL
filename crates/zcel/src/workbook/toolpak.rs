@@ -498,6 +498,22 @@ impl Workbook {
         self.show_form(Form::Tool(Box::new(form)), None, window, cx);
     }
 
+    /// Rank and Percentile's dialog, asking for the ranks of `input` at
+    /// `output`.
+    #[cfg(test)]
+    pub(super) fn show_rank(
+        &mut self,
+        input: &str,
+        output: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut form = ToolForm::new(Rank, Some(input.to_owned()));
+        form.enter(Field::OutRange);
+        form.texts[Field::OutRange as usize] = TextBuffer::new(output.to_owned());
+        self.show_form(Form::Tool(Box::new(form)), None, window, cx);
+    }
+
     fn choose_tool(&mut self, at: usize, cx: &mut Context<Self>) {
         if let Some(Form::Tools(list)) = &mut self.forms.dialog {
             list.at = at;
@@ -896,7 +912,6 @@ impl Workbook {
                         }
                     }
                     Ok(Some(ToolMade::Overwrites(question, job))) => {
-                        this.close_form(window, cx);
                         this.ask_to_overwrite(d, question, *job, window, cx);
                     }
                     Ok(None) => this.replace_form(Form::Tool(d), window, cx),
@@ -908,6 +923,8 @@ impl Workbook {
         );
     }
 
+    /// Asks over the tool's dialog, which holds the workbook's other
+    /// windows until the answer.
     fn ask_to_overwrite(
         &mut self,
         d: Box<ToolForm>,
@@ -923,10 +940,18 @@ impl Workbook {
             &["OK", "Cancel"],
             cx,
         );
+        self.replace_form(Form::Tool(d), window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            if answer.await == Ok(0) {
-                let _ = this.update_in(cx, |this, window, cx| this.work_tool(d, job, window, cx));
-            }
+            let agreed = answer.await == Ok(0);
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(Form::Tool(d)) = this.forms.dialog.take() else {
+                    return;
+                };
+                match agreed {
+                    true => this.work_tool(d, job, window, cx),
+                    false => this.close_form(window, cx),
+                }
+            });
         })
         .detach();
     }

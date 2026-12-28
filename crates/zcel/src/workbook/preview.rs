@@ -235,6 +235,7 @@ impl Workbook {
     /// Makes the Print page ready: the pages of the sheet shown. A sheet
     /// with nothing to print has none, and the page says so.
     pub(super) fn enter_print_page(&mut self) {
+        self.state.redraw_all_linked_pictures();
         let sheet = self.state.sheet();
         let what = PrintWhat::Sheet;
         self.print_ui.preview = Some(Preview {

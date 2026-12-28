@@ -185,9 +185,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   differences. The Normal style (the book's default font) cannot be
   changed. Pointing at a style does not show it on the cells first. A
   built-in style that is deleted is gone until the book is closed; a
-  saved file does not say so, and the style is offered again. Undoing a
-  paste from another workbook leaves the style it brought in the book. A
-  style's tint is kept to a millionth.
+  saved file does not say so, and the style is offered again. A style's
+  tint is kept to a millionth.
 - **Cell checkboxes.** Insert > Checkbox puts FALSE in the empty cells
   of a selection of up to 100,000 cells; of a larger one, such as whole
   columns, only as far as the sheet is used, where Excel fills every row.
@@ -225,11 +224,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   written as separate characters, count as different here.
 - **Subtotal** (Data > Subtotal) gives Excel's rows, formulas and
   outline. On a list of five columns, one of them formulas, 20,000 rows
-  in 2,000 groups take 0.3 seconds and 200,000 rows in 20,000 groups 4
-  (release build, 2026-12-14). Replacing or removing the subtotals of a
-  list that has them moves its groups once for each subtotal row: 1.5
-  and 0.7 seconds for the smaller list, but 150 and 65 for the larger,
-  and the window waits meanwhile. Where subtotals by a second column are added above their rows and the two sets of groups
+  in 2,000 groups take 0.3 seconds and 200,000 rows in 20,000 groups 5,
+  and the window waits meanwhile. Replacing the subtotals of a list that
+  has them takes 0.5 and 7 seconds, removing them 0.3 and 2 (release
+  build, 2026-12-27, on a computer busy with other work). Where subtotals
+  by a second column are added above their rows and the two sets of groups
   cross, Excel puts some rows a level deeper and zcel does not.
 - **Data tables** (Data > What-If Analysis > Data Table) are kept
   through a save and computed: a table's results show the values the
@@ -323,7 +322,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     (`=[Plan.xlsx]Sheet1!A1`) needs that workbook to be open and saved.
     Excel links to an unsaved one too, and asks for a file it cannot
     find. Cells of another workbook are typed, not pointed at: clicking
-    in the other window while typing a formula writes nothing.
+    in the other window while typing a formula writes nothing. Nor can a
+    dialog's cells be pointed at in another window of the workbook, which
+    waits until the dialog is closed.
   - `SUMIF`, `COUNTIF` and the other functions that take only a range
     give `#VALUE!` for another workbook's cells, as Excel does for a
     closed source; Excel calculates them while the source is open.
@@ -374,6 +375,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Old files with a new name.** An `.xls` file renamed to `.xlsx` is refused with a message to rename it.
 - **Signs in a row.** A formula with more than 1,024 signs that have
   another right after them (`--1`, `1%%`) is refused; Excel takes more.
+  So is one with more than 1,024 spaces in a row between references
+  (`A1:B9 B2:C5`), where Excel's own limit is between 1,024 and 2,000. A
+  reference to more than 1,048,576 areas is `#VALUE!`.
 - **Formulas of `.xls` and `.xlsb` files out of all proportion.** A
   formula of more than 16,384 bytes of tokens or 65,536 bytes of text is
   left out and its value kept, as are the formulas after the first 512
@@ -1228,11 +1232,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     alert's icon. The labels of the Date, Time and Length fields for
     "equal to" were not measured and are zcel's guess at Excel's.
   - *Page Setup.* Print quality, Options, Comments and notes and, in
-    the Header and Footer dialogs, Format Text and the picture buttons
-    are disabled (pictures are put in and formatted from the Header &
-    Footer tab). A header's sections are typed on one line each, with
-    Excel's codes shown as codes. The margins' picture does not show
-    the margins moving.
+    the Header and Footer dialogs, Format Text are disabled. A header's
+    sections are typed on one line each, with Excel's codes shown as
+    codes. The margins' picture does not show the margins moving.
   - *Paste Special.* Paste Link is for cells copied in the same
     workbook. A copy from another window brings no merged cells.
   - *Copy as Picture, Paste > Picture.* The picture is an image of two
@@ -1242,8 +1244,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     as far as the sheet is used, and cells more than 16,384 pixels wide or
     tall not at all; what Excel does with those was not measured. Controls
     are left out of a picture of drawings. Paste > Picture is for cells
-    copied in the same workbook, and there is no Linked Picture: one of a
-    file shows the image Excel saved in it and does not follow its cells.
+    copied in the same workbook.
+  - *Linked Picture.* Paste > Linked Picture is for cells copied in the
+    same workbook, and there is no Camera button. The cells a linked
+    picture shows cannot be changed: the formula bar does not show its
+    formula. One of a file, the Camera's too, shows the image saved in it
+    until something in the workbook changes. One whose cells are deleted,
+    are in another workbook, or are more than sixteen million pixels
+    stays as it was drawn last. On another sheet than the one shown it is
+    drawn again when that sheet is shown, and before a save, a print or
+    an export. An `.xlsb` file has linked pictures for Excel, but
+    zcel does not show those of one it opens; an `.ods` file is saved
+    without them, which the save says.
   - *Create from Selection, Define Name, Use in Formula.* A name
     that is there already is defined anew without the question Excel
     asks first. A label that makes a name with `\` or `?` in it

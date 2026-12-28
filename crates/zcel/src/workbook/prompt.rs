@@ -52,7 +52,7 @@ pub fn install(cx: &mut App) {
 }
 
 /// Has zcel draw the questions it asks.
-fn draw_prompts(cx: &mut App) {
+pub(super) fn draw_prompts(cx: &mut App) {
     cx.set_prompt_builder(build);
 }
 

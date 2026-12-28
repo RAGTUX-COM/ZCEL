@@ -295,8 +295,10 @@ pub(super) fn stands_for(xml: &str) -> Option<u32> {
 
 // ---- Writing -----------------------------------------------------------
 
-/// `package` with each sheet's controls, and the objects of other programs
-/// (see `objects.rs`), as the book has them, and the numbers given to the shapes of the ones written anew. Runs before the
+/// `package` with each sheet's controls, the objects of other programs
+/// (see `objects.rs`) and the shapes of linked pictures (see
+/// `linked_pictures.rs`), as the book has them, and the numbers given to the
+/// shapes of the ones written anew. Runs before the
 /// drawings are written, while the drawing part still says which controls
 /// the file had.
 pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes), Error> {
@@ -317,7 +319,9 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes
             .any(|folder| n.starts_with(folder))
     });
     let has_any = |&s: &SheetId| controls(book, s).next().is_some();
-    let has_others = super::objects::any(book) || super::signature_lines::any(book);
+    let has_others = super::objects::any(book)
+        || super::linked_pictures::any(book)
+        || super::signature_lines::any(book);
     if !has_parts && !sheets.iter().any(has_any) && !has_others {
         return Ok((package, numbers));
     }
@@ -343,6 +347,7 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes
             write_sheet(&mut out, &entry.part, book, sheet, &mut numbers)?;
             super::objects::write_sheet(&mut out, &entry.part, book, sheet, &mut numbers)?;
             super::signature_lines::write_sheet(&mut out, &entry.part, book, sheet)?;
+            super::linked_pictures::write_sheet(&mut out, &entry.part, book, sheet, &mut numbers)?;
         }
     }
     let Parts {
@@ -448,20 +453,22 @@ impl Parts<'_, '_> {
             .filter(|n| n.ends_with(".vml"))
             .cloned()
             .collect();
-        let used = names.iter().filter_map(|n| self.text(n)).flat_map(|xml| {
-            let claimed: Vec<u32> = xml
-                .split("idmap")
-                .skip(1)
-                .filter_map(|rest| rest.split("data=\"").nth(1)?.split('"').next())
-                .flat_map(|data| data.split(','))
-                .filter_map(|n| n.trim().parse().ok())
-                .collect();
-            claimed
-        });
+        let used = names.iter().filter_map(|n| self.text(n));
+        let used = used.flat_map(|xml| blocks_of(&xml));
         // Of the shapes numbered in it there is room for so many.
         let used = used.filter(|block| *block < MOST_BLOCKS);
         zcel_core::free_number(used).min(MOST_BLOCKS)
     }
+}
+
+/// The blocks of shape numbers a legacy drawing claims.
+fn blocks_of(xml: &str) -> Vec<u32> {
+    xml.split("idmap")
+        .skip(1)
+        .filter_map(|rest| rest.split("data=\"").nth(1)?.split('"').next())
+        .flat_map(|data| data.split(','))
+        .filter_map(|n| n.trim().parse().ok())
+        .collect()
 }
 
 /// The numbers of the shapes the drawing part of the sheet in `part` has
@@ -509,7 +516,7 @@ pub(super) fn named_shape(shape: &str, name: &str, number: u32) -> Option<String
 
 /// `name` as the id of a shape: what an XML name cannot hold is written
 /// by its number, `My letter` as `My_x0020_letter`.
-fn shape_id(name: &str) -> String {
+pub(super) fn shape_id(name: &str) -> String {
     let mut out = String::new();
     for (at, c) in name.char_indices() {
         let rest = &name[at + c.len_utf8()..];
@@ -580,6 +587,12 @@ impl VmlPart {
                 shape.xml = xml;
             }
         }
+    }
+
+    /// Whether it has the shape `number`.
+    pub fn holds(&self, number: u32) -> bool {
+        let mut shapes = self.shapes.iter().flat_map(|d| &d.children);
+        shapes.any(|s| shape_number(&s.xml) == Some(number))
     }
 
     /// Whether anything of it is to be written.
@@ -659,6 +672,29 @@ impl VmlPart {
         } + 1;
         self.last = Some(next);
         next
+    }
+
+    /// Has new shapes numbered in a block of their own where another
+    /// sheet's legacy drawing claims one of its blocks too, as the one the
+    /// notes of a new sheet are written in may. Excel numbers the shapes
+    /// of one of the two anew, and then knows a linked picture by its
+    /// number no more: it shows it twice.
+    pub fn number_apart(&mut self, out: &mut Parts<'_, '_>) {
+        let (None, Some(name), Some(shapes)) = (self.last, &self.name, &self.shapes) else {
+            return;
+        };
+        let own = blocks_of(&shapes.to_xml());
+        let others: BTreeSet<String> = out
+            .taken
+            .iter()
+            .chain(out.changed.keys())
+            .filter(|n| n.ends_with(".vml") && *n != name)
+            .cloned()
+            .collect();
+        let mut others = others.iter().filter_map(|n| out.text(n));
+        if others.any(|xml| blocks_of(&xml).iter().any(|b| own.contains(b))) {
+            self.last = Some(out.free_block() * 1024);
+        }
     }
 
     /// Puts a shape at the end, with the shape type it is of.

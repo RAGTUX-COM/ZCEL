@@ -215,7 +215,8 @@ pub struct Shape {
     pub line: LineLook,
     pub style: Option<ShapeStyle>,
     pub text: Option<TextBody>,
-    /// The formula of the cell whose text it shows instead of its own.
+    /// The formula of the cell whose text it shows instead of its own; for
+    /// a linked picture that of the cells it is a picture of.
     pub link: Option<String>,
     pub effects: Effects,
     /// Set for a picture, whose fill is its image: what is behind the
@@ -714,7 +715,8 @@ impl Shape {
             (self.effects).around(body, (w, h), None, plane, scene.colors, out);
         }
 
-        let linked = self.link.as_deref().and_then(|f| (scene.linked)(f));
+        let link = self.link.as_deref().filter(|_| !self.is_picture);
+        let linked = link.and_then(|f| (scene.linked)(f));
         let body = match (&self.text, linked) {
             (body, Some(text)) => Some(std::borrow::Cow::Owned(
                 body.clone().unwrap_or_default().with_text(&text),
