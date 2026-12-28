@@ -6,6 +6,7 @@
 
 mod about;
 mod charts;
+mod controls;
 mod filter;
 mod looks;
 mod objects;
@@ -15,6 +16,7 @@ mod rules;
 mod shapes;
 mod sheet;
 mod styles;
+mod tables;
 mod tokens;
 
 pub(super) use styles::PALETTE;
@@ -136,6 +138,8 @@ struct Writer<'a> {
     names: Vec<Name>,
     /// The looks conditional formats and filters have by number.
     looks: Vec<Node>,
+    /// Those of them that table styles and sorts name.
+    named: tables::Named,
     /// Who threads of comments are by.
     persons: Vec<Person>,
     /// The sheets with a filter, and its cells.
@@ -212,6 +216,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
             .flat_map(|list| list.all("dxf"))
             .cloned()
             .collect(),
+        named: tables::Named::default(),
         persons: read_persons(
             book_links
                 .values()
@@ -253,7 +258,15 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     let mut macros = Macros::read(&archive, &book_links, &mut writer.lost);
     let mut before = Records::default();
     writer.beginning(&workbook, &places, macros.is_some(), &mut before);
-    writer.styles.write(&root, &mut before);
+    let mut own = Records::default();
+    let count = writer.table_styles(&root, &mut own);
+    let mut looks = Records::default();
+    writer
+        .named
+        .write(&writer.looks, &writer.styles.colors, &mut looks);
+    writer
+        .styles
+        .write(&root, &looks, (&own, count), &mut before);
     before.number(0x0160, 0);
     let mut after = Records::default();
     after.put(0x008C, &[1, 0, 1, 0]);
@@ -418,11 +431,9 @@ fn unsaid(archive: &Archive, workbook: &Node, lost: &mut Lost) {
         ("xl/slicers/", "slicers"),
         ("xl/timelines/", "timelines"),
         ("xl/activeX/", "ActiveX controls"),
-        ("xl/ctrlProps/", "form controls"),
         ("xl/embeddings/", "embedded objects"),
         ("xl/connections", "data connections"),
         ("xl/queryTables/", "data connections"),
-        ("xl/tables/", "tables, whose cells become plain ones"),
         ("xl/theme/media/", "pictures of the theme"),
         (
             "xl/threadedComments/",
@@ -455,12 +466,6 @@ fn unsaid(archive: &Archive, workbook: &Node, lost: &mut Lost) {
         .any(|e| e.child("xfpb:xfComplement").is_some())
     {
         lost.add("checkboxes, which become TRUE and FALSE");
-    }
-    if styles
-        .child("tableStyles")
-        .is_some_and(|t| t.nodes().next().is_some())
-    {
-        lost.add("the workbook's own table styles");
     }
 }
 

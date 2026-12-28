@@ -169,7 +169,11 @@ const LOSSES: &[(&str, &[(&str, usize)])] = &[
     ),
     // A chart of one series has the name of that as its title unasked;
     // here it is written.
-    ("drawings", &[("corpus-charts.xlsx", 1)]),
+    // OpenDocument's form controls are not written.
+    (
+        "drawings",
+        &[("corpus-charts.xlsx", 1), ("twins-controls.xls.xlsx", 1)],
+    ),
     // Links to other files, LAMBDA called where it is written, and tables' names in formulas, which become cells.
     (
         "input",

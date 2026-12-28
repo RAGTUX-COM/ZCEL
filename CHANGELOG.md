@@ -92,8 +92,8 @@ ordinary code changes meet the optimised build before a tag.
   their exact colors, widths, heights and outlines, names, links to other
   workbooks, hyperlinks, notes, validation, conditional formats, filters,
   page setup, protection and document properties. What the file will not
-  hold is named before it is written: tables, PivotTables and
-  controls among it, and what is past row 65,536 or column IV.
+  hold is named before it is written: PivotTables and ActiveX controls
+  among it, and what is past row 65,536 or column IV.
   `.xls` files no longer open read only.
 - Pictures, shapes, text boxes, connectors, groups and WordArt of `.xls`
   files are read, shown and kept when the file is saved as `.xlsx` or in
@@ -103,6 +103,14 @@ ordinary code changes meet the optimised build before a tag.
   the file is saved as `.xlsx` or in place, and are written when any
   workbook is saved as `.xls`. What such a chart cannot have, like the
   kinds that came with Excel 2016, is named before the file is written.
+- Form controls of `.xls` files (buttons, check boxes, option buttons,
+  lists, scroll bars and the rest) are read, shown, worked and kept, with
+  the cells they are linked to and the macro each runs, and are written
+  when any workbook is saved as `.xls`. The macros that shapes, pictures
+  and charts run are kept too.
+- Tables of `.xls` files are read and kept, with their total rows,
+  calculated columns, filters, sorts, looks and styles, also those of the
+  workbook's own, and are written when any workbook is saved as `.xls`.
 - The macros of an `.xls` file stay in it when it is saved, and go with a
   workbook from `.xls` to `.xlsm` or `.xlsb` and back, with their digital
   signature. zcel does not run them.
@@ -1225,6 +1233,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A table with alternative text was not read, and lost on saving.
+- A total that names its cells by their place (`SUBTOTAL(109,B2:B4)`) is
+  the Sum of its column, as in Excel.
+- Excel refused the `.xlsx` of an `.xls` workbook with a link to another
+  workbook of which it kept no values.
 - Pictures in `.xls` and `.ods` files keep their images when the workbook
   is saved more than once: after a drawing was deleted, others showed its
   neighbours' pictures from the second save on, and shapes with a picture

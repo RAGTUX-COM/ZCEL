@@ -173,10 +173,6 @@ fn each_thing_left_out_has_its_words() {
         ),
         ("metafiles/objects.xlsx", "embedded objects"),
         (
-            "corpus/tables.xlsx",
-            "tables, whose cells become plain ones",
-        ),
-        (
             "corpus/conditional.xlsx",
             "the borders, axes and negative values of data bars",
         ),
@@ -191,6 +187,7 @@ fn each_thing_left_out_has_its_words() {
     }
     for name in [
         "corpus/charts.xlsx",
+        "corpus/tables.xlsx",
         "excel-oracle/chart-extras.xlsx",
         "excel-oracle/chart-sheets.xlsx",
         "twins/objects.xls",

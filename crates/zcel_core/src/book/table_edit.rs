@@ -586,16 +586,8 @@ impl Book {
         let column = table.columns.get(index).map(|c| c.name.as_str());
         if let (Ok(Expr::Call(name, args)), Some(column)) = (formula::parse(src), column)
             && name.eq_ignore_ascii_case("SUBTOTAL")
-            && let [Expr::Number(code), Expr::Structured(sref)] = &args[..]
-            && sref.items == crate::TableItems::default()
-            && sref
-                .table
-                .as_deref()
-                .is_none_or(|n| n.eq_ignore_ascii_case(&table.name))
-            && sref
-                .columns
-                .as_ref()
-                .is_some_and(|(c, to)| c.eq_ignore_ascii_case(column) && to.is_none())
+            && let [Expr::Number(code), cells] = &args[..]
+            && is_whole_column(cells, table, at.col, column)
             && let Some((f, ..)) = TOTALS_FUNCTIONS
                 .into_iter()
                 .find(|(_, _, _, n)| f64::from(*n) == *code)
@@ -1451,6 +1443,26 @@ fn style_difference(own: &crate::CellStyle, shown: &crate::CellStyle) -> StylePa
     p
 }
 
+/// Whether `cells` are those of the column `name` of `table`, in column
+/// `col` of its sheet, by the name or, as files of Excel 97 to 2003 have
+/// it, by their place.
+fn is_whole_column(cells: &Expr, table: &Table, col: u32, name: &str) -> bool {
+    match cells {
+        Expr::Structured(sref) => {
+            let of = sref.table.as_deref();
+            let columns = sref.columns.as_ref();
+            sref.items == crate::TableItems::default()
+                && of.is_none_or(|n| n.eq_ignore_ascii_case(&table.name))
+                && columns.is_some_and(|(c, to)| c.eq_ignore_ascii_case(name) && to.is_none())
+        }
+        Expr::Range(range) => table.data_range().is_some_and(|data| {
+            let (start, end) = (data.start.row, data.end.row);
+            *range == CellRange::new(CellRef::new(start, col), CellRef::new(end, col))
+        }),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1714,6 +1726,16 @@ mod tests {
             book.totals_cell(&t, 1),
             TotalsCell::Function(TotalsFunction::Sum)
         );
+        // The column by its place, as an .xls has it, and other cells.
+        for (cells, expected) in [
+            ("B2:B4", TotalsCell::Function(TotalsFunction::Sum)),
+            ("B2:B3", TotalsCell::Custom("SUBTOTAL(109,B2:B3)".into())),
+            ("A2:A4", TotalsCell::Custom("SUBTOTAL(109,A2:A4)".into())),
+        ] {
+            let input = format!("=SUBTOTAL(109,{cells})");
+            book.set_input(s, at("B5"), &input).unwrap();
+            assert_eq!(book.totals_cell(&t, 1), expected);
+        }
         // Another function.
         let (cell, input) = book
             .totals_input("Table1", 1, Some(TotalsFunction::Max))
