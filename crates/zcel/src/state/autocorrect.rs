@@ -4,7 +4,7 @@
 //! hands its format and formulas on to the entry after it.
 
 use zcel_core::autocorrect::{AutoCorrect, typed_address};
-use zcel_core::{CellRange, CellRef, Hyperlink, NumberFormat, SheetId, StylePatch};
+use zcel_core::{CellRange, CellRef, CellValue, Hyperlink, NumberFormat, SheetId, StylePatch};
 
 use super::links::LinkStep;
 use super::styling::FormatLayers;
@@ -149,7 +149,8 @@ impl GridState {
     /// it goes on, and returns the formats as they were for the step that
     /// undoes the entry. As in Excel, only a plain number takes the
     /// list's number format, and one from 1 up is then a percentage in a
-    /// list of percentages, which `text` becomes.
+    /// list of percentages, which `text` becomes. A list of cells formatted
+    /// as Text hands that on to text too, and keeps a number as text.
     pub(super) fn extend_format(
         &mut self,
         sheet: SheetId,
@@ -168,7 +169,13 @@ impl GridState {
             if n.abs() >= 1. && percent.is_some_and(NumberFormat::is_percent) {
                 text.push('%');
             }
+        } else if self.book.keeps_text(sheet, from)
+            && !text.starts_with('=')
+            && matches!(CellValue::parse_input(text), Some(CellValue::Text(_)))
+        {
+            self.take_number_format(sheet, from, at);
         }
+        *text = self.book.placed_into(sheet, at, text);
         Some(before)
     }
 

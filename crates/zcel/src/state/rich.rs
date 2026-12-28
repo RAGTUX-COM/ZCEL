@@ -162,8 +162,10 @@ impl GridState {
             font.size = font.size.or(base.size);
             font.color = font.color.or(base.color);
         }
-        // The `'` that keeps the entry text is not part of it.
-        if text.starts_with('\'')
+        // The `'` that keeps the entry text is not part of it. In a cell
+        // formatted as Text nobody typed it.
+        if e.buffer.text().starts_with('\'')
+            && text.starts_with('\'')
             && let Some(first) = rich.runs.iter_mut().find(|r| !r.text.is_empty())
         {
             first.text.remove(0);

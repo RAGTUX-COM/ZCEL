@@ -422,8 +422,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   may round a time that ends in exactly half a second to the other
   second. Every known difference is in
   `crates/zcel_core/src/entry/oracle/known.txt`.
-- **Number formats.** Typing into a Text-format cell does not store the
-  entry as text. The system's long date and time (`[$-F800]`,
+- **Text cells.** What is typed into a cell formatted as Text is text, as
+  in Excel. Text typed there stays text when the cell is given another
+  format and entered again (F2, Enter), where Excel then reads it: zcel
+  keeps the `'` that says it is text, and the formula bar shows it. In a
+  cell of the format `General;General;General;@` Excel keeps `007` as
+  text and zcel makes it 7.
+- **Number formats.** The system's long date and time (`[$-F800]`,
   `[$-F400]`) show in the English (United States) patterns, whatever the
   computer's settings. Some of what Excel shows for codes that make
   little sense is not followed: a span of time beside a date (`d
@@ -632,9 +637,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - The line under the Total row of Anova: Two-Factor With Replication is
     as wide as the table; Excel's follows the number of samples.
 - **Formats an entry keeps.** A number typed over `12%` keeps the
-  percentage, and so does the cell once cleared; Replace, Paste and the
-  other commands that write cells do not keep a format that came with
-  an entry in this way.
+  percentage, and so does the cell once cleared; Paste and the other
+  commands that write cells do not keep a format that came with an entry
+  in this way. Replace does.
 - **Flash Fill** runs when asked (Ctrl+E); it does not offer to fill while
   a column is typed. It takes the text cells show and learns words,
   numbers, what stands between punctuation, first letters, fixed places

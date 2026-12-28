@@ -1,0 +1,397 @@
+//! Entries as they are made in the window, by keys: each way in (typing,
+//! F2, the formula bar, Ctrl+Enter, paste, a drop-down list), since the
+//! tests of [`GridState`] alone do not show what the window does with a
+//! key before the state hears of it. What each case expects is what Excel
+//! 365 did when the same keys were posted to its window on 2026-12-27,
+//! unless it says otherwise.
+
+use gpui::{ClipboardItem, Entity, TestAppContext, VisualTestContext};
+use zcel_core::{
+    Book, CellRange, CellRef, CellValue, DataValidation, NumberFormat, SheetProtection, StylePatch,
+    ValidationKind,
+};
+
+use super::*;
+use crate::state::EditKind;
+
+type Window<'a> = (Entity<Workbook>, &'a mut VisualTestContext);
+
+fn at(s: &str) -> CellRef {
+    s.parse().unwrap()
+}
+
+fn range(s: &str) -> CellRange {
+    let (from, to) = s.split_once(':').unwrap_or((s, s));
+    CellRange::new(at(from), at(to))
+}
+
+/// An empty book in a headless window, its grid with the keyboard.
+fn open(cx: &mut TestAppContext) -> Window<'_> {
+    cx.update(|cx| cx.bind_keys(key_bindings()));
+    let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
+    vcx.update(|window, cx| {
+        let focus = wb.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    });
+    vcx.run_until_parked();
+    (wb, vcx)
+}
+
+/// Fills cells and gives some a format, as a file would have them.
+fn fill(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, cells: &[(&str, &str)]) {
+    wb.update(vcx, |wb, cx| {
+        for (cell, input) in cells {
+            wb.state.set_cell(at(cell), input).unwrap();
+        }
+        cx.notify();
+    });
+}
+
+fn format(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, cells: &str, code: &str) {
+    wb.update(vcx, |wb, cx| {
+        let sheet = wb.state.sheet();
+        let format = NumberFormat::new(code);
+        wb.state.book.set_format(sheet, range(cells), format);
+        cx.notify();
+    });
+}
+
+fn go(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, cells: &str) {
+    wb.update(vcx, |wb, cx| {
+        let r = range(cells);
+        wb.state.select(r.start, false);
+        wb.state.select(r.end, true);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+/// The text of the entry in progress.
+fn entry(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> Option<String> {
+    wb.read_with(vcx, |wb, _| {
+        wb.state.editor().map(|e| e.buffer.text().to_owned())
+    })
+}
+
+/// What a cell holds, told apart as text, number and so on.
+fn value(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, cell: &str) -> Option<CellValue> {
+    wb.read_with(vcx, |wb, _| wb.state.value(at(cell)).cloned())
+}
+
+fn text(s: &str) -> Option<CellValue> {
+    Some(CellValue::Text(s.into()))
+}
+
+fn number(n: f64) -> Option<CellValue> {
+    Some(CellValue::Number(n))
+}
+
+/// What the formula bar shows of a cell.
+fn bar(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, cell: &str) -> String {
+    wb.read_with(vcx, |wb, _| {
+        wb.state.input(at(cell)).unwrap_or_default().into_owned()
+    })
+}
+
+fn steps(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> usize {
+    wb.read_with(vcx, |wb, _| wb.state.undo_len())
+}
+
+/// The entries that read as something else in a cell not formatted as Text.
+const CODES: [&str; 9] = [
+    "007",
+    "1-2",
+    "1/2",
+    "TRUE",
+    "=1+1",
+    "1234567890123456789",
+    "5%",
+    "+A1",
+    "#N/A",
+];
+
+#[gpui::test]
+fn a_text_cell_keeps_what_is_typed(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    format(&wb, vcx, "B1:B9", "@");
+    for (i, code) in CODES.into_iter().enumerate() {
+        let cell = format!("B{}", i + 1);
+        go(&wb, vcx, &cell);
+        // Every other one after F2.
+        if i % 2 == 1 {
+            vcx.simulate_keystrokes("f2");
+        }
+        vcx.simulate_input(code);
+        assert_eq!(entry(&wb, vcx).as_deref(), Some(code));
+        let before = steps(&wb, vcx);
+        vcx.simulate_keystrokes("enter");
+        assert_eq!(value(&wb, vcx, &cell), text(code));
+        // Nothing in the formula bar says it was kept text.
+        assert_eq!(bar(&wb, vcx, &cell), code);
+        assert_eq!(steps(&wb, vcx), before + 1);
+        // Looked at again, it is as it was, and no step.
+        go(&wb, vcx, &cell);
+        vcx.simulate_keystrokes("f2 enter");
+        assert_eq!(value(&wb, vcx, &cell), text(code));
+        assert_eq!(steps(&wb, vcx), before + 1);
+    }
+    vcx.simulate_keystrokes(primary("z"));
+    assert_eq!(value(&wb, vcx, "B9"), None);
+    vcx.simulate_keystrokes(primary("y"));
+    assert_eq!(value(&wb, vcx, "B9"), text("#N/A"));
+    // The keys of the date and of the cell above type too.
+    fill(&wb, vcx, &[("B11", "7")]);
+    format(&wb, vcx, "B12", "@");
+    go(&wb, vcx, "B12");
+    vcx.simulate_keystrokes(primary(";"));
+    let date = entry(&wb, vcx).unwrap();
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "B12"), text(&date));
+}
+
+#[gpui::test]
+fn a_cell_made_text_afterwards_is_text_once_entered_again(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    fill(
+        &wb,
+        vcx,
+        &[("A1", "7"), ("A2", "=3+1"), ("A3", "TRUE"), ("A4", "word")],
+    );
+    format(&wb, vcx, "A1:A4", "@");
+    assert_eq!(value(&wb, vcx, "A1"), number(7.));
+    // Enter alone leaves it, F2 and Enter does not.
+    go(&wb, vcx, "A1");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "A1"), number(7.));
+    for (cell, kept) in [("A1", "7"), ("A2", "=3+1"), ("A3", "TRUE"), ("A4", "word")] {
+        go(&wb, vcx, cell);
+        vcx.simulate_keystrokes("f2 enter");
+        assert_eq!(value(&wb, vcx, cell), text(kept));
+    }
+    // Three were changed, each in a step that undo takes back.
+    assert_eq!(steps(&wb, vcx), 3);
+    for _ in 0..3 {
+        vcx.simulate_keystrokes(primary("z"));
+    }
+    assert_eq!(value(&wb, vcx, "A1"), number(7.));
+    assert_eq!(value(&wb, vcx, "A2"), number(4.));
+}
+
+#[gpui::test]
+fn a_formula_that_reads_a_text_cell_is_text_the_next_time(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    format(&wb, vcx, "A1", "@");
+    fill(&wb, vcx, &[("A1", "x")]);
+    go(&wb, vcx, "B1");
+    vcx.simulate_input("=A1");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "B1"), text("x"));
+    go(&wb, vcx, "B1");
+    vcx.simulate_keystrokes("f2 enter");
+    assert_eq!(value(&wb, vcx, "B1"), text("=A1"));
+}
+
+#[gpui::test]
+fn one_entry_over_a_selection_is_read_by_the_active_cell(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    format(&wb, vcx, "A1:A2", "@");
+    format(&wb, vcx, "D1:D2", "@");
+    go(&wb, vcx, "A1:B2");
+    vcx.simulate_input("007");
+    vcx.simulate_keystrokes(primary("enter"));
+    assert_eq!(steps(&wb, vcx), 1);
+    for cell in ["A1", "A2", "B1", "B2"] {
+        assert_eq!(value(&wb, vcx, cell), text("007"), "{cell}");
+    }
+    go(&wb, vcx, "C1:D2");
+    vcx.simulate_input("007");
+    vcx.simulate_keystrokes(primary("enter"));
+    for cell in ["C1", "C2", "D1", "D2"] {
+        assert_eq!(value(&wb, vcx, cell), number(7.), "{cell}");
+    }
+}
+
+/// Not posted to Excel, whose clipboard is the user's: text pasted takes
+/// the format of the cells, as Microsoft documents it.
+#[gpui::test]
+fn text_pasted_into_text_cells_stays_text(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    format(&wb, vcx, "B1:B9", "@");
+    let column = CODES.join("\r\n") + "\r\n";
+    vcx.write_to_clipboard(ClipboardItem::new_string(column));
+    go(&wb, vcx, "B1");
+    vcx.simulate_keystrokes(primary("v"));
+    vcx.run_until_parked();
+    for (i, code) in CODES.into_iter().enumerate() {
+        assert_eq!(value(&wb, vcx, &format!("B{}", i + 1)), text(code));
+    }
+    assert_eq!(steps(&wb, vcx), 1);
+    // Beside them the same text is read.
+    go(&wb, vcx, "C1");
+    vcx.simulate_keystrokes(primary("v"));
+    vcx.run_until_parked();
+    assert_eq!(value(&wb, vcx, "C1"), number(7.));
+    assert_eq!(value(&wb, vcx, "C4"), Some(CellValue::Bool(true)));
+    // A number copied in the book and pasted as a value stays one.
+    fill(&wb, vcx, &[("E1", "7")]);
+    format(&wb, vcx, "F1", "@");
+    go(&wb, vcx, "E1");
+    vcx.simulate_keystrokes(primary("c"));
+    go(&wb, vcx, "F1");
+    vcx.dispatch_action(clipboard::PasteValues);
+    vcx.run_until_parked();
+    assert_eq!(value(&wb, vcx, "F1"), number(7.));
+}
+
+#[gpui::test]
+fn a_list_and_its_choices_in_text_cells(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    format(&wb, vcx, "A1:B5", "@");
+    let rule = |kind, formula: &str| DataValidation {
+        formula1: formula.into(),
+        ..DataValidation::new(kind)
+    };
+    go(&wb, vcx, "A1:A5");
+    wb.update(vcx, |wb, _| {
+        wb.state
+            .set_validation(rule(ValidationKind::List, "\"1,2,03,=1+1,TRUE\""))
+            .unwrap();
+    });
+    for (i, item) in ["1", "2", "03", "=1+1", "TRUE"].into_iter().enumerate() {
+        let cell = format!("A{}", i + 1);
+        go(&wb, vcx, &cell);
+        wb.update(vcx, |wb, cx| wb.update(cx, |s| s.pick_choice(item)));
+        assert_eq!(value(&wb, vcx, &cell), text(item));
+    }
+    // Typed, an item passes too, and a whole number is none in text.
+    go(&wb, vcx, "A1");
+    vcx.simulate_input("03");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "A1"), text("03"));
+    go(&wb, vcx, "B1");
+    wb.update(vcx, |wb, _| {
+        let whole = DataValidation {
+            formula2: "10".into(),
+            ..rule(ValidationKind::WholeNumber, "1")
+        };
+        wb.state.set_validation(whole).unwrap();
+    });
+    vcx.simulate_input("5");
+    vcx.simulate_keystrokes("enter");
+    assert!(wb.read_with(vcx, |wb, _| wb.state.validation_alert().is_some()));
+}
+
+#[gpui::test]
+fn filling_replacing_and_flash_fill_in_text_cells(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    format(&wb, vcx, "A1:B5", "@");
+    fill(&wb, vcx, &[("A1", "'007"), ("C1", "x07"), ("C2", "x1-2")]);
+    wb.update(vcx, |wb, _| {
+        wb.state.select(at("A1"), false);
+        wb.state.fill_to(range("A1:A3"));
+    });
+    assert_eq!(value(&wb, vcx, "A2"), text("008"));
+    assert_eq!(value(&wb, vcx, "A3"), text("009"));
+    // Replace enters what it makes as Excel does, which reads it even in a
+    // text cell.
+    format(&wb, vcx, "C1:C2", "@");
+    wb.update(vcx, |wb, _| {
+        let search = zcel_core::Search::new("x", zcel_core::SearchOptions::default()).unwrap();
+        let sheet = wb.state.sheet();
+        let done = wb
+            .state
+            .replace_all(&search, zcel_core::Within::Sheet(sheet), "");
+        assert_eq!(done.cells, 2);
+    });
+    assert_eq!(value(&wb, vcx, "C1"), number(7.));
+    wb.read_with(vcx, |wb, _| {
+        let code = |cell| wb.state.format_at(at(cell)).map(|f| f.code().to_owned());
+        assert_eq!(code("C1").as_deref(), Some("@"));
+        assert_eq!(code("C2").as_deref(), Some("d-mmm"));
+    });
+    fill(
+        &wb,
+        vcx,
+        &[
+            ("E1", "a-007"),
+            ("E2", "b-012"),
+            ("E3", "c-0450"),
+            ("F1", "'007"),
+        ],
+    );
+    format(&wb, vcx, "F1:F3", "@");
+    go(&wb, vcx, "F2");
+    vcx.simulate_keystrokes(primary("e"));
+    assert_eq!(value(&wb, vcx, "F2"), text("012"));
+    assert_eq!(value(&wb, vcx, "F3"), text("0450"));
+}
+
+#[gpui::test]
+fn a_list_of_text_cells_hands_its_format_on(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    format(&wb, vcx, "A1:A6", "@");
+    for i in 1..=6 {
+        fill(
+            &wb,
+            vcx,
+            &[(format!("A{i}").as_str(), format!("'00{i}").as_str())],
+        );
+    }
+    for (cell, typed) in [("A7", "007"), ("A8", "abc")] {
+        go(&wb, vcx, cell);
+        vcx.simulate_input(typed);
+        vcx.simulate_keystrokes("enter");
+        assert_eq!(value(&wb, vcx, cell), text(typed));
+        let code = wb.read_with(vcx, |wb, _| {
+            wb.state.format_at(at(cell)).map(|f| f.code().to_owned())
+        });
+        assert_eq!(code.as_deref(), Some("@"), "{cell}");
+    }
+    go(&wb, vcx, "A9");
+    vcx.simulate_input("1-2");
+    vcx.simulate_keystrokes("enter");
+    assert!(matches!(value(&wb, vcx, "A9"), Some(CellValue::Number(_))));
+}
+
+#[gpui::test]
+fn an_unlocked_text_cell_of_a_protected_sheet_keeps_text(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    format(&wb, vcx, "A1:A2", "@");
+    wb.update(vcx, |wb, _| {
+        let sheet = wb.state.sheet();
+        let unlocked = StylePatch {
+            unlocked: Some(true),
+            ..StylePatch::default()
+        };
+        wb.state
+            .book
+            .set_style(sheet, CellRange::single(at("A1")), unlocked);
+        wb.state.protect_sheet(SheetProtection::default(), "");
+    });
+    go(&wb, vcx, "A1");
+    vcx.simulate_input("007");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "A1"), text("007"));
+    go(&wb, vcx, "A2");
+    vcx.simulate_input("007");
+    assert_eq!(entry(&wb, vcx), None);
+}
+
+/// An entry is begun by a click into the formula bar as by F2.
+#[gpui::test]
+fn the_formula_bar_takes_an_entry_for_a_text_cell(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    format(&wb, vcx, "A1", "@");
+    fill(&wb, vcx, &[("A1", "'00")]);
+    go(&wb, vcx, "A1");
+    let top = wb.read_with(vcx, |wb, _| wb.formula_bar_top());
+    vcx.simulate_click(
+        gpui::point(px(600.), px(top + 18.)),
+        gpui::Modifiers::none(),
+    );
+    let kind = wb.read_with(vcx, |wb, _| wb.state.editor().map(|e| e.kind));
+    assert_eq!(kind, Some(EditKind::Edit));
+    vcx.simulate_input("7");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "A1"), text("007"));
+}

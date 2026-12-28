@@ -9023,15 +9023,20 @@ Excel does without saying so.
   20,000 lookups) under 1 GB and in time that does not grow with
   changed cells times formulas. Files: `zcel_core/src/book/calc.rs`,
   `book/deps.rs`.
-- **S** A2. Cells formatted as Text keep what is typed and pasted. Excel
+- **S** ~~A2. Cells formatted as Text keep what is typed and pasted. Excel
   keeps `007`, `1-2`, `1/2`, `TRUE`, `=1+1` and a 19-digit number as text
   in a cell with the format `@`. zcel makes them 7, a date and so on; a
-  card number loses digits. Needs: the commit of an entry and the paste
-  of plain text ask the cell's format and write text where it is Text,
-  after the rule that a formula reading such a cell takes its format.
-  Test: the seven entries above typed and pasted in the window; files
-  loaded are not changed. Files: `zcel/src/state.rs` (`commit`),
-  `state/clipboard.rs`, `zcel_core/src/value.rs`.
+  card number loses digits.~~ Done 2026-12-27: `Book::typed_into` and
+  `placed_into` (`zcel_core/src/book/entered.rs`) say what an entry puts
+  in its cell, and typing, Ctrl+Enter, plain text pasted, drop-down
+  lists, Flash Fill and Insert Link ask them. Rules watched in Excel
+  (`tools/oracle/windows/entry-keys.ps1`): the active cell decides for
+  Ctrl+Enter; F2 and Enter in a cell made Text afterwards turns what it
+  holds into text, a formula too; Replace and Text to Columns read their
+  results even in a Text cell; a list of Text cells hands its format on.
+  Pasting was not watched, the clipboard being the user's; Excel's
+  documentation says it stays text. Tests by keys in a window:
+  `zcel/src/workbook/entry_tests.rs`.
 - **S** A3. One way of typing. In the window `5%` in a percentage cell
   becomes the text `5%%`, and AutoComplete's suggestion goes at the
   second letter. Excel gives 5% and keeps suggesting. Needs: `type_into`

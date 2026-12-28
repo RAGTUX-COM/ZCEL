@@ -59,6 +59,7 @@ mod custom_views;
 mod data_table_calc;
 mod data_tables;
 mod deps;
+mod entered;
 mod error_check;
 mod error_fix;
 mod evaluate;
@@ -1436,7 +1437,7 @@ impl Book {
             Content::Value(v @ (CellValue::Bool(_) | CellValue::Error(_))) => {
                 Cow::Owned(v.to_string())
             }
-            _ => cell.input(),
+            content => self.bare_text(sheet, at, content, cell.input()),
         })
     }
 

@@ -21,7 +21,7 @@ impl GridState {
     pub fn confirm_all(&mut self) {
         self.go_home_to_edit();
         self.correct_entry();
-        let Some(text) = self.entry_input() else {
+        let Some(text) = self.entered_input() else {
             return;
         };
         if let Some(src) = text.strip_prefix('=')

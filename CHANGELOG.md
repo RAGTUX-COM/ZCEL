@@ -1017,6 +1017,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Cells formatted as Text keep what is typed into them: `007`, `1-2`,
+  `TRUE`, `=1+1` and long card numbers used to become numbers, dates and
+  formulas and lose digits. The same holds for text pasted from another
+  program, for one entry put in a whole selection with Ctrl+Enter, for
+  Flash Fill and for the items of a drop-down list. A cell
+  made Text afterwards becomes text when it is entered again.
+- Replace gives a cell the format of a date or an amount it makes, as
+  typing one does.
 - Excel showed the form controls and embedded objects of a copied sheet
   twice when the sheet had notes and had been saved before.
 - Copy, Cut and Duplicate with only form controls, embedded objects or

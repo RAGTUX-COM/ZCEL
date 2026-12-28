@@ -1514,6 +1514,13 @@ impl GridState {
         Some(self.typed_input(e.buffer.text()))
     }
 
+    /// The entry being typed as the input it puts in the cell: text in a
+    /// cell formatted as Text, and else what it reads as.
+    pub(super) fn entered_input(&self) -> Option<String> {
+        let (sheet, at) = self.editor.as_ref()?.home;
+        Some(self.book.placed_into(sheet, at, &self.entry_input()?))
+    }
+
     /// Whether `at` is in a block a Ctrl+Shift+Enter formula fills whose
     /// cells `range` does not all cover: such a block changes only as a
     /// whole, as in Excel. A block on a sheet grouped with this one, which
@@ -1562,7 +1569,7 @@ impl GridState {
     pub fn confirm_array(&mut self) {
         self.go_home_to_edit();
         self.correct_entry();
-        let Some(text) = self.entry_input() else {
+        let Some(text) = self.entered_input() else {
             self.confirm(true);
             return;
         };
@@ -3097,7 +3104,7 @@ impl GridState {
     pub fn commit(&mut self) -> bool {
         self.go_home_to_edit();
         self.correct_entry();
-        let Some(text) = self.entry_input() else {
+        let Some(text) = self.entered_input() else {
             return true;
         };
         if let Some(src) = text.strip_prefix('=')
@@ -3139,7 +3146,8 @@ impl GridState {
         let changes = self.input(self.active).unwrap_or_default() != text;
         if changes
             && !text.starts_with('=')
-            && let Some(renamed) = self.rename_pivot_label(&text)
+            && let Some(typed) = self.entry_input()
+            && let Some(renamed) = self.rename_pivot_label(&typed)
         {
             return match renamed {
                 Ok(()) => {

@@ -163,7 +163,7 @@ impl GridState {
         };
         match choice {
             AlertChoice::Accept => {
-                let Some(text) = self.entry_input() else {
+                let Some(text) = self.entered_input() else {
                     return;
                 };
                 self.validating.accepted = Some((self.sheet, self.active, text));
@@ -394,11 +394,16 @@ impl GridState {
     /// Enters a value chosen from the active cell's dropdown, as one
     /// undoable step.
     pub fn pick_choice(&mut self, value: &str) {
-        if self.editor.is_some() || self.input(self.active).as_deref() == Some(value) {
+        let (sheet, at) = (self.sheet, self.active);
+        let input = self.book.placed_into(sheet, at, value);
+        if self.editor.is_some()
+            || self.input(at).as_deref() == Some(value)
+                && self.book.input(sheet, at).as_deref() == Some(input.as_str())
+        {
             return;
         }
         self.clip = None;
-        self.apply(vec![(self.sheet, self.active, value.to_owned())]);
+        self.apply(vec![(sheet, at, input)]);
     }
 
     pub fn circles_shown(&self) -> bool {

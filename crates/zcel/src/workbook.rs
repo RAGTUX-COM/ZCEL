@@ -5281,6 +5281,9 @@ mod scroll_drag_tests {
 mod areas_tests;
 
 #[cfg(test)]
+mod entry_tests;
+
+#[cfg(test)]
 mod integration_tests;
 
 #[cfg(test)]
