@@ -9412,10 +9412,13 @@ Exit: hands trained on Excel do not stop.
   Needs: the count off the window's thread and after a pause; the text of
   a large copy made there too. Test: `zcel_io/benches/grid.rs`. Files:
   `zcel/src/workbook/find.rs`, `clipboard.rs`.
-- **S** D10. Go To and the Name Box take several areas (`A1,C3`) and
+- **S** ~~D10. Go To and the Name Box take several areas (`A1,C3`) and
   names with them; both refuse now. Test: the selection of `A1,C3:D4`.
   Files: `zcel/src/state/navigation.rs`, `state/areas.rs`,
-  the name box.
+  the name box.~~ Done 2026-12-28: `Book::areas_meant_by` reads them and
+  `state/names.rs` goes there; tests
+  `several_areas_are_gone_to_with_names_among_them` and, by keys, the one
+  in `workbook/go_to.rs`. Left: an intersection typed with a space.
 - **S** ~~Dragging the edge of one of several selected columns or rows
   sizes them all, a double click fits them all, and a tip says the size.~~
   Done 2026-12-28: `GridState::end_col_resize` and `end_row_resize` in

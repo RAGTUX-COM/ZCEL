@@ -54,6 +54,9 @@ pub(super) fn absolute(range: CellRange) -> String {
     }
 }
 
+/// What Excel says of a reference that is none.
+const INVALID: &str = "Reference isn't valid.";
+
 impl GridState {
     /// What the name box shows: a name standing for exactly the selection,
     /// else the selection itself (`B2`, `A1:C3`, `B:D`, `2:5` or `All`).
@@ -106,20 +109,43 @@ impl GridState {
         (parsed, target)
     }
 
-    /// Go To: selects the cells `text` stands for, a reference or a name,
-    /// on their sheet. Anything else is refused in Excel's words.
+    /// The cells `text` stands for when it is references or names of
+    /// cells, several joined as a formula joins its arguments
+    /// (`A1,C3:D4,Totals`).
+    fn typed_areas(&self, text: &str) -> Option<(SheetId, Vec<CellRange>)> {
+        // Only in parentheses is a list of references one expression.
+        let list = self.formula_locale.delocalize_list(text);
+        let sheet_named = |name: &str| self.book.worksheet_by_name(name);
+        let expr = formula::parse_with(text, &sheet_named)
+            .or_else(|_| formula::parse_with(&format!("({list})"), &sheet_named))
+            .ok()?;
+        self.book.areas_meant_by(self.sheet, &expr)
+    }
+
+    /// Goes to `areas` of `sheet`, the first cell of the first the active
+    /// one.
+    fn go_to_typed(&mut self, (sheet, areas): (SheetId, Vec<CellRange>)) -> Result<(), String> {
+        match areas[..] {
+            [] => Err(INVALID.to_owned()),
+            [range] => {
+                self.switch_sheet(sheet);
+                self.select_range(range);
+                Ok(())
+            }
+            [first, ..] => Ok(self.go_to_areas(sheet, areas, first.start)?),
+        }
+    }
+
+    /// Go To: selects the cells `text` stands for, references or names, on
+    /// their sheet. Anything else is refused in Excel's words.
     pub fn go_to_reference(&mut self, text: &str) -> Result<(), String> {
         let text = text.trim();
         if !self.commit() {
             return Ok(());
         }
-        match self.reference_target(text).1 {
-            Some((sheet, range)) => {
-                self.switch_sheet(sheet);
-                self.select_range(range);
-                Ok(())
-            }
-            None => Err("Reference isn't valid.".to_owned()),
+        match self.typed_areas(text) {
+            Some(target) => self.go_to_typed(target),
+            None => Err(INVALID.to_owned()),
         }
     }
 
@@ -158,26 +184,27 @@ impl GridState {
         self.name_list()
             .into_iter()
             .filter(|n| n.scope.is_none_or(|s| s == sheet))
-            .filter(|n| self.book.name_target(self.sheet, &n.name).is_some())
+            .filter(|n| {
+                let name = Expr::Name(n.name.as_str().into());
+                self.book.areas_meant_by(self.sheet, &name).is_some()
+            })
             .map(|n| n.name)
             .collect()
     }
 
     /// Acts on text typed in the name box: a reference (`C7`, `B2:D9`,
-    /// `Sheet2!A1`) or a name standing for cells selects them, on their
-    /// sheet; a name not yet defined is defined, for the whole book, as the
+    /// `Sheet2!A1`), a name standing for cells, or several of them with
+    /// commas (`A1,C3`) selects them, on their sheet; a name not yet defined is defined, for the whole book, as the
     /// selection. Returns why nothing happened otherwise.
     pub fn name_box_enter(&mut self, text: &str) -> Result<(), String> {
         let text = text.trim();
         if text.is_empty() || !self.commit() {
             return Ok(());
         }
-        let (parsed, target) = self.reference_target(text);
-        if let Some((sheet, range)) = target {
-            self.switch_sheet(sheet);
-            self.select_range(range);
-            return Ok(());
+        if let Some(target) = self.typed_areas(text) {
+            return self.go_to_typed(target);
         }
+        let (parsed, _) = self.reference_target(text);
         let exists = [Some(self.sheet), None]
             .into_iter()
             .any(|scope| self.book.name_formula(text, scope).is_some());
@@ -394,6 +421,46 @@ mod tests {
             "There is no sheet named \"Nope\""
         );
         assert!(!s.can_undo(), "going somewhere is not an edit");
+    }
+
+    #[test]
+    fn several_areas_are_gone_to_with_names_among_them() {
+        let mut s = state();
+        let other = s.book.add_sheet(Some("Data"), None).unwrap();
+        s.define_name("Totals", None, "Sheet1!$F$2:$F$9").unwrap();
+        s.define_name("Apart", None, "Sheet1!$H$1,Sheet1!$J$1:$J$3")
+            .unwrap();
+        s.define_name("There", None, "Data!$B$2,Data!$D$2").unwrap();
+        s.go_to_reference("A1,C3:D4").unwrap();
+        let areas = [range("A1", "A1"), range("C3", "D4")];
+        assert_eq!(s.areas(), areas);
+        assert_eq!(s.active(), at("A1"));
+        s.name_box_enter("c5, totals,Apart").unwrap();
+        assert_eq!(
+            s.areas(),
+            [
+                range("C5", "C5"),
+                range("F2", "F9"),
+                range("H1", "H1"),
+                range("J1", "J3")
+            ]
+        );
+        assert_eq!(s.active(), at("C5"));
+        assert!(s.go_to_names().contains(&"Apart".to_owned()));
+        s.go_to_reference("2:2,D:D").unwrap();
+        assert!(s.areas()[0].is_whole_rows() && s.areas()[1].is_whole_columns());
+        // On another sheet, and never on two.
+        s.go_to_reference("There").unwrap();
+        assert_eq!(s.sheet(), other);
+        assert_eq!(s.areas(), [range("B2", "B2"), range("D2", "D2")]);
+        for wrong in ["A1,Sheet1!B2", "A1,,B2", "A1,Nowhere", "A1,5", ""] {
+            assert_eq!(s.go_to_reference(wrong).unwrap_err(), INVALID, "{wrong}");
+        }
+        assert_eq!(s.areas(), [range("B2", "B2"), range("D2", "D2")]);
+        assert!(s.name_box_enter("A1,Nowhere").is_err());
+        // One area alone leaves no others behind.
+        s.go_to_reference("B7").unwrap();
+        assert_eq!(s.areas(), [range("B7", "B7")]);
     }
 
     #[test]

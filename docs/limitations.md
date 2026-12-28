@@ -801,8 +801,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   areas into each series. Notes, Add Watch, error checking's menu and
   Ctrl+Shift+Enter work on the area with the active cell alone. While a formula is typed, Ctrl+click points at a
   cell as a plain click does and does not add a comma and a second
-  reference. Go To and the Name Box select one area: a name or reference
-  of several (`A1,C3`) is not gone to. F8's Extend Selection stays on
+  reference. Go To and the Name Box take several areas with commas, but
+  not the cells two references share (`A1:C3 B2:D4`). F8's Extend Selection stays on
   until F8 or Escape; whether Excel ends it at other moments was not
   checked. The line round each area is Excel's grey, but Excel also
   leaves a white line inside it on every side, and draws the active

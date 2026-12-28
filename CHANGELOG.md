@@ -87,6 +87,8 @@ ordinary code changes meet the optimised build before a tag.
   Down go a screen to the side, and End followed by an arrow jumps.
   Ctrl+Shift and the wheel scroll sideways. `docs/shortcuts.md` has them
   all.
+- Go To and the Name Box take several areas and names, with commas between
+  them (`A1,C3:D4,Totals`), and names that stand for several areas.
 - Dragging the edge of one of several selected columns or rows sizes them
   all, in one undo step, and a double click fits them all; with the whole
   sheet selected, every one. A tip shows the width or height while

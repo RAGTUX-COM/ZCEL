@@ -369,6 +369,48 @@ impl Book {
         None
     }
 
+    /// The areas `expr` stands for, as a formula on `sheet` sees them: a
+    /// reference, a name, or several of them joined with commas, all on
+    /// one sheet. In the order written.
+    pub fn areas_meant_by(&self, sheet: SheetId, expr: &Expr) -> Option<(SheetId, Vec<CellRange>)> {
+        self.areas_within(sheet, expr, formula::MAX_NAME_DEPTH)
+    }
+
+    fn areas_within(
+        &self,
+        sheet: SheetId,
+        expr: &Expr,
+        depth: u16,
+    ) -> Option<(SheetId, Vec<CellRange>)> {
+        match expr {
+            Expr::Ref(at) => Some((sheet, vec![CellRange::single(*at)])),
+            Expr::Range(r) => Some((sheet, vec![*r])),
+            Expr::SheetRef(s, r) => Some((*s, vec![*r])),
+            Expr::Name(name) => match self.name_expr(sheet, name) {
+                Some(expr) => self.areas_within(sheet, expr, depth.checked_sub(1)?),
+                None => {
+                    // Print areas are kept with the page setup.
+                    let areas = &self.page_setup(sheet).print_area;
+                    let is_area = name.eq_ignore_ascii_case(super::PRINT_AREA_NAME);
+                    (is_area && !areas.is_empty()).then(|| (sheet, areas.clone()))
+                }
+            },
+            Expr::Union(parts) => {
+                let mut found: Option<(SheetId, Vec<CellRange>)> = None;
+                for part in parts {
+                    let (on, areas) = self.areas_within(sheet, part, depth.checked_sub(1)?)?;
+                    match &mut found {
+                        Some((first, all)) if *first == on => all.extend(areas),
+                        Some(_) => return None,
+                        None => found = Some((on, areas)),
+                    }
+                }
+                found
+            }
+            _ => None,
+        }
+    }
+
     /// A name that stands for exactly `range` on `sheet`, as seen from that
     /// sheet: the first such name defined, the sheet's own first.
     pub fn name_for_range(&self, sheet: SheetId, range: CellRange) -> Option<&str> {
