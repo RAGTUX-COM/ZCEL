@@ -8920,8 +8920,11 @@ under "Not planned" with its reason.
     Excel's though zcel has fewer to show in them, so that the tab folds
     where Excel's does; Text Pane opens the dialog of Edit Text; Excel's
     Format tab for a diagram is left out, since zcel formats no single
-    shape. Left: one laid out anew when columns or rows under it are
-    sized; Layout, Add Assistant and Convert to Shapes.
+    shape. Columns and rows that are sized, hidden or shown lay out anew
+    the diagrams over them, in the same step, as measured in Excel. Left:
+    the same for a filter and for lines put in, which Excel does too, and
+    for lines taken out and folded groups, not measured; Layout, Add
+    Assistant and Convert to Shapes.
 - **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on
   recalculation belongs to the withdrawn data platform; if not, both
   behind a setting that is off, IMAGE drawing into a cell as pictures in

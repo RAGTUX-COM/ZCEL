@@ -269,21 +269,25 @@ pub fn with_outline(
     outlined(opened, drawing, outline, setting, false)
 }
 
-/// `drawing`, a SmartArt diagram on `sheet` of `book` that was where `was`
-/// says, laid out anew in the size it now has. `None` when its layout is
-/// not one zcel follows: its shapes stay as they are.
+/// How large `anchor` makes a drawing on `sheet` of `book`, in EMU. `None`
+/// for one with no width or height, as over hidden columns.
+pub fn size_at(book: &Book, sheet: SheetId, anchor: &Anchor) -> Option<(f64, f64)> {
+    let (_, (w, h)) = place_of(book, sheet, anchor);
+    (w > 0 && h > 0).then_some((w as f64, h as f64))
+}
+
+/// `drawing`, a SmartArt diagram on `sheet` of `book` that was as large as
+/// `old` says (see [`size_at`]), laid out anew in the size it now has.
+/// `None` when its layout is not one zcel follows: its shapes stay as they
+/// are.
 pub fn resized(
     book: &Book,
     sheet: SheetId,
     drawing: &Drawing,
-    was: &Anchor,
+    old: (f64, f64),
     measure: &dyn Measure,
 ) -> Option<Drawing> {
-    let size = |anchor: &Anchor| {
-        let (_, (w, h)) = place_of(book, sheet, anchor);
-        (w > 0 && h > 0).then_some((w as f64, h as f64))
-    };
-    let (old, new) = (size(was)?, size(&drawing.anchor)?);
+    let new = size_at(book, sheet, &drawing.anchor)?;
     let setting = Setting {
         size: old,
         measure,

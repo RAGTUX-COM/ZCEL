@@ -13,7 +13,7 @@ use zcel_core::{
 };
 use zcel_io::diagrams::{
     Design, DiagramError, OwnColors, OwnLayout, OwnStyle, design_of, follows, is_right_to_left,
-    new_diagram, resized, shown_in, with_design, with_outline,
+    new_diagram, resized, shown_in, size_at, with_design, with_outline,
 };
 
 fn load() -> (Book, Vec<u8>) {
@@ -626,7 +626,13 @@ fn a_diagram_made_wider_is_laid_out_wider() {
     for was in all {
         let mut now = was.clone();
         now.anchor = wider(was.anchor);
-        let new = resized(&book, sheet, &now, &was.anchor, fonts);
+        let new = resized(
+            &book,
+            sheet,
+            &now,
+            size_at(&book, sheet, &was.anchor).unwrap(),
+            fonts,
+        );
         assert!(new.is_some() || !follows(&book, sheet, &was, fonts));
         let Some(new) = new else { continue };
         let reach = |d: &Drawing| places(d).iter().map(|p| p[0] + p[2]).fold(0., f64::max);
@@ -962,6 +968,7 @@ fn write_designs_for_excel() {
         ("colors", Design::Colors(OwnColors::Colorful)),
         ("style", Design::Style(OwnStyle::Strong)),
         ("back", Design::RightToLeft(true)),
+        ("reset", Design::Reset),
     ];
     for (name, design) in designs
         .into_iter()
@@ -977,7 +984,13 @@ fn write_designs_for_excel() {
                 None => {
                     let mut now = was.clone();
                     now.anchor = wider(was.anchor);
-                    resized(&book, sheet, &now, &was.anchor, fonts)
+                    resized(
+                        &book,
+                        sheet,
+                        &now,
+                        size_at(&book, sheet, &was.anchor).unwrap(),
+                        fonts,
+                    )
                 }
             };
             match new {

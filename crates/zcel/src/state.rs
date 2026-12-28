@@ -1426,6 +1426,15 @@ impl GridState {
             self.refuse(e.message());
             return;
         }
+        if change.lines.is_none()
+            && let Some(size) = change.size.take()
+        {
+            let (size, drawings) = self.lay_out_over(size, change.view.sheet);
+            change.size = Some(size);
+            if let Some(before) = drawings {
+                change.drawings.get_or_insert(before);
+            }
+        }
         self.settle_arrows(&change);
         self.touch_links(&change);
         if !self.on_chart_sheet() {

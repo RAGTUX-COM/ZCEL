@@ -1804,8 +1804,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   opens the workbook and lays it out; lines cannot be added, removed or
   moved, nor the diagram given colours, a style or the other way. No more
   than 999 lines are taken. A diagram that is sized is laid out anew, but
-  not one of a layout zcel does not follow, nor one that columns or rows
-  made wider or narrower stretch: its shapes keep their size until its
+  not one of a layout zcel does not follow, nor one that a filter, a group
+  folded, lines put in or taken out, or a column widened for a number typed
+  in it stretches: its shapes keep their size until its
   text is next changed, or shrink together where they no longer fit. Its
   text is made smaller where a stand-in for a font this computer lacks is
   too wide for the words to fit. Excel's "[Text]" in empty shapes is not

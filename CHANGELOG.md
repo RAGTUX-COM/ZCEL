@@ -277,7 +277,7 @@ ordinary code changes meet the optimised build before a tag.
   higher, and the diagram is laid out again by its own rules. It stays
   SmartArt, which Excel opens and edits. The menu of a diagram has Change
   Layout, Change Colors, SmartArt Styles and Right to Left, and one that is
-  sized is laid out anew in its size.
+  sized, or whose columns or rows are, is laid out anew in its size.
 - The SmartArt Design tab, while a diagram is selected: galleries of
   layouts and styles, Change Colors, Reset Graphic, Text Pane, and the
   commands for a single shape. A click on the selected diagram, or Enter,

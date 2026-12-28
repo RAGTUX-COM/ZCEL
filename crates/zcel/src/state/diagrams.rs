@@ -5,16 +5,16 @@ use std::sync::Arc;
 
 use zcel_core::diagram::{Outline, matched};
 use zcel_core::{
-    Anchor, Diagram, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Follows, Marker,
+    Anchor, Diagram, Drawing, DrawingId, DrawingKind, DrawingSnapshot, Follows, Marker, SheetId,
 };
 use zcel_io::FontBook;
 use zcel_io::diagrams::{
-    Design, DiagramError, OwnLayout, design_of, follows, new_diagram, resized, with_design,
-    with_outline,
+    Design, DiagramError, OwnLayout, design_of, follows, new_diagram, resized, size_at,
+    with_design, with_outline,
 };
 
-use super::GridState;
-use super::drawings::Rect;
+use super::drawings::{DrawingStep, Rect};
+use super::{GridState, SizeStep};
 
 /// The size Excel makes a diagram at, in EMU: five inches by three.
 const SIZE: (i64, i64) = (4_572_000, 2_743_200);
@@ -223,12 +223,63 @@ impl GridState {
             if !is_sized || !Arc::ptr_eq(old, new) {
                 return None;
             }
-            resized(&self.book, self.sheet, now, &was.anchor, FontBook::system())
+            let old = size_at(&self.book, self.sheet, &was.anchor)?;
+            resized(&self.book, self.sheet, now, old, FontBook::system())
         });
         let sized: Vec<Drawing> = sized.collect();
         for new in sized {
             self.book.set_drawing(self.sheet, new);
         }
+    }
+
+    /// The diagrams of `sheet`, each with its size.
+    fn diagram_sizes(&self, sheet: SheetId) -> Vec<(DrawingId, Option<(f64, f64)>)> {
+        let all = self.book.drawings(sheet);
+        let diagrams = all.filter(|d| matches!(d.kind, DrawingKind::Diagram(_)));
+        diagrams
+            .map(|d| (d.id, size_at(&self.book, sheet, &d.anchor)))
+            .collect()
+    }
+
+    /// Lays out anew the diagrams of `sheet` over columns or rows that
+    /// `size`, a step just taken, sized, hid or showed, as Excel does.
+    /// Gives the step back, with the drawings to put back when it is
+    /// undone, if any changed.
+    pub(super) fn lay_out_over(
+        &mut self,
+        size: SizeStep,
+        sheet: SheetId,
+    ) -> (SizeStep, Option<DrawingStep>) {
+        let now = self.diagram_sizes(sheet);
+        if now.is_empty() || size.axes().is_empty() {
+            return (size, None);
+        }
+        // How large they were: with the lines put back for a moment.
+        let again = self.revert_size(size, sheet);
+        let before = self.diagram_sizes(sheet);
+        let size = self.revert_size(again, sheet);
+        let fonts = FontBook::system();
+        let mut sized = Vec::new();
+        for ((id, old), (_, new)) in before.into_iter().zip(now) {
+            // Of one that was or is hidden whole the shapes stay.
+            let (Some(old), Some(_)) = (old, new) else {
+                continue;
+            };
+            if Some(old) != new
+                && let Some(drawing) = self.book.drawing(sheet, id)
+            {
+                sized.extend(resized(&self.book, sheet, drawing, old, fonts));
+            }
+        }
+        if sized.is_empty() {
+            return (size, None);
+        }
+        let step = DrawingStep::capture(self);
+        for new in sized {
+            self.book.set_drawing(sheet, new);
+        }
+        self.revision += 1;
+        (size, Some(step))
     }
 }
 
@@ -353,6 +404,62 @@ mod tests {
         s.select_drawing(Some(id));
         assert!(Arc::ptr_eq(&s.selected_diagram().unwrap().1, &was));
         assert_eq!(s.drawings().count(), 1);
+    }
+
+    #[test]
+    fn columns_and_rows_under_a_diagram_lay_it_out_anew() {
+        let mut s = GridState::new(Book::new());
+        s.insert_diagram(OwnLayout::Bars, "Plan\nBuild").unwrap();
+        let (id, was) = s.selected_diagram().unwrap();
+        let (old, steps) = (reach(&s), s.undo.len());
+        let drawn = |s: &GridState| match &s.book.drawing(s.sheet(), id).unwrap().kind {
+            DrawingKind::Diagram(d) => Arc::clone(d),
+            _ => unreachable!(),
+        };
+        let widen = |s: &mut GridState, col, by| {
+            let before = s.col_width_setting(col);
+            s.set_col_width(col, s.col_width(col) + by);
+            s.record_col_resize(col, before);
+        };
+        widen(&mut s, 1, 200.);
+        s.select_drawing(Some(id));
+        let wide = reach(&s);
+        assert!(wide.0 > old.0 * 1.3, "{old:?} {wide:?}");
+        assert_eq!(s.undo.len(), steps + 1, "one step");
+        s.undo();
+        assert_eq!(drawn(&s), was);
+        s.redo();
+        s.select_drawing(Some(id));
+        assert_eq!(reach(&s), wide);
+        // As wide as before is as it was.
+        widen(&mut s, 1, -200.);
+        s.select_drawing(Some(id));
+        assert!((reach(&s).0 / old.0 - 1.).abs() < 0.01);
+        // A row, and one hidden.
+        let height = s.book.row_height(s.sheet(), 2);
+        s.set_row_height(2, 120.);
+        s.record_row_resize(2, height);
+        s.select_drawing(Some(id));
+        assert!(reach(&s).1 > old.1 * 1.1);
+        // A column beside it changes nothing.
+        let now = drawn(&s);
+        widen(&mut s, 40, 100.);
+        assert!(Arc::ptr_eq(&drawn(&s), &now));
+    }
+
+    #[test]
+    fn a_diagram_that_does_not_size_with_cells_stays_as_it_is() {
+        let mut s = GridState::new(Book::new());
+        s.insert_diagram(OwnLayout::Bars, "Plan\nBuild").unwrap();
+        let id = s.selected_diagram().unwrap().0;
+        s.set_follows(Follows::Move);
+        s.select_drawing(Some(id));
+        let was = s.selected_diagram().unwrap().1;
+        let before = s.col_width_setting(1);
+        s.set_col_width(1, 300.);
+        s.record_col_resize(1, before);
+        s.select_drawing(Some(id));
+        assert!(Arc::ptr_eq(&s.selected_diagram().unwrap().1, &was));
     }
 
     #[test]

@@ -580,7 +580,7 @@ pub mod shapes {
 pub mod diagrams {
     pub use crate::package::drawings::diagrams::{
         Design, DesignNow, DiagramError, OwnColors, OwnLayout, OwnStyle, Shown, design_of, follows,
-        is_right_to_left, new_diagram, resized, shown_in, with_design, with_outline,
+        is_right_to_left, new_diagram, resized, shown_in, size_at, with_design, with_outline,
     };
 }
 
