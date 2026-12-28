@@ -493,6 +493,32 @@ impl Rich {
     }
 }
 
+/// The characters a phonetic guide is shown in, by number, and how it
+/// stands over its text. Of either the second is the usual one.
+pub(super) const GUIDE_KINDS: [&str; 4] = [
+    "halfwidthKatakana",
+    "fullwidthKatakana",
+    "Hiragana",
+    "noConversion",
+];
+pub(super) const GUIDE_PLACES: [&str; 4] = ["noControl", "left", "center", "distributed"];
+
+/// `<phoneticPr>`: how the guides of a string, or of a sheet's new ones,
+/// look.
+pub(super) fn guide_look(font: u16, kind: usize, place: usize) -> String {
+    let mut out = String::from("<phoneticPr");
+    out += &attr("fontId", font);
+    for (name, words, at) in [
+        ("type", GUIDE_KINDS, kind),
+        ("alignment", GUIDE_PLACES, place),
+    ] {
+        if at != 1 {
+            out += &attr(name, words[at & 3]);
+        }
+    }
+    out + "/>"
+}
+
 /// What a cell holds.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Value {
@@ -622,8 +648,14 @@ pub(super) struct SheetXml {
     pub rows: String,
     pub protection: String,
     pub editable: String,
+    pub scenarios: String,
     pub filter: String,
+    pub sorting: String,
+    pub consolidation: String,
+    /// How the sheet looks in custom views.
+    pub custom: String,
     pub merges: Vec<String>,
+    pub phonetic: String,
     pub conditional: String,
     pub validations: Vec<String>,
     pub links: String,
@@ -645,7 +677,25 @@ pub(super) struct SheetXml {
     pub extensions: String,
 }
 
+/// The elements `items` in one that counts them, or nothing.
+fn list(tag: &str, items: &[String]) -> String {
+    if items.is_empty() {
+        return String::new();
+    }
+    let count = items.len();
+    format!(r#"<{tag} count="{count}">{}</{tag}>"#, items.concat())
+}
+
 impl SheetXml {
+    /// `<rowBreaks>` and `<colBreaks>`.
+    pub(super) fn breaks(&self) -> String {
+        let breaks = |tag: &str, items: &[String]| {
+            let by_hand = format!(r#" manualBreakCount="{}" count="#, items.len());
+            list(tag, items).replacen(" count=", &by_hand, 1)
+        };
+        breaks("rowBreaks", &self.row_breaks) + &breaks("colBreaks", &self.column_breaks)
+    }
+
     pub(super) fn xml(&self) -> String {
         let wrap = |tag: &str, inner: &str| {
             if inner.is_empty() {
@@ -653,24 +703,6 @@ impl SheetXml {
             } else {
                 format!("<{tag}>{inner}</{tag}>")
             }
-        };
-        let list = |tag: &str, items: &[String]| {
-            if items.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    r#"<{tag} count="{}">{}</{tag}>"#,
-                    items.len(),
-                    items.concat()
-                )
-            }
-        };
-        let breaks = |tag: &str, items: &[String]| {
-            list(tag, items).replacen(
-                " count=",
-                &format!(r#" manualBreakCount="{}" count="#, items.len()),
-                1,
-            )
         };
         [
             DECLARATION,
@@ -684,8 +716,13 @@ impl SheetXml {
             "</sheetData>",
             &self.protection,
             &wrap("protectedRanges", &self.editable),
+            &self.scenarios,
             &self.filter,
+            &self.sorting,
+            &self.consolidation,
+            &self.custom,
             &list("mergeCells", &self.merges),
+            &self.phonetic,
             &self.conditional,
             &list("dataValidations", &self.validations),
             &wrap("hyperlinks", &self.links),
@@ -693,8 +730,7 @@ impl SheetXml {
             &self.margins,
             &self.page,
             &self.header_footer,
-            &breaks("rowBreaks", &self.row_breaks),
-            &breaks("colBreaks", &self.column_breaks),
+            &self.breaks(),
             &wrap("cellWatches", &self.watches),
             &wrap("ignoredErrors", &self.ignored),
             &self.drawing,
@@ -724,6 +760,8 @@ pub(super) struct StylesXml {
     pub table_styles: String,
     /// The file's own palette, `RRGGBB` each.
     pub palette: Vec<String>,
+    /// The `<ext>` elements.
+    pub extensions: String,
 }
 
 impl StylesXml {
@@ -763,6 +801,11 @@ impl StylesXml {
             &list("dxfs", &self.conditional),
             &self.table_styles,
             &palette,
+            &if self.extensions.is_empty() {
+                String::new()
+            } else {
+                format!("<extLst>{}</extLst>", self.extensions)
+            },
             "</styleSheet>",
         ]
         .concat()

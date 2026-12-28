@@ -170,6 +170,10 @@ pwsh tools/oracle/windows/make-splits.ps1 -Folder dir  # sheets split into panes
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
 pwsh tools/oracle/windows/make-encrypted.ps1            # Excel makes the encrypted workbooks of fixtures/encrypted
 pwsh tools/oracle/windows/make-other-formats.ps1 -Out dir  # the same workbooks saved as .xlsx, .xlsb, .xls and .ods, and what Excel reads of the last two, for fixtures/twins
+pwsh tools/oracle/windows/make-xlsb-pivots.ps1 [-Out dir] [-Only pattern]  # workbooks with PivotTables, slicers and timelines saved as .xlsb, for fixtures/xlsb
+pwsh tools/oracle/windows/make-xlsb-sorts.ps1 [-Out dir]  # remembered sorts and scenarios saved as .xlsx and .xlsb, for fixtures/xlsb
+pwsh tools/oracle/windows/make-xlsb-sheets.ps1 [-Out dir]  # phonetic guides, custom views and consolidated sheets saved as .xlsx and .xlsb, for fixtures/xlsb
+pwsh tools/oracle/windows/make-xlsb-connections.ps1 [-Out dir]  # data connections, query tables and a PivotTable of a connection (make-xlsb-connections.py writes them) saved as .xlsx and .xlsb, for fixtures/xlsb
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/make-outline.ps1 [-Cases ...]  # grouped rows and columns, and each group command done by Excel
 pwsh tools/oracle/windows/make-data-table.ps1 [-Cases ...]  # data tables, and edits around them done or refused by Excel

@@ -5964,9 +5964,14 @@ found") come back from zcel's save with nothing dropped, and
   finds the books alike in every part zcel writes, as they were for 92
   more, Excel's own resaves of the corpus, but for what is left;
   `binary/` holds unit tests of the tokens and one of damaged files.
-  Left: PivotTables and slicers, connections, drawing form controls
-  (they are only in the VML, which a save keeps), custom views, a remembered
-  sort, checkboxes in cells, phonetic guides, the accounts of protected
+  Done 2026-12-27: PivotTables and their caches, by `binary/xlsb/pivots.rs`.
+  Slicers and timelines since the same day (`binary/xlsb/slicers.rs`),
+  scenarios and remembered sorts too (`binary/xlsb/sorts.rs`).
+  Phonetic guides, custom views and what Consolidate remembers as well
+  (`binary/xlsb/views.rs`, `sorts.rs`).
+  Left: connections, drawing form controls
+  (they are only in the VML, which a save keeps),
+  checkboxes in cells, the accounts of protected
   ranges.
 - **L** ~~`.xls` (BIFF8 in a compound file; shares the compound-file reader
   with the item above).~~ Done 2026-12-24 but for drawings and tables:
@@ -8644,7 +8649,51 @@ under "Not planned" with its reason.
   said before saving: PivotTables, slicers and timelines, data
   connections, scenarios, custom views, remembered sorts, embedded
   objects, links to other programs, pictures and data types in cells,
-  phonetic guides, sheets of macros and dialogs.
+  phonetic guides, sheets of macros and dialogs. Done 2026-12-27:
+  PivotTables with their caches and records, formulas of fields and items
+  and charts, read and written. zcel's reading of 403 files Excel saved in
+  both formats is alike in both but for three, of which Excel itself kept
+  other things in each; Excel opened zcel's `.xlsb` of the 403 without
+  repair, and over COM read the fields, items, options and values of a
+  sample of them as in the `.xlsx`, before and after a refresh
+  (`tests/xlsb_pivots.rs`, `make-xlsb-pivots.ps1`). Decided: a table with
+  anything the writer does not know is left out whole and named, since
+  Excel repairs what it cannot follow. Slicers and timelines with their
+  styles are read and written too, 9 workbooks alike in both directions,
+  and over COM as in the `.xlsx`; those of a table that is left out go
+  with it, out of the drawing too (`tests/xlsb_slicers.rs`). Scenarios
+  and remembered sorts are written in the records Excel writes, byte for
+  byte (`tests/xlsb_sorts.rs`, `make-xlsb-sorts.ps1`). Left: PivotTables
+  of a cube or a Data Model, the Data Model's own connections but for those
+  to cells, and the sort the AutoFilter of a sheet remembers, which zcel's
+  `.xlsx` loses as well. Read a second time the same day, and
+  fixed: records nested without end overflowed the stack; names a
+  formula lists, records several caches share and caches and sheets the
+  workbook names over and over are read once or come out of a room of the
+  whole file; a scenario without a comment was lost; a PivotChart whose
+  table has a `!` in its name became a plain one without a word. Of
+  scenarios, Excel cuts values after 255 letters and refuses more than 32
+  cells, in `.xlsx` too; it takes names and comments of any length.
+  Phonetic guides of cells, notes and sheets, custom views of worksheets
+  and chart sheets, and what a sheet remembers of Data > Consolidate,
+  which was lost without a word, are read and written since the same day
+  (`tests/xlsb_sheets.rs`, `make-xlsb-sheets.ps1`), alike from both
+  formats Excel saved, and Excel says the same of what zcel wrote. Excel
+  itself reads from the wrong bit whether a consolidation is linked; zcel
+  sets both, so that Excel gets it right. Opening the `.xlsb` and the
+  `.xlsx` of the same 987 workbooks in Excel and comparing the values it
+  shows found two more faults, both fixed: the mark of a text that a filter
+  compares by order was missing, so Excel filtered PivotTables wrongly
+  when it refreshed them, and it took no value of a data table that was
+  not written as a formula's result is. Data connections of databases,
+  web pages and texts, query tables and the PivotTables of a connection
+  are read and written since then too (`make-xlsb-connections.ps1`), alike
+  from both formats, and as Excel saves them again. The numbers the format
+  has for code pages of a text are in no specification; they were read
+  from what Excel saves for each. Decided: a connection of which something
+  is not known is left out whole and named, with the query tables and
+  PivotTables that hang on it. Excel drops the guides of notes
+  when it opens a file of either format.
 - **L** ~~Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
   corpus without repair.~~ Done 2026-12-24: `binary/ods/write.rs` and
   the files under it write the format from the same package, in the
@@ -8669,8 +8718,8 @@ under "Not planned" with its reason.
   refill; the `.xlsb` holds `fileSharing`, the workbook's flags and what a
   name is besides its formula, in the records Excel 365 writes
   (`tests/save_xlsb.rs`); a chart series reading a name is written in the
-  `.ods` with its cells or its values; the questions name the rest. Left:
-  phonetic guides in notes of an `.xlsb` are not named.
+  `.ods` with its cells or its values; the questions name the rest.
+  Phonetic guides in notes of an `.xlsb` are kept since 2026-12-27.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.

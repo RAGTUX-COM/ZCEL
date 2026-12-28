@@ -489,8 +489,24 @@ ordinary code changes meet the optimised build before a tag.
   names and merges were: formats and styles, widths and heights, notes,
   hyperlinks, tables, conditional formats, validation, filters,
   protection, print settings, sparklines, charts, pictures and macros.
-  Saving one as `.xlsx` keeps them. PivotTables and connections are still
+  Saving one as `.xlsx` keeps them. Connections are still
   left out, which the message on opening says.
+- PivotTables of `.xlsb` workbooks are read, where only the values of
+  their cells were, and are written when a workbook is saved as `.xlsb`,
+  with their fields, items, filters, formulas, options, formats and the
+  data they keep. PivotCharts stay with their tables. One on outside data
+  or a Data Model still becomes plain values, which the question before
+  the save says.
+- Slicers and timelines of `.xlsb` workbooks, with styles of the
+  workbook's own for them, are read, and written when a workbook is saved
+  as `.xlsb`.
+- Scenarios, and the sorting a table or sheet remembers, are read from
+  `.xlsb` workbooks and written to them.
+- Custom views and phonetic guides, those of notes too, are read from
+  `.xlsb` workbooks and written to them, where both were left out.
+- Data connections, query tables and the PivotTables of a database are
+  read from `.xlsb` workbooks and written to them. zcel still does not
+  refresh them.
 - `.xls` workbooks (Excel 97 to 2003) are read with their formats and
   styles, widths and heights, notes, hyperlinks, conditional formats,
   validation, filters, protection, names, print settings and document
@@ -950,6 +966,10 @@ ordinary code changes meet the optimised build before a tag.
 - A link to a workbook whose path names no drive (`/Reports/Sales.xlsx`)
   is taken to be on the drive zcel was started from, and asked about
   before it is read when that drive is another computer's.
+- A crafted `.xlsb` file could end zcel when it was opened, with unsaved
+  work, by nesting the records of a PivotTable without end, and hang it or
+  use memory without bound by naming one list of records, one sheet or one
+  formula's names over and over.
 - Small crafted `.xls` and `.xlsb` files could make zcel hang or use
   memory without bound: with formulas nested thousands deep, arrays of
   billions of empty rows, thousands of sheets, notes or links to other
@@ -1073,6 +1093,22 @@ ordinary code changes meet the optimised build before a tag.
 - Replacing or removing the subtotals of a long list no longer takes
   minutes: with 200,000 rows in 20,000 groups 7 and 2 seconds, not 150
   and 65.
+- In `.xlsb` files zcel saved, Excel filtered a PivotTable by something
+  else than its label filter said when that compares by order (greater
+  than, less than, between and the like) and the table was refreshed, and
+  showed `#VALUE!` in a data table until it was calculated again.
+- What a sheet remembers of Data > Consolidate is kept in `.xlsb` files,
+  where opening and saving one left it out without a word.
+- A PivotChart whose table has an exclamation mark in its name stays one
+  when the workbook is saved as `.xlsb`. A scenario that never had a
+  comment is read from such a file.
+- Scenarios and the settings of Data > Consolidate are read from every
+  sheet: on one with cells they were passed over, and the next save left
+  them out of the file.
+- A colour of the theme in a conditional format is no longer black when
+  Excel opens an `.xlsb` file zcel saved.
+- A conditional format of a PivotTable that covers no cells just now is
+  kept in `.xlsb` files.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started

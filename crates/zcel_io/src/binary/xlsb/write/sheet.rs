@@ -8,14 +8,15 @@ use base64::Engine as _;
 use zcel_core::formula::shift_references_wrapping;
 use zcel_core::{CellRef, MAX_COLS, MAX_ROWS};
 
-use super::super::super::source::{is_set, number, rect, whole};
+use super::super::super::source::{is_set, links, number, rect, whole};
 use super::super::super::xml::{Child, Item, Node, Pull};
+use super::super::slicers::Kept;
 use super::super::{IGNORED, PANES, Range, rk};
 use super::records::{Put, Records};
-use super::rules::{Rules, filter};
-use super::styles::{color, words};
+use super::rules::{Rules, filter, remembered};
+use super::styles::{color, guide_look, words};
 use super::tokens::{ERRORS, Place, Tokens};
-use super::{SOME_FORMULAS, Writer, Zip};
+use super::{SOME_FORMULAS, Writer, Zip, slicers, sorts, views};
 use crate::Error;
 use crate::cells::unescape_excel;
 
@@ -31,6 +32,9 @@ struct Rows {
     /// The arrays whose rows are not all written: each of their cells says
     /// that it is of one, or Excel dies of the file.
     filled: Vec<Range>,
+    /// The data tables whose rows are not all written, as Excel reads no
+    /// value in one that is not written the way a formula's is.
+    tables: Vec<Range>,
     /// How many cells arrays may fill yet; no real workbook has as many.
     left: u64,
     /// The columns with a style: the first, the last and the style.
@@ -87,7 +91,7 @@ fn range(node: &Node, name: &str) -> Option<Range> {
     Some([r1.min(r2), r1.max(r2), c1.min(c2), c1.max(c2)])
 }
 
-fn cell(node: &Node, name: &str) -> Option<CellRef> {
+pub(super) fn cell(node: &Node, name: &str) -> Option<CellRef> {
     node.get(name)?.parse().ok()
 }
 
@@ -97,15 +101,30 @@ fn twips(points: f64) -> u16 {
 
 impl Writer<'_> {
     /// Writes the worksheet `part`, the one at `place`.
-    pub(super) fn sheet(&mut self, part: &str, place: usize, zip: &mut Zip) -> Result<(), Error> {
+    pub(super) fn sheet(
+        &mut self,
+        part: &str,
+        place: usize,
+        slicers: &Kept,
+        zip: &mut Zip,
+    ) -> Result<(), Error> {
         self.read_texts(part);
         let archive = self.archive;
-        let written = archive.stream(part, |r| self.stream(r, place, zip));
+        let links = links(archive, part);
+        let named = |root: &Node| slicers::references(root, &links, |part| slicers.has(part));
+        let written = archive.stream(part, |r| self.stream(r, place, &named, zip));
         written.transpose()?;
         Ok(())
     }
 
-    fn stream(&mut self, r: &mut dyn BufRead, place: usize, zip: &mut Zip) -> Result<(), Error> {
+    /// `named` gives the records for the slicers and timelines a sheet has.
+    fn stream(
+        &mut self,
+        r: &mut dyn BufRead,
+        place: usize,
+        named: &dyn Fn(&Node) -> Records,
+        zip: &mut Zip,
+    ) -> Result<(), Error> {
         let mut pull = Pull::new(r);
         let mut root = Node::default();
         let mut out = Records::default();
@@ -147,6 +166,8 @@ impl Writer<'_> {
             self.before(&root, place, &mut out);
         }
         self.after(&root, place, &mut out);
+        out.0.extend(named(&root).0);
+        out.mark(130);
         zip.write_all(&out.0)?;
         Ok(())
     }
@@ -207,6 +228,7 @@ impl Writer<'_> {
             shared: HashMap::new(),
             next: 0,
             filled: Vec::new(),
+            tables: Vec::new(),
             left: 1 << 21,
             styles,
         }
@@ -223,6 +245,7 @@ impl Writer<'_> {
         self.filled_rows(rows, at, out);
         rows.next = at + 1;
         rows.filled.retain(|cells| cells[1] >= at);
+        rows.tables.retain(|cells| cells[1] >= at);
         self.write_row(rows, node, at, out);
     }
 
@@ -312,6 +335,7 @@ impl Writer<'_> {
             && let Some(data) = data_table(table)
         {
             out.put(428, &data);
+            rows.tables.extend(range(table, "ref"));
         }
         let mut array = Vec::new();
         // Its results spill.
@@ -324,6 +348,10 @@ impl Writer<'_> {
             self.dynamic = true;
             out.put(49, &1_u32.to_le_bytes());
         }
+        // A value a formula or a data table has worked out.
+        let result = formula.is_some()
+            || (rows.tables.iter())
+                .any(|[r1, r2, c1, c2]| (r1..=r2).contains(&&at.0) && (c1..=c2).contains(&&at.1));
         let mut data = Vec::new();
         data.u32(at.1);
         data.u32(whole::<u32>(node, "s").unwrap_or(0) & 0xFF_FFFF);
@@ -332,13 +360,13 @@ impl Writer<'_> {
         let trimmed = held.unwrap_or_default().trim();
         // The records of a value alone and of a formula's value.
         let (plain, of_formula) = match node.get("t").unwrap_or("n") {
-            "s" if formula.is_some() => {
+            "s" if result => {
                 // What an array fills has its text beside its formula.
                 let place = trimmed.parse().unwrap_or(0);
                 data.wide(self.text(place));
                 (6, Some(8))
             }
-            "inlineStr" if formula.is_some() => {
+            "inlineStr" if result => {
                 let text = node.child("is").map(words).unwrap_or_default();
                 data.wide(&text);
                 (6, Some(8))
@@ -350,10 +378,7 @@ impl Writer<'_> {
             "inlineStr" => {
                 let nothing = Node::default();
                 let text = node.child("is").unwrap_or(&nothing);
-                if text.child("rPh").is_some() {
-                    self.lost.add(super::super::PHONETIC);
-                }
-                data.extend(self.fonts.rich(text, false));
+                data.extend(self.fonts.rich(text, false, &mut self.lost));
                 (62, None)
             }
             "str" => {
@@ -370,7 +395,7 @@ impl Writer<'_> {
                 (3, Some(11))
             }
             _ => match trimmed.parse::<f64>().ok().filter(|v| v.is_finite()) {
-                Some(value) => match packed(value).filter(|_| formula.is_none()) {
+                Some(value) => match packed(value).filter(|_| !result) {
                     Some(bits) => {
                         data.u32(bits);
                         (2, None)
@@ -483,24 +508,20 @@ impl Writer<'_> {
             }
             editable(node, out);
         }
-        for (name, what) in [
-            ("scenarios", "scenarios"),
-            ("customSheetViews", "custom views"),
-            ("oleObjects", "embedded objects"),
-        ] {
-            if root.child(name).is_some() {
-                self.lost.add(what);
-            }
+        if root.child("oleObjects").is_some() {
+            self.lost.add("embedded objects");
+        }
+        if let Some(node) = root.child("scenarios") {
+            sorts::scenarios(node, out, &mut self.lost);
         }
         if let Some(node) = root.child("autoFilter") {
-            if node.child("sortState").is_some() {
-                self.lost.add(super::super::SORTING);
-            }
-            filter(node, out);
+            filter(node, out, &mut self.lost);
         }
-        if root.child("sortState").is_some() {
-            self.lost.add(super::super::SORTING);
+        remembered(root, out, &mut self.lost);
+        if let Some(node) = root.child("dataConsolidate") {
+            sorts::consolidation(node, out, &mut self.lost);
         }
+        views::sheet_views(root, self.number(sheet), out, &mut self.lost);
         let merges: Vec<Range> = root
             .child("mergeCells")
             .into_iter()
@@ -515,6 +536,14 @@ impl Writer<'_> {
                 out.put(176, &data);
             }
             out.mark(178);
+        }
+        if let Some(node) = root.child("phoneticPr") {
+            let (font, kind, place) = guide_look(Some(node));
+            let mut data = Vec::new();
+            data.u16(font);
+            data.u32(kind.into());
+            data.u32(place.into());
+            out.put(537, &data);
         }
         let mut rules = Rules {
             links: &mut self.links,
@@ -613,11 +642,15 @@ impl Writer<'_> {
             }
         }
         rules.newer_conditional(&newer, out);
-        out.mark(130);
+    }
+
+    /// The number the sheet at `place` has, by which views name it.
+    fn number(&self, place: usize) -> u32 {
+        self.numbers.get(place).copied().unwrap_or(1)
     }
 
     /// A sheet that is all one chart.
-    pub(super) fn chart_sheet(&mut self, root: &Node) -> Vec<u8> {
+    pub(super) fn chart_sheet(&mut self, root: &Node, sheet: usize) -> Vec<u8> {
         let mut out = Records::default();
         out.mark(129);
         let properties = root.child("sheetPr");
@@ -650,26 +683,9 @@ impl Writer<'_> {
             data.u32(u32::from(is_set(node, "objects", false)));
             out.put(669, &data);
         }
+        views::chart_views(root, self.number(sheet), &mut out, &mut self.lost);
         margins(root, &mut out);
-        if let Some(node) = root.child("pageSetup") {
-            let mut data = Vec::new();
-            data.u32(whole(node, "paperSize").unwrap_or(1));
-            for name in ["horizontalDpi", "verticalDpi"] {
-                data.u32(whole(node, name).unwrap_or(600));
-            }
-            data.u32(whole(node, "copies").unwrap_or(1));
-            data.u16(whole(node, "firstPageNumber").unwrap_or(1));
-            let orientation = node.get("orientation").unwrap_or("default");
-            data.u16(
-                u16::from(orientation == "landscape")
-                    | u16::from(is_set(node, "blackAndWhite", false)) << 2
-                    | u16::from(orientation == "default") << 3
-                    | u16::from(is_set(node, "useFirstPageNumber", false)) << 4
-                    | u16::from(is_set(node, "draft", false)) << 5,
-            );
-            data.wide_or_none(node.get("r:id"));
-            out.put(652, &data);
-        }
+        chart_page(root, &mut out);
         header_footer(root, &mut out);
         related(root, &mut out);
         out.mark(130);
@@ -773,6 +789,12 @@ fn view(node: &Node, out: &mut Records) {
     }
     data.u32(whole(node, "workbookViewId").unwrap_or(0));
     out.put(137, &data);
+    panes(node, out);
+    out.mark(138);
+}
+
+/// How a view is split, and what is selected in it.
+pub(super) fn panes(node: &Node, out: &mut Records) {
     let place = |node: &Node, name: &str| {
         let name = node.get(name).unwrap_or("topLeft");
         PANES.iter().position(|p| *p == name).unwrap_or(3) as u32
@@ -807,7 +829,6 @@ fn view(node: &Node, out: &mut Records) {
         data.ranges(&cells);
         out.put(152, &data);
     }
-    out.mark(138);
 }
 
 fn column(node: &Node) -> Option<Vec<u8>> {
@@ -912,7 +933,7 @@ fn editable(node: &Node, out: &mut Records) {
     out.put(536, &data);
 }
 
-fn margins(root: &Node, out: &mut Records) {
+pub(super) fn margins(root: &Node, out: &mut Records) {
     if let Some(node) = root.child("pageMargins") {
         let mut data = Vec::new();
         for (name, usual) in [
@@ -929,7 +950,37 @@ fn margins(root: &Node, out: &mut Records) {
     }
 }
 
+/// The page of a chart sheet.
+pub(super) fn chart_page(root: &Node, out: &mut Records) {
+    if let Some(node) = root.child("pageSetup") {
+        let mut data = Vec::new();
+        data.u32(whole(node, "paperSize").unwrap_or(1));
+        for name in ["horizontalDpi", "verticalDpi"] {
+            data.u32(whole(node, name).unwrap_or(600));
+        }
+        data.u32(whole(node, "copies").unwrap_or(1));
+        data.u16(whole(node, "firstPageNumber").unwrap_or(1));
+        let orientation = node.get("orientation").unwrap_or("default");
+        data.u16(
+            u16::from(orientation == "landscape")
+                | u16::from(is_set(node, "blackAndWhite", false)) << 2
+                | u16::from(orientation == "default") << 3
+                | u16::from(is_set(node, "useFirstPageNumber", false)) << 4
+                | u16::from(is_set(node, "draft", false)) << 5,
+        );
+        data.wide_or_none(node.get("r:id"));
+        out.put(652, &data);
+    }
+}
+
 fn page(root: &Node, out: &mut Records) {
+    print_options(root, out);
+    margins(root, out);
+    page_setup(root, out);
+    header_footer(root, out);
+}
+
+pub(super) fn print_options(root: &Node, out: &mut Records) {
     let nothing = Node::default();
     let options = root.child("printOptions").unwrap_or(&nothing);
     // Grid lines are printed when both of these are set, as they are.
@@ -946,7 +997,9 @@ fn page(root: &Node, out: &mut Records) {
         flags |= u16::from(is_set(options, name, false)) << bit;
     }
     out.put(477, &flags.to_le_bytes());
-    margins(root, out);
+}
+
+pub(super) fn page_setup(root: &Node, out: &mut Records) {
     if let Some(node) = root.child("pageSetup") {
         let mut data = Vec::new();
         for (name, usual) in [
@@ -983,10 +1036,9 @@ fn page(root: &Node, out: &mut Records) {
         data.wide_or_none(node.get("r:id"));
         out.put(478, &data);
     }
-    header_footer(root, out);
 }
 
-fn header_footer(root: &Node, out: &mut Records) {
+pub(super) fn header_footer(root: &Node, out: &mut Records) {
     let Some(node) = root.child("headerFooter") else {
         return;
     };
@@ -1012,7 +1064,7 @@ fn header_footer(root: &Node, out: &mut Records) {
     out.mark(480);
 }
 
-fn breaks(node: Option<&Node>, kinds: [u16; 2], last: u32, out: &mut Records) {
+pub(super) fn breaks(node: Option<&Node>, kinds: [u16; 2], last: u32, out: &mut Records) {
     let list: Vec<&Node> = node.into_iter().flat_map(|n| n.all("brk")).collect();
     if list.is_empty() {
         return;
