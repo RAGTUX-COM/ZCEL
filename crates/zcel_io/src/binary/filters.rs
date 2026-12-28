@@ -221,6 +221,14 @@ impl Filter {
         Some(())
     }
 
+    /// Adds the sorting the filter remembers, which comes last in it.
+    pub(super) fn sorted(&mut self, sorting: &str) {
+        for end in self.open.drain(..).rev() {
+            self.out += end;
+        }
+        self.out += sorting;
+    }
+
     pub(super) fn xml(mut self) -> String {
         for end in self.open.iter().rev() {
             self.out += end;
@@ -261,9 +269,10 @@ mod tests {
         ] {
             filter.record(kind, Bytes(data));
         }
+        filter.sorted("<sortState/>");
         assert_eq!(
             filter.xml(),
-            r#"<autoFilter ref="A1:B9"><filterColumn colId="1"><filters><filter val="a"/></filters></filterColumn></autoFilter>"#
+            r#"<autoFilter ref="A1:B9"><filterColumn colId="1"><filters><filter val="a"/></filters></filterColumn><sortState/></autoFilter>"#
         );
     }
 }

@@ -194,6 +194,9 @@ pub(super) fn jump(s: &mut GridState, dir: Direction, extend: bool) {
 impl Workbook {
     /// The target whose text has keyboard focus.
     pub(super) fn focused_text(&self, window: &Window) -> Option<TextTarget> {
+        if self.waits_for_sibling() {
+            return None;
+        }
         [
             TextTarget::Cell,
             TextTarget::NameBox,

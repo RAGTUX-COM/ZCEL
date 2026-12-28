@@ -487,7 +487,8 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
 }
 
 /// What the streams and storages of a file called `name` hold beside the
-/// workbook, if it is a part of it that is not read.
+/// workbook, if it is a part of it that is not read. That it is signed is
+/// said of a file of any kind (`package::signatures`).
 fn beside_the_book(name: &str) -> Option<&'static str> {
     Some(match name {
         "_VBA_PROJECT_CUR" | "_VBA_PROJECT" => "macros",
@@ -496,7 +497,6 @@ fn beside_the_book(name: &str) -> Option<&'static str> {
         "XML" => "XML maps",
         "Revision Log" => CHANGES,
         "XCB" => "toolbars",
-        "_signatures" | "_xmlsignatures" => "digital signatures",
         // One storage for each object, named by a number.
         _ if name.starts_with("MBD") || name.starts_with("LNK") => "embedded objects",
         _ => return None,

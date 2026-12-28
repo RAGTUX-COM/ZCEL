@@ -46,6 +46,7 @@ fn part<'a>(parts: &'a Parts, name: &str) -> Option<&'a [u8]> {
 
 /// A copy of each kind of part, by a fixture that has it.
 const PARTS: &[(&str, &str)] = &[
+    ("xl/_rels/workbook.xml.rels", "excel-oracle/views-src.xlsx"),
     ("[Content_Types].xml", "excel-oracle/views-src.xlsx"),
     ("_rels/.rels", "excel-oracle/views-src.xlsx"),
     ("docProps/app.xml", "excel-oracle/views-src.xlsx"),
@@ -191,7 +192,11 @@ const WRITTEN_ANEW: &[&str] = &[
 
 /// Those without which the package is no package: written anew with what
 /// they said of its parts, and nothing of the workbook is lost.
-const OF_THE_PACKAGE: &[&str] = &["[Content_Types].xml", "_rels/.rels"];
+const OF_THE_PACKAGE: &[&str] = &[
+    "[Content_Types].xml",
+    "_rels/.rels",
+    "xl/_rels/workbook.xml.rels",
+];
 
 fn prepared(at: &str, book: &zcel_core::Book, odd: &Path, out: &Path) -> zcel_io::Prepared {
     let options = zcel_io::SaveOptions::default();
@@ -355,6 +360,7 @@ fn damaged_parts_of_the_other_formats_are_told_of() {
         ("twins/formulas.xlsb", "xlsb"),
         ("twins/objects.xlsb", "xlsb"),
         ("twins/rules.xlsb", "xlsb"),
+        ("xlsb/pivot-filter2-two-raw.xlsb", "xlsb"),
         ("twins/objects.ods", "ods"),
         ("twins/objects-libreoffice.ods", "ods"),
     ] {

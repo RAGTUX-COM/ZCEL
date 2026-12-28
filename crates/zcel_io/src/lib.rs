@@ -63,8 +63,9 @@ use std::collections::{HashMap, HashSet};
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use encryption::{MAX_PASSWORD, Password};
 pub use package::properties::{package_parts, package_parts_in};
+pub use package::signatures::is_signed;
 pub use package::{file_has_macros, has_macros};
-pub use range_picture::{RangePicture, picture_of_range, picture_of_rasters};
+pub use range_picture::{LaidRange, RangePicture, picture_of_range, picture_of_rasters};
 pub use raster::{Raster, picture_color, smaller_picture};
 pub use report::{LoadReport, NotUnderstood, Unsupported, Warning};
 use zcel_core::{
@@ -352,6 +353,7 @@ fn load_here(
     }
     // An encrypted workbook is a compound file whatever its extension.
     let opened = encryption::open(bytes, password)?;
+    let is_signed = package::signatures::are_in(&opened.bytes);
     let mut loaded = match format {
         Format::Xls | Format::Xlsb | Format::Ods => match binary::convert(&opened.bytes)? {
             Some(package) => {
@@ -359,9 +361,8 @@ fn load_here(
                 for what in package.lost {
                     loaded.report.unreadable(what);
                 }
-                for part in &package.damaged {
-                    loaded.report.part_damaged(part);
-                }
+                let damaged = package.damaged;
+                loaded.report.parts(Warning::PartDamaged, damaged);
                 let controls = package.controls;
                 loaded
                     .report
@@ -375,6 +376,10 @@ fn load_here(
     loaded.encrypted = opened.encrypted;
     if opened.changed {
         loaded.report.changed();
+    }
+    if is_signed {
+        loaded.report.signed();
+        loaded.book.set_signed(true);
     }
     Ok(loaded)
 }
@@ -461,6 +466,15 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    /// Whether the file the book came from is not in what is made, as it was
+    /// not there, could not be read or is no workbook any more.
+    /// [`Self::damaged`] says so too.
+    pub fn without_source(&self) -> bool {
+        self.damaged
+            .iter()
+            .any(|d| d == NO_PACKAGE || d == NOT_READ)
+    }
+
     /// What the workbook has that the file does not, each in a few words;
     /// empty for the formats Excel keeps everything in.
     pub fn left_out(&self) -> &[&'static str] {
@@ -556,6 +570,14 @@ pub mod shapes {
     pub use crate::package::drawings::edits::*;
 }
 
+/// SmartArt diagrams changed.
+pub mod diagrams {
+    pub use crate::package::drawings::diagrams::{
+        Design, DiagramError, OwnColors, OwnLayout, OwnStyle, follows, is_right_to_left,
+        new_diagram, resized, with_design, with_outline,
+    };
+}
+
 /// Makes the file, into the package `source` gives when the book was
 /// loaded from one.
 fn prepare_over(
@@ -610,17 +632,28 @@ fn prepare_here(
                 .map(|&s| book.file_sheet_id(s))
                 .collect();
             // Only a book loaded from a package has one to save into.
-            let original = file_ids
-                .iter()
-                .any(Option::is_some)
-                .then(source)
-                .flatten()
+            let from_file = file_ids.iter().any(Option::is_some);
+            let source = from_file.then(source).flatten();
+            if from_file && source.is_none() {
+                damaged.push(NOT_READ.to_owned());
+            }
+            let original = source
                 .map(|bytes| open_source(bytes, &options))
-                .transpose()?
-                .filter(|(bytes, _)| package::is_package(bytes));
+                .transpose()?;
+            // One that something wrote over or cut short since it was read.
+            let original = original.filter(|(bytes, _)| {
+                let whole = package::is_package(bytes);
+                if !whole {
+                    damaged.push(NO_PACKAGE.to_owned());
+                }
+                whole
+            });
             // What reading the file had to leave out is gone from it when
             // it is saved over, which only its own kinds are.
             let (original, unread) = original.unzip();
+            if matches!(format, Format::Xls | Format::Ods) && package::signature_lines::any(book) {
+                left_out.push("signature lines");
+            }
             if matches!(format, Format::Xls | Format::Xlsb | Format::Ods) {
                 let (unread, parts) = unread.unwrap_or_default();
                 left_out.extend(unread);
@@ -631,6 +664,8 @@ fn prepare_here(
                 Some(original) => {
                     // Merging inflates the original's parts too.
                     archive::check_bytes(&original)?;
+                    // They were over the file as it was.
+                    let original = package::signatures::without(original)?;
                     let (original, damage) = package::damage::Damage::of(original)?;
                     (Some(original), damage)
                 }
@@ -650,14 +685,13 @@ fn prepare_here(
                 Some(original) => {
                     package::merge(original, &generated, &file_ids, &keep_notes, format)?
                 }
-                None if matches!(
-                    format,
-                    Format::Xlsx | Format::Xls | Format::Xlsb | Format::Ods
-                ) =>
-                {
-                    generated
+                None => {
+                    let generated = package::numbered(generated, &file_ids)?;
+                    match format {
+                        Format::Xlsx | Format::Xls | Format::Xlsb | Format::Ods => generated,
+                        _ => package::of_format(&generated, format)?,
+                    }
                 }
-                None => package::of_format(&generated, format)?,
             };
             // Named styles and gradient fills, which the writer cannot say.
             let package = marks.apply(&package)?;
@@ -716,6 +750,16 @@ fn prepare_here(
     })
 }
 
+/// What a save is without when the file it goes into is there and is no
+/// workbook any more.
+const NO_PACKAGE: &str =
+    "what zcel does not show of the workbook, such as macros, since its file is damaged";
+
+/// The same when that file is not there or cannot be read, as on a drive
+/// that is away for the moment.
+const NOT_READ: &str =
+    "what zcel does not show of the workbook, such as macros, since its file could not be read";
+
 /// What of a file of another format could not be read, and which of its
 /// parts are damaged.
 type Unread = (Vec<&'static str>, Vec<String>);
@@ -727,7 +771,7 @@ fn open_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<(Vec<u8>, Unread
     // A binary workbook is saved into as the package it was read as.
     Ok(match binary::convert(&bytes)? {
         Some(package) => (package.bytes, (package.lost, package.damaged)),
-        None => (bytes, Unread::default()),
+        None => (package::with_usual_names(bytes)?, Unread::default()),
     })
 }
 
@@ -1215,6 +1259,7 @@ fn read_package_in(
         Err(e) => return Err(e),
     };
     let mut report = LoadReport::new();
+    let mended = archive.mend();
     let file_sheets = names::workbook_sheets(&archive)?;
     if file_sheets.is_empty() {
         return Err(Error::NoWorksheet);
@@ -1729,18 +1774,19 @@ fn read_package_in(
         &mut report,
     );
     archive.check()?;
+    let missing = (file_sheets.iter())
+        .filter(|s| archive.index_of(&s.entry).is_none())
+        .map(|s| s.name.clone())
+        .collect();
     // Parts a reader could not read, which it took for missing, and those
     // no reader asks for: said here, once, whichever reader met them.
     archive.check_unread();
-    for part in archive.unreadable() {
-        report.part_unreadable(&part);
-    }
-    for part in archive.damaged() {
-        report.part_damaged(&part);
-    }
-    for part in archive.repaired() {
-        report.part_repaired(&part);
-    }
+    report.parts(Warning::PartUnreadable, archive.unreadable());
+    report.parts(Warning::PartDamaged, archive.damaged());
+    report.parts(Warning::PartRepaired, archive.repaired());
+    report.sheets(Warning::SheetsByOrder, mended.matched);
+    report.sheets(Warning::SheetsMissing, missing);
+    report.sheets(Warning::SheetsUnnamed, mended.unnamed);
     report.finish();
     Ok(Loaded {
         book,
@@ -3898,7 +3944,11 @@ mod tests {
     fn package_of(sheet: &str, extra: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
-        let parts: [(&str, &[u8]); 4] = [
+        let parts: [(&str, &[u8]); 5] = [
+            (
+                "[Content_Types].xml",
+                br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>"#,
+            ),
             (
                 "_rels/.rels",
                 br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#,

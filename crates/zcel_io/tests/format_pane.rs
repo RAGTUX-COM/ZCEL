@@ -130,9 +130,9 @@ fn what_excel_set_is_read() {
     let outline = look("text line").outline.as_ref().unwrap();
     assert_eq!(outline.width, Some(19_050.));
     assert_eq!(outline.fill, Some(Fill::Solid(ShapeColor::rgb(0xFF_0000))));
-    assert_eq!(look("text no fill").fill, Some(Fill::None));
+    assert_eq!(look("text no fill").fill.as_deref(), Some(&Fill::None));
     assert!(matches!(
-        look("text gradient").fill,
+        look("text gradient").fill.as_deref(),
         Some(Fill::Gradient(_))
     ));
 }

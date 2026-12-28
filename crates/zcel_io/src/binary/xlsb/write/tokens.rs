@@ -60,6 +60,69 @@ pub(in crate::binary) struct Known {
     pub added: bool,
 }
 
+/// What the formulas of a PivotTable name: the fields of its cache, or the
+/// items of them.
+#[derive(Debug, Default)]
+pub(in crate::binary) struct PivotNames {
+    /// The fields' names.
+    pub fields: Vec<String>,
+    /// For the formula of an item, what the items of each field are called
+    /// and the field it is an item of.
+    pub items: Option<(Vec<Vec<Option<String>>>, usize)>,
+    /// What the formula at hand names, in the order of its tokens.
+    pub found: Vec<PivotName>,
+    /// How many bytes of names were gone through to find those named.
+    pub looked: usize,
+}
+
+/// Most bytes of names gone through for the formulas of one cache: a file
+/// can have thousands of names in a formula and of fields to find them
+/// among.
+const MAX_LOOKED: usize = 64 << 20;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::binary) enum PivotName {
+    Field(usize),
+    Item {
+        field: usize,
+        /// 0 for its place in the cache, 1 for that among the items shown,
+        /// 3 for how far it is from the item with the formula.
+        kind: u8,
+        place: i32,
+    },
+}
+
+impl PivotNames {
+    /// Counts what one more name is looked for among; `None` when that is
+    /// more than any workbook asks for.
+    fn look(&mut self) -> Option<()> {
+        let items = self.items.iter().flat_map(|(lists, _)| lists.iter());
+        let items: usize = items
+            .flatten()
+            .map(|item| 1 + item.as_ref().map_or(0, String::len))
+            .sum();
+        let fields: usize = self.fields.iter().map(|name| 1 + name.len()).sum();
+        self.looked = self.looked.saturating_add(items).saturating_add(fields);
+        (self.looked <= MAX_LOOKED).then_some(())
+    }
+
+    fn field(&self, name: &str) -> Option<usize> {
+        let name = name.to_lowercase();
+        self.fields.iter().position(|f| f.to_lowercase() == name)
+    }
+
+    fn item(&self, field: usize, name: &str) -> Option<PivotName> {
+        let name = name.to_lowercase();
+        let items = self.items.as_ref()?.0.get(field)?;
+        let same = |item: &Option<String>| item.as_ref().is_some_and(|i| i.to_lowercase() == name);
+        Some(PivotName::Item {
+            field,
+            kind: 0,
+            place: i32::try_from(items.iter().position(same)?).ok()?,
+        })
+    }
+}
+
 /// What formulas refer to by number, some of it only known from them.
 #[derive(Debug, Default)]
 pub(in crate::binary) struct Links {
@@ -73,6 +136,9 @@ pub(in crate::binary) struct Links {
     /// The runs of sheets references go to: the book, 0 for this one, and
     /// its first and last sheet.
     pub runs: Vec<(u32, i32, i32)>,
+    /// Formulas are a PivotTable's, which name its fields and items and
+    /// refer to nothing else.
+    pub pivot: Option<PivotNames>,
     classes: HashMap<String, (Option<u16>, Class)>,
 }
 
@@ -488,7 +554,7 @@ impl<'a> Parser<'a> {
         loop {
             let start = self.rest;
             let spaces = self.spaces();
-            if !group || !self.eat(",") {
+            if !group || self.links.pivot.is_some() || !self.eat(",") {
                 self.rest = start;
                 break;
             }
@@ -504,6 +570,7 @@ impl<'a> Parser<'a> {
             let start = self.rest;
             let mut spaces = self.spaces();
             let joins = !spaces.is_empty()
+                && self.links.pivot.is_none()
                 && self.rest.starts_with(|c: char| {
                     c.is_alphanumeric() || matches!(c, '$' | '\'' | '(' | '_' | '\\' | '[' | '#')
                 });
@@ -529,7 +596,7 @@ impl<'a> Parser<'a> {
         loop {
             let start = self.rest;
             let spaces = self.spaces();
-            if !self.eat(":") {
+            if self.links.pivot.is_some() || !self.eat(":") {
                 self.rest = start;
                 break;
             }
@@ -564,7 +631,8 @@ impl<'a> Parser<'a> {
                 .eat(")")
                 .then(|| What::Group(Box::new(inside), closing));
         }
-        if self.eat("{") {
+        let pivot = self.links.pivot.is_some();
+        if !pivot && self.eat("{") {
             return self.array();
         }
         if c == '"' {
@@ -575,7 +643,7 @@ impl<'a> Parser<'a> {
             out.extend(units.iter().flat_map(|u| u.to_le_bytes()));
             return Some(What::Constant(out));
         }
-        if let Some(reference) = self.reference()? {
+        if !pivot && let Some(reference) = self.reference()? {
             return Some(reference);
         }
         if c == '#' {
@@ -596,6 +664,9 @@ impl<'a> Parser<'a> {
             out.extend(value.to_le_bytes());
             return Some(What::Constant(out));
         }
+        if pivot {
+            return self.pivot_name();
+        }
         let size = word_size(self.rest);
         if size == 0 {
             return None;
@@ -614,6 +685,102 @@ impl<'a> Parser<'a> {
             }
         }
         Some(self.named(word))
+    }
+
+    /// A function, `TRUE` or `FALSE`, or a field or an item of a PivotTable,
+    /// in quotes unless its name is plain.
+    fn pivot_name(&mut self) -> Option<What> {
+        self.links.pivot.as_mut()?.look()?;
+        let word = if self.rest.starts_with('\'') {
+            self.quoted()?
+        } else {
+            let size = word_size(self.rest);
+            let (word, rest) = self.rest.split_at(size);
+            if let Some(rest) = rest.strip_prefix('(') {
+                self.rest = rest;
+                return self.function(word);
+            }
+            // A field zcel was given may have spaces in it without quotes.
+            let longer = self.links.pivot.as_ref()?.fields.iter().filter(|name| {
+                let next = self.rest.get(name.len()..);
+                let begins = |c: char| c.is_alphanumeric() || c == '_';
+                self.rest
+                    .get(..name.len())
+                    .is_some_and(|text| text.to_lowercase() == name.to_lowercase())
+                    && next.is_some_and(|next| !next.starts_with(begins))
+            });
+            let size = longer.map(String::len).max().unwrap_or(0).max(size);
+            let (word, rest) = self.rest.split_at(size);
+            self.rest = rest;
+            for (name, value) in [("TRUE", 1), ("FALSE", 0)] {
+                if word.eq_ignore_ascii_case(name) && !rest.starts_with('[') {
+                    return Some(What::Constant(vec![0x1D, value]));
+                }
+            }
+            word.to_owned()
+        };
+        let names = self.links.pivot.as_ref()?;
+        let found = if self.rest.starts_with('[') {
+            let field = names.field(&word)?;
+            self.pivot_item(field)?
+        } else if let Some((_, own)) = names.items {
+            names.item(own, &word)?
+        } else {
+            PivotName::Field(names.field(&word)?)
+        };
+        let all = &mut self.links.pivot.as_mut()?.found;
+        let place = all.iter().position(|f| *f == found).unwrap_or(all.len());
+        if place == all.len() {
+            all.push(found);
+        }
+        let mut out = vec![0x18, 0x1D];
+        out.extend(u32::try_from(place).ok()?.to_le_bytes());
+        Some(What::Constant(out))
+    }
+
+    /// The item of `field` in the brackets that are next: a name, or its
+    /// place, with a sign when it counts from the item with the formula.
+    fn pivot_item(&mut self, field: usize) -> Option<PivotName> {
+        self.rest = &self.rest[1..];
+        let names = self.links.pivot.as_ref()?;
+        names.items.as_ref()?;
+        if self.rest.starts_with('\'') {
+            let name = self.quoted()?;
+            let found = self.links.pivot.as_ref()?.item(field, &name)?;
+            return self.eat("]").then_some(found);
+        }
+        let end = self.rest.find(']')?;
+        let text = &self.rest[..end];
+        let found = match text.parse::<i32>() {
+            Ok(place) if text.starts_with(['+', '-']) => PivotName::Item {
+                field,
+                kind: 3,
+                place,
+            },
+            Ok(place) => PivotName::Item {
+                field,
+                kind: 1,
+                place: place.checked_sub(1).filter(|p| *p >= 0)?,
+            },
+            Err(_) => names.item(field, text)?,
+        };
+        self.rest = &self.rest[end + 1..];
+        Some(found)
+    }
+
+    /// The name in the quotes that are next, which are doubled in it.
+    fn quoted(&mut self) -> Option<String> {
+        let mut end = 1;
+        loop {
+            end += self.rest[end..].find('\'')? + 1;
+            if !self.rest[end..].starts_with('\'') {
+                break;
+            }
+            end += 1;
+        }
+        let name = self.rest[1..end - 1].replace("''", "'");
+        self.rest = &self.rest[end..];
+        Some(name)
     }
 
     fn named(&mut self, word: &str) -> What {
@@ -679,6 +846,9 @@ impl<'a> Parser<'a> {
         let (mut arguments, closing) = self.arguments()?;
         if let Some(number) = number {
             return Some(What::Function(number, class, name, arguments, closing));
+        }
+        if self.links.pivot.is_some() {
+            return None;
         }
         let callee = if name.starts_with("_xlfn.") {
             self.named(&name)

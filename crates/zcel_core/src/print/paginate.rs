@@ -665,6 +665,32 @@ mod tests {
         (book, sheet)
     }
 
+    /// Every block that prints is looked at for the lines of it that show,
+    /// and a million of them can be hidden.
+    #[test]
+    fn many_formatted_columns_of_hidden_rows_are_paged_without_waiting() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        for row in 0..2000 {
+            let at = CellRef::new(500_000 + row, 0);
+            book.set_input(sheet, at, "1").unwrap();
+        }
+        for col in 0..300 {
+            let ends = (CellRef::new(1, col), CellRef::new(499_999 + col, col));
+            let fill = crate::StylePatch {
+                fill: Some(Some(crate::Color::rgb(col))),
+                ..Default::default()
+            };
+            book.set_style(sheet, crate::CellRange::new(ends.0, ends.1), fill);
+        }
+        book.set_lines_hidden(sheet, crate::Axis::Rows, 1..600_000, true);
+        let started = std::time::Instant::now();
+        assert_eq!(paginate(&book, sheet, &PageSetup::default()).pages.count, 1);
+        // A fraction of a second, and a minute when each block's rows are
+        // gone through one by one.
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    }
+
     #[test]
     fn titles_longer_than_a_page_are_not_summed_line_by_line() {
         let mut book = Book::new();

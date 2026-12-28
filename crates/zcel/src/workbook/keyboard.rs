@@ -164,6 +164,9 @@ pub(super) struct Keeper {
     /// The focus the dialog open last had, to give it back if a click or
     /// a screen reader takes it to the grid behind.
     dialog: Option<FocusHandle>,
+    /// What had the focus when the window began to wait for the dialog of
+    /// another on its workbook, to have it back after.
+    waited: Option<FocusHandle>,
 }
 
 impl Workbook {
@@ -228,6 +231,15 @@ impl Workbook {
         self.settle_search(window, cx);
         self.sync_menu_focus(window, cx);
         self.sync_dock(window, cx);
+        // Waiting, no field of the window is typed in.
+        if self.waits_for_sibling() {
+            if !self.focus.is_focused(window) {
+                self.keyboard.waited = window.focused(cx);
+                window.focus(&self.focus.clone(), cx);
+            }
+        } else if let Some(waited) = self.keyboard.waited.take() {
+            window.focus(&waited, cx);
+        }
         let root = self.focus.is_focused(window) || window.focused(cx).is_none();
         match self.modal_part(window) {
             // GPUI gives the question box the keyboard and takes it back.

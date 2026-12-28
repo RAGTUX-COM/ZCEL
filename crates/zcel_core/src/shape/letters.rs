@@ -8,6 +8,8 @@
 //! What Excel does was measured on the PDFs it makes of `wordart.xlsx`
 //! (`tools/oracle/windows/make-wordart.ps1`).
 
+use std::sync::Arc;
+
 use super::color::Rgba;
 use super::effect::Effects;
 use super::mark::{Affine, Mark, Paint, Point, Segment, bounds};
@@ -40,8 +42,8 @@ impl Default for Budget {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Style {
     /// What they are painted with, when it is not one colour.
-    pub fill: Option<Fill>,
-    pub outline: Option<LineLook>,
+    pub fill: Option<Arc<Fill>>,
+    pub outline: Option<Arc<LineLook>>,
     pub effects: Effects,
 }
 
@@ -285,9 +287,15 @@ pub(super) fn draw_warped(
             }
         }
         warp::Ways::Along(tracks) => {
+            // Each line takes a path of its own, so too many letters are
+            // told before any is made, and a line without any has none.
+            let letters = lines.iter().flat_map(|l| &l.strips);
+            let letters: usize = letters.map(|s| s.text.chars().count()).sum();
+            budget.letters = budget.letters.checked_sub(letters)?;
             let mut on = Vec::new();
             for (group, track) in groups.zip(&tracks) {
-                for (n, line) in group.iter().enumerate() {
+                let lines = group.iter().enumerate();
+                for (n, line) in lines.filter(|(_, l)| !l.strips.is_empty()) {
                     // The lines before or after the one on the path are
                     // each on a path of their own.
                     on.push((line, track.line(n, group.len(), line.height)?));
@@ -310,7 +318,6 @@ pub(super) fn draw_warped(
                 for strip in &line.strips {
                     let face = &faces[strip.face];
                     let mut paths = Vec::new();
-                    budget.letters = budget.letters.checked_sub(strip.text.chars().count())?;
                     paths.push(way.letters(strip, face, base - strip.baseline - sink, look)?);
                     for (top, thick) in &strip.rules {
                         let up = (base - top - sink) * share;
@@ -406,11 +413,11 @@ fn advance(text: &str, font: &Font, spacing: f64, look: &Look<'_>) -> f64 {
 
 /// How the letters of a run differ from plain ones.
 pub(super) fn style(run: &super::text::RunLook) -> Style {
-    let fill = match &run.fill {
+    let fill = match run.fill.as_deref() {
         // One colour is what plain letters have, and what a group is
         // painted with letters do not take.
         None | Some(Fill::Solid(_) | Fill::Group) => None,
-        other => other.clone(),
+        Some(_) => run.fill.clone(),
     };
     // A line that says nothing of its paint is none.
     let outline = run.outline.clone();

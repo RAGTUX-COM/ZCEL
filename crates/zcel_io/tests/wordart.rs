@@ -5,11 +5,12 @@
 //! against what zcel writes.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use zcel_core::print::Font;
-use zcel_core::shape::Object;
 use zcel_core::shape::mark::{Mark, Segment, flatten};
 use zcel_core::shape::warp::Warp;
+use zcel_core::shape::{Fill, Object, ObjectKind};
 use zcel_core::{Anchor, Book, Drawing, DrawingKind, Marker, SheetId};
 use zcel_io::FontBook;
 use zcel_io::shapes::{self, BodyEdit, EffectKind, EffectPart, LetterEdit, NewShape, ShapeEdit};
@@ -432,6 +433,93 @@ fn styles_and_effects_are_given_to_letters_as_excel_gives_them() {
     }
 }
 
+/// What zcel makes of the letters Excel was asked for in
+/// `wordart-applied.xlsx` and `wordart-gallery.xlsx`, under the same names,
+/// for `tools/oracle/windows/read-wordart.ps1`: in a new file, and in
+/// Excel's own with its shapes changed.
+#[test]
+#[ignore = "writes files under ZCEL_ORACLE_DIR"]
+fn letters_for_excel_to_read() {
+    let dir = PathBuf::from(std::env::var_os("ZCEL_ORACLE_DIR").unwrap());
+    let applied = load("wordart-applied.xlsx");
+    // A copy, as one is pasted into another book.
+    let plain = of_first(&applied, "off Transform");
+    let plain = zcel_io::copied_drawing(&applied, applied.first_sheet(), &plain, None).unwrap();
+    let mut all: Vec<(String, ShapeEdit)> = Vec::new();
+    for n in [0, 4, 6, 8, 14, 19] {
+        all.push((format!("style {n}"), styled_as(n)));
+    }
+    for (name, warp) in shapes::TRANSFORMS.iter().flat_map(|(_, all)| *all) {
+        let edit = ShapeEdit::Body(BodyEdit::Warp(Some(warp)));
+        all.push((format!("T {name}"), edit));
+    }
+    let shadows = shapes::text_shadows();
+    let shadows = shadows.iter().flat_map(|(_, l)| l.iter());
+    let looks = shadows.map(|l| (format!("Shadow {}", l.name), l));
+    let reflections = shapes::text_reflections().iter();
+    let looks = looks.chain(reflections.map(|l| (format!("Reflection {}", l.name), l)));
+    let looks = looks.chain(
+        shapes::glows()
+            .iter()
+            .map(|l| (format!("Glow {}", l.name), l)),
+    );
+    all.extend(looks.map(|(name, l)| (name, ShapeEdit::Letters(LetterEdit::Look(*l)))));
+
+    let mut new = Book::new();
+    let sheet = new.first_sheet();
+    let mut worked = applied;
+    let worked_sheet = worked.first_sheet();
+    for (n, (name, edit)) in all.iter().enumerate() {
+        let mut ours = shapes::edited(&plain, std::slice::from_ref(edit)).unwrap();
+        ours.name.clone_from(name);
+        let n = n as u32;
+        let place = |col, row| Marker {
+            col,
+            row,
+            ..Marker::default()
+        };
+        ours.anchor = Anchor::OneCell {
+            from: place(n % 8 * 2, n / 8 * 5),
+            size: (1_270_000, 762_000),
+        };
+        // One with a number at its end is given another when it is pasted.
+        let id = new.paste_drawing(sheet, ours.clone()).unwrap();
+        let mut pasted = new.drawing(sheet, id).unwrap().clone();
+        pasted.name.clone_from(name);
+        new.set_drawing(sheet, pasted);
+        let theirs = worked.drawings(worked_sheet).find(|d| d.name == *name);
+        if let Some(theirs) = theirs.cloned() {
+            // Another look first, so that it is changed and not only kept.
+            let warp = |name| ShapeEdit::Body(BodyEdit::Warp(name));
+            let edits = [warp(Some("textWave1")), warp(None), edit.clone()];
+            worked.set_drawing(worked_sheet, shapes::edited(&theirs, &edits).unwrap());
+        }
+    }
+    for (n, style) in shapes::wordart_styles().iter().enumerate() {
+        let made = NewShape {
+            preset: "rect",
+            name: format!("G{n}"),
+            text_box: false,
+            heads: (false, false),
+            flips: (false, false),
+            anchor: Anchor::OneCell {
+                from: Marker {
+                    row: 60 + 5 * n as u32,
+                    ..Marker::default()
+                },
+                size: (3_966_792, 937_693),
+            },
+            at: [0, 0, 3_966_792, 937_693],
+        };
+        new.paste_drawing(sheet, shapes::new_wordart(&made, style))
+            .unwrap();
+    }
+    zcel_io::save_as(&new, sheet, &dir.join("wordart-new.xlsx"), None).unwrap();
+    let path = dir.join("wordart-worked.xlsx");
+    std::fs::copy(fixture("wordart-applied.xlsx"), &path).unwrap();
+    zcel_io::save(&worked, worked_sheet, &path).unwrap();
+}
+
 /// A new box of text to try things on.
 fn sample(text: &str) -> Drawing {
     let new = shapes::new_shape(&NewShape {
@@ -538,6 +626,60 @@ fn hostile_letters_are_drawn_without_harm() {
         let bend = ShapeEdit::Body(BodyEdit::Warp(Some(warp)));
         draw(&shapes::edited(&sample(&line), &[styled_as(4), bend]).unwrap());
     }
+}
+
+/// Lines with nothing on them cost no letters, and a transform has a path
+/// for each line.
+#[test]
+fn a_transform_of_very_many_empty_lines_is_drawn_without_harm() {
+    let book = Book::new();
+    let sheet = book.first_sheet();
+    let bend = ShapeEdit::Body(BodyEdit::Warp(Some("textCircle")));
+    let plain = shapes::edited(&sample("a"), &[styled_as(0), bend]).unwrap();
+    let many = format!("</a:p>{}</xdr:txBody>", "<a:p/>".repeat(100_000));
+    let lined = crafted(&plain, "</a:p></xdr:txBody>", &many);
+    let lined = crafted(
+        &lined,
+        r#"vertOverflow="clip""#,
+        r#"vertOverflow="overflow""#,
+    );
+    let start = std::time::Instant::now();
+    marks(&book, sheet, &lined);
+    let took = start.elapsed();
+    assert!(took.as_secs() < 4, "{took:?}");
+}
+
+/// What a list style says of all the text of a shape is held once, however
+/// many runs and paragraphs take it, and only so much of it is read.
+#[test]
+fn a_look_that_many_runs_take_is_held_once() {
+    let changes = r#"<a:lumMod val="99000"/>"#.repeat(1_000);
+    let stop = format!(r#"<a:gs pos="50000"><a:srgbClr val="FF0000">{changes}</a:srgbClr></a:gs>"#);
+    let fill = format!(
+        "<a:gradFill><a:gsLst>{}</a:gsLst></a:gradFill>",
+        stop.repeat(1_000)
+    );
+    let list = format!(
+        "<a:lstStyle><a:lvl1pPr><a:defRPr><a:ln>{fill}</a:ln>{fill}</a:defRPr></a:lvl1pPr></a:lstStyle>"
+    );
+    let runs = "<a:p><a:r><a:t>a</a:t></a:r></a:p>".repeat(3);
+    let drawing = crafted(&sample("a"), "<a:lstStyle/>", &format!("{list}{runs}"));
+    let ObjectKind::Shape(shape) = &object(&drawing).kind else {
+        panic!("no shape");
+    };
+    let paragraphs = &shape.text.as_ref().unwrap().paragraphs;
+    let first = &paragraphs[0].end;
+    let (fill, outline) = (first.fill.as_ref(), first.outline.as_ref());
+    let (fill, outline) = (fill.unwrap(), outline.unwrap());
+    for look in paragraphs[..3].iter().map(|p| &p.runs[0].look) {
+        assert!(Arc::ptr_eq(look.fill.as_ref().unwrap(), fill));
+        assert!(Arc::ptr_eq(look.outline.as_ref().unwrap(), outline));
+    }
+    let Fill::Gradient(gradient) = &**fill else {
+        panic!("no gradient");
+    };
+    assert_eq!(gradient.stops.len(), 256);
+    assert_eq!(gradient.stops[0].1.changes.len(), 64);
 }
 
 fn styled_as(n: usize) -> ShapeEdit {

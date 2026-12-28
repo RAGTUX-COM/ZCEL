@@ -50,7 +50,7 @@ const UNDERLINE: f32 = 4.;
 const MOST_AT_ONCE: u64 = 20_000;
 
 /// The document a list was read from.
-type Stamp = (u64, usize, usize, bool);
+type Stamp = (u64, usize, usize, bool, bool);
 
 /// A row, by what it stands for: the sheet, and the thing on it.
 type Lit = (SheetId, Option<SheetItemPlace>);

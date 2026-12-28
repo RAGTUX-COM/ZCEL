@@ -690,6 +690,9 @@ impl<'a> Maker<'a, '_, '_> {
                 (self.with.lost)("embedded objects");
             }
         }
+        if shape.properties.is(0x07BF, 0, false) {
+            (self.with.lost)("signature lines");
+        }
         if part.kind != GROUP {
             if self.newer(shape, out) {
                 return;

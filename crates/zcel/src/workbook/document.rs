@@ -385,7 +385,11 @@ fn open_error(path: &Path, e: &zcel_io::Error) -> Notice {
 
 /// What the status bar says about a file just opened: nothing for a file
 /// zcel holds in full, else what it does not keep or did not understand.
+/// That the workbook is signed is said by the bar above the sheet.
 fn load_notice(path: &Path, report: &zcel_io::LoadReport) -> Option<Notice> {
+    if report.warnings() == [zcel_io::Warning::Signed] {
+        return None;
+    }
     let summary = report.summary()?;
     Some(Notice::warning(format!(
         "Opened {} with warnings. {summary}",
@@ -634,10 +638,12 @@ impl Workbook {
         cx.notify();
         let options = text.as_ref().map(|(o, _)| o.clone());
         let from_template = std::mem::take(&mut self.from_template);
-        // A workbook recovered that has no file saves into its copy, for
-        // what that holds of a template it was made from.
+        // A workbook recovered that has no file, or whose file is gone,
+        // saves into its copy, for what that holds of the file or of a
+        // template it was made from.
+        let original = (self.restoring.as_ref()).map(|(original, _)| original.clone());
         let keep_bytes =
-            from_template || matches!(&self.restoring, Some((original, _)) if original.is_none());
+            move || from_template || original.is_some_and(|o| o.is_none_or(|file| !file.exists()));
         let load = cx.background_executor().spawn({
             let path = path.clone();
             let password = password.clone();
@@ -656,7 +662,7 @@ impl Workbook {
                     }
                 };
                 loaded.and_then(|(l, bom)| {
-                    let package = keep_bytes.then(|| std::fs::read(&path)).transpose()?;
+                    let package = keep_bytes().then(|| std::fs::read(&path)).transpose()?;
                     Ok((l, bom, package.map(Arc::new)))
                 })
             }
@@ -687,6 +693,10 @@ impl Workbook {
                         let locale = wb.state.formula_locale();
                         let revision = wb.state.revision();
                         wb.state = GridState::new(book);
+                        wb.final_bar_closed = false;
+                        if wb.path.as_deref() != Some(path.as_path()) {
+                            wb.books_opened += 1;
+                        }
                         // What was worked out for the book before, here
                         // and in the other windows, is by its revision.
                         wb.state.count_on_from(revision);
@@ -695,11 +705,12 @@ impl Workbook {
                         if let Some((original, copy)) = wb.restoring.take() {
                             // Recovered changes: they belong to the original
                             // file and are unsaved until saved there.
-                            wb.notice = Some(Self::recovered_notice(original.as_deref()));
+                            wb.notice =
+                                Some(Self::recovered_notice(original.as_deref(), &copy, &report));
                             wb.path = original.clone();
                             wb.template = package.map(|package| templates::Template {
                                 name: "Untitled".to_owned(),
-                                macros: false,
+                                macros: zcel_io::has_macros(&package, wb.keys.file.as_ref()),
                                 package,
                             });
                             wb.file_modified = original.as_deref().and_then(modified);
@@ -715,6 +726,12 @@ impl Workbook {
                                 properties.drop_custom_xml = true;
                                 wb.state.book.set_properties(properties);
                             }
+                            // Nor that the file is signed, which a save
+                            // over it asks about.
+                            let signed = wb.path.as_deref().is_some_and(|original| {
+                                zcel_io::is_signed(original, wb.keys.file.as_ref())
+                            });
+                            wb.state.book.set_signed(signed);
                             // The notes read are the copy's, not the
                             // original's the next save carries parts from.
                             wb.state.book.forget_loaded_notes();
@@ -723,6 +740,8 @@ impl Workbook {
                             // A new workbook, which has no file yet and
                             // nothing to save.
                             wb.notice = load_notice(&path, &report);
+                            // The signatures are over the template.
+                            wb.state.book.set_signed(false);
                             wb.template =
                                 Some(Self::made_from(&path, package, wb.keys.file.as_ref()));
                             wb.path = None;
@@ -743,6 +762,8 @@ impl Workbook {
                             wb.path = Some(path.clone());
                             wb.template = None;
                             wb.saved_revision = wb.state.revision();
+                            // The changes there were are given up.
+                            wb.clear_recovery();
                             recent::remember(&path, cx);
                         }
                         wb.watch_file(window, cx);
@@ -797,11 +818,15 @@ impl Workbook {
                         // One window on a book asks for them all. A
                         // question already on screen is answered first: one
                         // drawn in the window would be replaced, and its
-                        // asker told nothing was chosen.
+                        // asker told nothing was chosen. So is a dialog, in
+                        // this window or another: it speaks of the cells
+                        // of the book it was opened on.
                         if wb.saving
                             || wb.loading.is_some()
                             || wb.reload_prompt_open
                             || window.has_active_prompt()
+                            || wb.modal_dialog_open()
+                            || wb.waits_for_sibling()
                             || !wb.leads_siblings()
                         {
                             return false;
@@ -938,6 +963,7 @@ impl Workbook {
             crate::state::account_name().unwrap_or_default()
         };
         book.set_properties(properties.clone());
+        let is_signed = self.state.is_signed();
         let sheet = self.state.sheet();
         let source = self.save_source();
         let revision = self.state.revision();
@@ -967,7 +993,9 @@ impl Workbook {
             let result = match made {
                 Ok(file) => {
                     let in_place = own_file.as_deref() == Some(path.as_path());
-                    if let Some((question, detail)) = loss_question(&path, in_place, &file) {
+                    let unsigned = is_signed.then(|| unsigned_question(&path));
+                    let lost = loss_question(&path, in_place, &file);
+                    for (question, detail) in unsigned.into_iter().chain(lost) {
                         let answer = this.update_in(cx, |_, window, cx| {
                             window.prompt(
                                 PromptLevel::Warning,
@@ -1017,6 +1045,8 @@ impl Workbook {
                             text += " CSV can't be encrypted: the file opens without the password.";
                         }
                         wb.keys.file = password.filter(|_| !csv);
+                        // Its file has none, whatever it was read from had.
+                        wb.state.book.set_signed(false);
                         wb.notice = Some(Notice::info(text));
                         wb.file_modified = modified(&path);
                         let new_path = wb.path.as_deref() != Some(path.as_path());
@@ -1134,6 +1164,17 @@ impl Workbook {
         .detach();
         false
     }
+}
+
+/// What is asked before a signed workbook is written to `path`, which
+/// makes a file without the signatures.
+fn unsigned_question(path: &Path) -> (String, Option<String>) {
+    let question = format!(
+        "Saving {} removes the signatures of this workbook. Do you want to continue?",
+        file_name(path)
+    );
+    let detail = "A signature is over the file as it was signed, and zcel does not sign.";
+    (question, Some(detail.to_owned()))
 }
 
 /// What is asked before `file` is written to `path`, and what it says

@@ -729,6 +729,7 @@ impl Workbook {
                 Some(id) if t.state.takes_text(id) => {
                     t.type_in_shape(id, None, w, cx);
                 }
+                Some(id) if t.edit_smartart(id, w, cx) => {}
                 _ => cx.propagate(),
             },
         })

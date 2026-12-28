@@ -124,6 +124,11 @@ impl GridState {
                 if self.book.is_chart_sheet(to) || !self.book.contains_sheet(to) {
                     return Err("Charts go on worksheets".to_owned());
                 }
+                // The step goes by the protection of the sheet the chart
+                // is on now, not by that of the one it comes to.
+                if self.refuse_objects_on(to) {
+                    return Ok(());
+                }
                 let (from, view) = (self.sheet, self.view());
                 let whole = self.on_chart_sheet();
                 let anchor = self.selected_drawing().map(|d| d.anchor);

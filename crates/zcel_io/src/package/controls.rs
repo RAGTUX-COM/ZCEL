@@ -22,7 +22,7 @@ use zcel_core::{
     SheetId,
 };
 
-use super::drawings::copies::each_tag;
+use super::drawings::copies::{each_tag, tag_end};
 use super::drawings::{dir_of, names_of, relationship_ids, with_dependents};
 use super::objects::Legacy;
 use super::{
@@ -132,7 +132,7 @@ pub(super) fn with_visibility(shape: &str, hidden: bool) -> Option<String> {
     if is_hidden(shape) == hidden {
         return None;
     }
-    let open = &shape[..=shape.find('>')?];
+    let open = &shape[..tag_end(shape)?];
     let mut tag = Tag::parse(open)?;
     let old = format!(" style=\"{}\"", tag.get_raw("style").unwrap_or_default());
     let style = tag.get("style").unwrap_or_default();
@@ -150,7 +150,7 @@ pub(super) fn with_visibility(shape: &str, hidden: bool) -> Option<String> {
     // One written with other quotes, or without a style.
     tag.set("style", escape(&kept.join(";")));
     let whole = tag.to_xml(" ");
-    let end = whole.find('>')? + 1;
+    let end = tag_end(&whole)?;
     Some(whole[..end].to_owned() + &shape[open.len()..])
 }
 
@@ -295,8 +295,10 @@ pub(super) fn stands_for(xml: &str) -> Option<u32> {
 
 // ---- Writing -----------------------------------------------------------
 
-/// `package` with each sheet's controls, and the objects of other programs
-/// (see `objects.rs`), as the book has them, and the numbers given to the shapes of the ones written anew. Runs before the
+/// `package` with each sheet's controls, the objects of other programs
+/// (see `objects.rs`) and the shapes of linked pictures (see
+/// `linked_pictures.rs`), as the book has them, and the numbers given to the
+/// shapes of the ones written anew. Runs before the
 /// drawings are written, while the drawing part still says which controls
 /// the file had.
 pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes), Error> {
@@ -304,18 +306,23 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes
     let sheets = book.sheet_ids();
     let mut zip = ZipArchive::new(Cursor::new(&package[..])).map_err(zip_error)?;
     let has_parts = zip.file_names().filter_map(Result::ok).any(|n| {
-        // An object linked and not embedded has a picture alone.
-        [
-            "xl/ctrlProps/",
-            "xl/embeddings/",
-            "xl/activeX/",
-            "xl/media/",
-        ]
-        .iter()
-        .any(|folder| n.starts_with(folder))
+        // An object linked and not embedded has a picture alone, and a
+        // signature line a shape.
+        n.ends_with(".vml")
+            || [
+                "xl/ctrlProps/",
+                "xl/embeddings/",
+                "xl/activeX/",
+                "xl/media/",
+            ]
+            .iter()
+            .any(|folder| n.starts_with(folder))
     });
     let has_any = |&s: &SheetId| controls(book, s).next().is_some();
-    if !has_parts && !sheets.iter().any(has_any) && !super::objects::any(book) {
+    let has_others = super::objects::any(book)
+        || super::linked_pictures::any(book)
+        || super::signature_lines::any(book);
+    if !has_parts && !sheets.iter().any(has_any) && !has_others {
         return Ok((package, numbers));
     }
     let workbook = Doc::parse(&required(&mut zip, WORKBOOK)?).ok_or_else(|| malformed(WORKBOOK))?;
@@ -339,6 +346,8 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book) -> Result<(Vec<u8>, NewShapes
         if entry.kind.ends_with("/worksheet") {
             write_sheet(&mut out, &entry.part, book, sheet, &mut numbers)?;
             super::objects::write_sheet(&mut out, &entry.part, book, sheet, &mut numbers)?;
+            super::signature_lines::write_sheet(&mut out, &entry.part, book, sheet)?;
+            super::linked_pictures::write_sheet(&mut out, &entry.part, book, sheet, &mut numbers)?;
         }
     }
     let Parts {
@@ -411,6 +420,22 @@ impl Parts<'_, '_> {
         }
     }
 
+    /// The part that holds `picture`, put in if none does.
+    pub fn add_image(&mut self, picture: &Arc<Picture>) -> String {
+        if let Some((_, name)) = self.media.iter().find(|(p, _)| p.bytes == picture.bytes) {
+            return name.clone();
+        }
+        let extension = picture.format.extension();
+        let name = self.fresh("xl/media/image", extension);
+        if self.types.type_of(&name).is_none() {
+            self.types.add_default(extension, picture.format.mime());
+        }
+        self.taken.insert(name.clone());
+        self.media.push((picture.clone(), name.clone()));
+        self.added.push((name.clone(), picture.bytes.to_vec()));
+        name
+    }
+
     /// `stem`, a number no part has, and `extension`.
     fn fresh(&self, stem: &str, extension: &str) -> String {
         (1..)
@@ -428,20 +453,22 @@ impl Parts<'_, '_> {
             .filter(|n| n.ends_with(".vml"))
             .cloned()
             .collect();
-        let used = names.iter().filter_map(|n| self.text(n)).flat_map(|xml| {
-            let claimed: Vec<u32> = xml
-                .split("idmap")
-                .skip(1)
-                .filter_map(|rest| rest.split("data=\"").nth(1)?.split('"').next())
-                .flat_map(|data| data.split(','))
-                .filter_map(|n| n.trim().parse().ok())
-                .collect();
-            claimed
-        });
+        let used = names.iter().filter_map(|n| self.text(n));
+        let used = used.flat_map(|xml| blocks_of(&xml));
         // Of the shapes numbered in it there is room for so many.
         let used = used.filter(|block| *block < MOST_BLOCKS);
         zcel_core::free_number(used).min(MOST_BLOCKS)
     }
+}
+
+/// The blocks of shape numbers a legacy drawing claims.
+fn blocks_of(xml: &str) -> Vec<u32> {
+    xml.split("idmap")
+        .skip(1)
+        .filter_map(|rest| rest.split("data=\"").nth(1)?.split('"').next())
+        .flat_map(|data| data.split(','))
+        .filter_map(|n| n.trim().parse().ok())
+        .collect()
 }
 
 /// The numbers of the shapes the drawing part of the sheet in `part` has
@@ -477,7 +504,7 @@ pub(super) fn named_item(item: &str, name: &str) -> String {
 /// The shape `number` called `name`. As Excel writes one that was given a
 /// name, its id is the name, and its number is in an attribute of its own.
 pub(super) fn named_shape(shape: &str, name: &str, number: u32) -> Option<String> {
-    let open = &shape[..=shape.find('>')?];
+    let open = &shape[..tag_end(shape)?];
     let tag = Tag::parse(open)?;
     let old = format!(" id=\"{}\"", tag.get_raw("id")?);
     let mut new = format!(" id=\"{}\"", shape_id(name));
@@ -489,7 +516,7 @@ pub(super) fn named_shape(shape: &str, name: &str, number: u32) -> Option<String
 
 /// `name` as the id of a shape: what an XML name cannot hold is written
 /// by its number, `My letter` as `My_x0020_letter`.
-fn shape_id(name: &str) -> String {
+pub(super) fn shape_id(name: &str) -> String {
     let mut out = String::new();
     for (at, c) in name.char_indices() {
         let rest = &name[at + c.len_utf8()..];
@@ -562,6 +589,12 @@ impl VmlPart {
         }
     }
 
+    /// Whether it has the shape `number`.
+    pub fn holds(&self, number: u32) -> bool {
+        let mut shapes = self.shapes.iter().flat_map(|d| &d.children);
+        shapes.any(|s| shape_number(&s.xml) == Some(number))
+    }
+
     /// Whether anything of it is to be written.
     pub fn is_changed(&self) -> bool {
         self.changed
@@ -569,7 +602,7 @@ impl VmlPart {
 
     /// Takes the shape `number` out, with what it alone names.
     pub fn remove(&mut self, number: u32, out: &mut Parts<'_, '_>) {
-        let (Some(doc), Some(name)) = (&mut self.shapes, &self.name) else {
+        let Some(doc) = &mut self.shapes else {
             return;
         };
         let (gone, kept): (Vec<Child>, Vec<Child>) = std::mem::take(&mut doc.children)
@@ -577,13 +610,25 @@ impl VmlPart {
             .partition(|s| shape_number(&s.xml) == Some(number));
         doc.children = kept;
         self.changed |= !gone.is_empty();
-        let used = self.claimed();
         for id in gone.iter().flat_map(|s| relationship_ids(&s.xml)) {
-            if !used.contains(&id) {
-                out.drop_target(&self.rels, &id, name);
-                self.rels.remove(|r| r.id == id);
-            }
+            self.let_go(&id, out);
         }
+    }
+
+    /// Takes the relationship `id` out if no shape names it any more, with
+    /// what it alone leads to.
+    pub fn let_go(&mut self, id: &str, out: &mut Parts<'_, '_>) {
+        if let Some(name) = &self.name
+            && !self.claimed().contains(id)
+        {
+            out.drop_target(&self.rels, id, name);
+            self.rels.remove(|r| r.id == id);
+        }
+    }
+
+    /// Its shapes and their types.
+    pub fn shapes(&self) -> &[Child] {
+        self.shapes.as_ref().map_or(&[], |doc| &doc.children)
     }
 
     /// The relationships its shapes name.
@@ -627,6 +672,29 @@ impl VmlPart {
         } + 1;
         self.last = Some(next);
         next
+    }
+
+    /// Has new shapes numbered in a block of their own where another
+    /// sheet's legacy drawing claims one of its blocks too, as the one the
+    /// notes of a new sheet are written in may. Excel numbers the shapes
+    /// of one of the two anew, and then knows a linked picture, a control
+    /// or an object by its number no more: it shows it twice.
+    pub fn number_apart(&mut self, out: &mut Parts<'_, '_>) {
+        let (None, Some(name), Some(shapes)) = (self.last, &self.name, &self.shapes) else {
+            return;
+        };
+        let own = blocks_of(&shapes.to_xml());
+        let others: BTreeSet<String> = out
+            .taken
+            .iter()
+            .chain(out.changed.keys())
+            .filter(|n| n.ends_with(".vml") && *n != name)
+            .cloned()
+            .collect();
+        let mut others = others.iter().filter_map(|n| out.text(n));
+        if others.any(|xml| blocks_of(&xml).iter().any(|b| own.contains(b))) {
+            self.last = Some(out.free_block() * 1024);
+        }
     }
 
     /// Puts a shape at the end, with the shape type it is of.
@@ -829,6 +897,7 @@ fn write_sheet(
             let Some(now) = book.control(sheet, drawn.id) else {
                 continue;
             };
+            legacy.number_apart(out);
             let next = legacy.next_number(out, &numbered);
             numbers.insert((sheet, drawn.id), next);
             let name = out.fresh("xl/ctrlProps/ctrlProp", "xml");

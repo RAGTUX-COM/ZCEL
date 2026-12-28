@@ -952,6 +952,9 @@ impl Writer<'_> {
         if found.element.xml.contains(" r:link=") {
             unsaid.push("the files that pictures are linked to");
         }
+        if found.element.xml.contains("cameraTool") {
+            self.lost.add("the cells linked pictures show");
+        }
     }
 
     /// The text of a shape, and how it lies.

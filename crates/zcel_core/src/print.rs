@@ -20,8 +20,8 @@ use std::collections::BTreeSet;
 
 pub use header_pictures::{HeaderPages, HeaderPicture, HeaderPictureColor, HeaderSlot};
 pub use headers::{
-    HEADER_LIMIT, HeaderContext, HeaderRun, cut_header, fits_header, header_length, join_sections,
-    render_section, section_from_edit, section_to_edit, split_sections,
+    HEADER_LIMIT, HeaderContext, HeaderRun, RunOn, cut_header, fits_header, header_length,
+    join_sections, render_section, section_from_edit, section_to_edit, split_sections,
 };
 pub use job::{JobPart, PrintWhat, job_page, job_pages, part_context, print_job};
 pub use layout::{
@@ -207,8 +207,8 @@ impl HeaderFooter {
         .any(|text| !text.trim().is_empty())
     }
 
-    /// The header and footer of page `number` (1 for the first printed
-    /// page, whatever number it shows).
+    /// The header and footer of page `number` (1 for the first page
+    /// printed, whatever sheet it is of and whatever number it shows).
     pub fn for_page(&self, number: usize) -> (&str, &str) {
         match self.pages_of(number) {
             HeaderPages::First => (&self.first_header, &self.first_footer),
