@@ -1,0 +1,271 @@
+//! What working out a formula may cost. A line of text can ask for any
+//! amount of work (names that double one another, LAMBDAs that call
+//! themselves twice, arrays inside arrays), so every step taken, every
+//! value put into an array and every cell read is counted, and a formula
+//! that takes more than its room gives `#NUM!`. The count is the same on
+//! every machine and every day, where a clock's would not be.
+//!
+//! The count is kept beside the thread rather than in [`super::Eval`],
+//! since arrays are made and dropped where no `Eval` is at hand, and so
+//! that a formula evaluated inside another shares its room.
+
+use std::cell::Cell;
+
+/// The most a formula may take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Room {
+    /// Units of work, each about a nanosecond: a few for a cell read, for
+    /// a value of an array and for each part of a formula.
+    pub steps: u64,
+    /// Bytes held at once by arrays and the text in them.
+    pub bytes: u64,
+}
+
+impl Room {
+    /// The bytes any one formula may hold.
+    pub const BYTES: u64 = 1 << 30;
+}
+
+/// For what is evaluated by itself, outside a recalculation: a step of
+/// Evaluate Formula, a condition of a validation rule.
+impl Default for Room {
+    fn default() -> Self {
+        Self {
+            steps: 1 << 32,
+            bytes: Self::BYTES,
+        }
+    }
+}
+
+/// What a formula took of its room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Spent {
+    pub steps: u64,
+    /// It wanted more than there was, of either.
+    pub out: bool,
+}
+
+impl Spent {
+    /// Whether it had the steps it wanted but not the memory.
+    pub fn is_out_of_memory(self, room: Room) -> bool {
+        self.out && self.steps < room.steps
+    }
+}
+
+/// The stack of the threads formulas are worked out on, in bytes. It is
+/// address space until it is used.
+pub(crate) const STACK: usize = 32 << 20;
+
+/// How much of it a formula may take. LAMBDAs that call themselves, names
+/// and brackets each have a limit, but not what they make together.
+const MOST_STACK: usize = 24 << 20;
+
+/// How much of the stack a formula may take on a thread that may have
+/// little, as those an application has for work in the background do. One
+/// that wants more is worked out again on a thread with [`STACK`].
+const LITTLE_STACK: usize = 256 << 10;
+
+/// Steps for each part of a formula worked out.
+const PART: u64 = 32;
+
+struct Meter {
+    open: Cell<bool>,
+    left: Cell<u64>,
+    held: Cell<u64>,
+    most_held: Cell<u64>,
+    out: Cell<bool>,
+    /// Where the stack was when the formula was begun.
+    stack: Cell<usize>,
+    /// How much of it the formula may take.
+    most_stack: Cell<usize>,
+    /// It wanted more.
+    deep: Cell<bool>,
+}
+
+thread_local! {
+    static METER: Meter = const {
+        Meter {
+            open: Cell::new(false),
+            left: Cell::new(u64::MAX),
+            held: Cell::new(0),
+            most_held: Cell::new(u64::MAX),
+            out: Cell::new(false),
+            stack: Cell::new(0),
+            most_stack: Cell::new(LITTLE_STACK),
+            deep: Cell::new(false),
+        }
+    };
+}
+
+/// About where on the stack the caller is.
+#[inline(always)]
+fn stack_here() -> usize {
+    let here = 0u8;
+    std::ptr::from_ref(std::hint::black_box(&here)).addr()
+}
+
+/// Runs `thread` as one that has [`STACK`], all of which formulas on it
+/// may use.
+pub(crate) fn with_stack<T>(thread: impl FnOnce() -> T) -> T {
+    METER.with(|m| m.most_stack.set(MOST_STACK));
+    thread()
+}
+
+/// Runs `work` within `room`, and says what it took: once more, on a
+/// thread with more stack, if it needs that. Inside another such run it
+/// shares that one's room and stack.
+pub(crate) fn within<T: Send>(room: Room, work: impl Fn() -> T + Sync) -> (T, Spent) {
+    let (done, spent, deep) = run(room, &work);
+    if !deep || METER.with(|m| m.open.get() || m.most_stack.get() == MOST_STACK) {
+        return (done, spent);
+    }
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(STACK);
+        let again = thread.spawn_scoped(scope, || with_stack(|| run(room, &work)));
+        // Without a thread to be had it stays the error it is.
+        let Ok(again) = again else {
+            return (done, spent);
+        };
+        match again.join() {
+            Ok((done, spent, _)) => (done, spent),
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
+}
+
+/// Runs `work` for [`within`], and says as well whether it wanted more of
+/// the stack than it may have.
+fn run<T>(room: Room, work: &impl Fn() -> T) -> (T, Spent, bool) {
+    /// Closes the meter however `work` ends.
+    struct Close;
+    impl Drop for Close {
+        fn drop(&mut self) {
+            METER.with(|m| {
+                m.open.set(false);
+                m.out.set(false);
+                m.left.set(u64::MAX);
+                m.most_held.set(u64::MAX);
+            });
+        }
+    }
+    let nested = METER.with(|m| m.open.get());
+    if nested {
+        let before = METER.with(|m| m.left.get());
+        let done = work();
+        let (left, out) = METER.with(|m| (m.left.get(), m.out.get()));
+        let steps = before - left;
+        return (done, Spent { steps, out }, false);
+    }
+    METER.with(|m| {
+        m.open.set(true);
+        m.left.set(room.steps);
+        m.held.set(0);
+        m.most_held.set(room.bytes);
+        m.out.set(false);
+        m.stack.set(stack_here());
+        m.deep.set(false);
+    });
+    let close = Close;
+    let done = work();
+    let spent = METER.with(|m| Spent {
+        steps: room.steps - m.left.get(),
+        out: m.out.get(),
+    });
+    drop(close);
+    (done, spent, METER.with(|m| m.deep.get()))
+}
+
+fn take(m: &Meter, steps: u64) -> bool {
+    match m.left.get().checked_sub(steps) {
+        Some(left) => m.left.set(left),
+        None => {
+            m.left.set(0);
+            m.out.set(m.open.get());
+        }
+    }
+    !m.out.get()
+}
+
+/// Counts `steps`; `false` when the formula's room is used up, and
+/// whatever it is doing should end.
+pub(crate) fn spend(steps: u64) -> bool {
+    METER.with(|m| take(m, steps))
+}
+
+/// Counts one part of a formula being worked out inside others; `false`
+/// when it is one too many, or too deep.
+pub(super) fn part() -> bool {
+    METER.with(|m| {
+        let deep = m.stack.get().abs_diff(stack_here()) > m.most_stack.get();
+        if deep && m.open.get() {
+            m.deep.set(true);
+            // Nothing it gives from here on is used, or the error is.
+            m.out.set(m.most_stack.get() < MOST_STACK);
+            return false;
+        }
+        take(m, PART)
+    })
+}
+
+/// The steps the formula has left.
+pub(super) fn steps_left() -> u64 {
+    METER.with(|m| m.left.get())
+}
+
+/// Whether the formula's room is used up.
+pub(crate) fn is_out() -> bool {
+    METER.with(|m| m.out.get())
+}
+
+/// Whether `steps` more could be taken, which are then counted as they
+/// are. When not, the formula ends.
+pub(super) fn affords(steps: u64) -> bool {
+    METER.with(|m| m.left.get() >= steps || take(m, steps))
+}
+
+/// Whether `bytes` more may be held at once. When not, the formula ends.
+pub(super) fn holds(bytes: u64) -> bool {
+    METER.with(|m| {
+        if m.held.get().saturating_add(bytes) > m.most_held.get() {
+            m.out.set(m.open.get());
+        }
+        !m.out.get()
+    })
+}
+
+/// Bytes an array holds, counted while it is there.
+#[derive(Debug)]
+pub(super) struct Held(u64);
+
+impl Held {
+    pub fn new(bytes: u64) -> Self {
+        holds(bytes);
+        METER.with(|m| m.held.set(m.held.get().saturating_add(bytes)));
+        Self(bytes)
+    }
+
+    pub fn add(&mut self, bytes: u64) {
+        holds(bytes);
+        METER.with(|m| m.held.set(m.held.get().saturating_add(bytes)));
+        self.0 += bytes;
+    }
+}
+
+impl Clone for Held {
+    fn clone(&self) -> Self {
+        Self::new(self.0)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        METER.with(|m| m.held.set(m.held.get().saturating_sub(self.0)));
+    }
+}
+
+/// How much an array holds is no part of what it is.
+impl PartialEq for Held {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}

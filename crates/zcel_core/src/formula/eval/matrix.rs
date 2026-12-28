@@ -3,7 +3,7 @@
 //! SLOPE, INTERCEPT, STEYX, FORECAST, TREND, GROWTH, LINEST, LOGEST).
 
 use super::array::{Area, Array};
-use super::{Arg, Eval, Result, Value};
+use super::{Arg, Eval, Result, Value, spend};
 use crate::CellError;
 
 /// A dense matrix, row-major.
@@ -36,13 +36,17 @@ impl Matrix {
             return None;
         }
         let mut out = Self::zeros(self.rows, other.cols);
-        for r in 0..self.rows {
-            for c in 0..other.cols {
-                let mut sum = 0.;
-                for k in 0..self.cols {
-                    sum += self.get(r, k) * other.get(k, c);
+        if out.data.is_empty() {
+            return Some(out);
+        }
+        // Row by row of both, which memory gives much faster than columns.
+        for (r, sums) in out.data.chunks_exact_mut(other.cols).enumerate() {
+            for k in 0..self.cols {
+                let by = self.get(r, k);
+                let row = &other.data[k * other.cols..(k + 1) * other.cols];
+                for (sum, v) in sums.iter_mut().zip(row) {
+                    *sum += by * v;
                 }
-                out.set(r, c, sum);
             }
         }
         Some(out)
@@ -287,10 +291,20 @@ fn least_squares(columns: &[Vec<f64>], y: &[f64], with_constant: bool) -> Fit {
     }
 }
 
+/// Counts the steps of a calculation with matrices, and gives `#NUM!` for
+/// one of more than a formula may take.
+fn works(steps: usize) -> Result<()> {
+    match spend(steps as u64) {
+        true => Ok(()),
+        false => Err(CellError::Num),
+    }
+}
+
 impl Eval<'_> {
     /// Every cell of an area as a number; anything else is `#VALUE!`.
     fn matrix_of(&self, arg: &Arg) -> Result<Matrix> {
         let area = self.area(arg)?;
+        area.read_whole(true)?;
         let mut m = Matrix::zeros(area.rows() as usize, area.cols() as usize);
         for r in 0..area.rows() {
             for c in 0..area.cols() {
@@ -309,10 +323,12 @@ impl Eval<'_> {
         match name {
             "MMULT" => {
                 let (a, b) = (self.matrix_of(&args[0])?, self.matrix_of(&args[1])?);
+                works(a.rows * a.cols * b.cols / 2)?;
                 a.multiply(&b).ok_or(CellError::Value)?.into_value()
             }
             "MDETERM" => {
                 let m = self.matrix_of(&args[0])?;
+                works(m.rows * m.rows * m.cols)?;
                 Ok(Value::number(m.determinant().ok_or(CellError::Value)?))
             }
             "MINVERSE" => {
@@ -320,6 +336,7 @@ impl Eval<'_> {
                 if m.rows != m.cols {
                     return Err(CellError::Value);
                 }
+                works(3 * m.rows * m.rows * m.rows)?;
                 m.solve(&Matrix::identity(m.rows))
                     .ok_or(CellError::Num)?
                     .into_value()
@@ -338,7 +355,8 @@ impl Eval<'_> {
     /// The numbers of an area in order, every cell required to be one.
     fn numbers_of(&self, arg: &Arg) -> Result<Vec<f64>> {
         let area = self.area(arg)?;
-        let mut out = Vec::with_capacity((area.rows() * area.cols()) as usize);
+        area.read_whole(true)?;
+        let mut out = Vec::with_capacity(area.cells() as usize);
         for r in 0..area.rows() {
             for c in 0..area.cols() {
                 match self.area_get(&area, r, c) {
@@ -355,9 +373,10 @@ impl Eval<'_> {
     /// is not a number are left out, as Excel's statistics do.
     pub(super) fn pairs(&self, a: &Arg, b: &Arg) -> Result<(Vec<f64>, Vec<f64>)> {
         let (x, y) = (self.area(a)?, self.area(b)?);
-        if x.rows() * x.cols() != y.rows() * y.cols() {
+        if x.cells() != y.cells() {
             return Err(CellError::NA);
         }
+        x.read_whole(true)?;
         let get = |area: &Area, i: u32| {
             let (r, c) = (i / area.cols(), i % area.cols());
             self.area_get(area, r, c)
@@ -520,6 +539,7 @@ impl Eval<'_> {
         let columns: Vec<Vec<f64>> = (0..vars)
             .map(|v| (0..n).map(|i| xs.get(i, v)).collect())
             .collect();
+        works(2 * n * vars * vars + vars * vars * vars)?;
         let fit = least_squares(&columns, &ys, with_const);
         let coefficient = |v: usize| {
             if v < vars {

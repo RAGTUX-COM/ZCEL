@@ -42,6 +42,7 @@ mod advanced_filter;
 mod arguments;
 mod auto_outline;
 mod batch;
+mod budget;
 mod calc;
 mod cell_pictures;
 mod cell_style_presets;
@@ -729,7 +730,7 @@ pub struct LinesUndo {
     /// The sheet's formats, styles and column widths before the edit.
     layout: Layout,
     /// Defined names before the edit moved their references.
-    names: Vec<DefinedName>,
+    names: names::Names,
     /// Every sheet's validation rules before the edit moved them.
     validations: ValidationSnapshot,
     /// Tables before the edit moved them.
@@ -800,7 +801,7 @@ pub struct Book {
     /// The runs of copies in `dependents` (see `runs.rs`).
     runs: Arc<runs::Runs>,
     /// Defined names, in the order they were defined.
-    names: Vec<DefinedName>,
+    names: names::Names,
     /// Volatile formulas and the references they resolved when they ran.
     calc: calc::Calc,
     /// The copy data tables are worked out in, while a calculation runs
@@ -903,7 +904,7 @@ impl Book {
             workbook_protection: None,
             dependents: deps::Readers::default(),
             runs: Arc::default(),
-            names: Vec::new(),
+            names: names::Names::default(),
             calc: calc::Calc::default(),
             tables_copy: None,
             settings: calc::CalcSettings::default(),

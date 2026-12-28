@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use super::array::{Area, Array};
-use super::{Arg, Eval, Expr, Local, Result, Value};
+use super::{Arg, Eval, Expr, Local, Result, Value, is_out, spend};
 use crate::CellError;
 
 /// Calls inside one another beyond this many are taken for runaway
@@ -26,6 +26,21 @@ pub(super) struct Lambda {
     pub body: Option<Expr>,
     pub captured: Vec<Local>,
     pub builtin: Option<String>,
+    /// How deep the LAMBDAs it holds in `captured` hold others.
+    pub nested: u32,
+}
+
+/// How many LAMBDAs may hold one another, each in the locals of the next.
+/// They are dropped one inside the other, on the stack.
+pub(super) const MOST_NESTED: u32 = 1000;
+
+/// How deep the LAMBDAs in an argument are nested.
+pub(super) fn nested(arg: &Arg) -> u32 {
+    match arg {
+        Arg::Value(Value::Lambda(f)) => f.nested,
+        Arg::Value(Value::Array(a)) => a.nested(),
+        _ => 0,
+    }
 }
 
 impl Lambda {
@@ -35,6 +50,7 @@ impl Lambda {
             body: None,
             captured: Vec::new(),
             builtin: Some(name),
+            nested: 1,
         }
     }
 }
@@ -56,7 +72,7 @@ impl Eval<'_> {
     pub(super) fn call_name(&self, name: &str, args: &[Expr]) -> Arg {
         let callee = match self.local(name) {
             Some(arg) => self.deref(arg),
-            None => self.named(name, |e| self.value(e), Value::Error),
+            None => self.deref(self.named(name)),
         };
         match callee {
             Value::Lambda(f) => {
@@ -95,6 +111,16 @@ impl Eval<'_> {
         }
         let depth = self.lambda_depth.get();
         if depth >= MAX_LAMBDA_DEPTH {
+            return Arg::Value(Value::Error(CellError::Num));
+        }
+        // The locals it adds are copies, those of texts letter by letter.
+        let text = |arg: &Arg| match arg {
+            Arg::Value(Value::Text(t)) => t.len() / 16,
+            _ => 0,
+        };
+        let copied = f.captured.iter().map(|l| 1 + text(&l.arg)).sum::<usize>()
+            + args.iter().flatten().map(|a| 1 + text(a)).sum::<usize>();
+        if !spend(64 + 16 * copied as u64) {
             return Arg::Value(Value::Error(CellError::Num));
         }
         self.lambda_depth.set(depth + 1);
@@ -160,7 +186,8 @@ impl Eval<'_> {
     pub(super) fn area_arg(&self, area: &Area) -> Arg {
         match area {
             Area::Range(sheet, range) => Arg::Range(*sheet, *range),
-            Area::Array(a) => Arg::Value(Array::clone(a).into_value()),
+            Area::Array(a) if a.values().len() == 1 => Arg::Value(a.get(0, 0).clone()),
+            Area::Array(a) => Arg::Value(Value::Array(a.clone())),
         }
     }
 
@@ -193,6 +220,9 @@ impl Eval<'_> {
         let mut acc = args[0].clone();
         for r in 0..area.rows() {
             for c in 0..area.cols() {
+                if is_out() {
+                    return Err(CellError::Num);
+                }
                 acc = self.call_lambda(&f, &[Some(acc), Some(self.area_cell(&area, r, c))]);
             }
         }
@@ -233,7 +263,11 @@ impl Eval<'_> {
                 let area = self.area(&args[1])?;
                 let mut acc = args[0].clone();
                 let (rows, cols) = (area.rows(), area.cols());
-                let mut steps = Vec::with_capacity((rows * cols) as usize);
+                if area.cells() > super::array::MAX_CELLS {
+                    return Err(CellError::Num);
+                }
+                area.read_whole(true)?;
+                let mut steps = Vec::with_capacity(area.cells() as usize);
                 for r in 0..rows {
                     for c in 0..cols {
                         acc = call(&[acc, self.area_cell(&area, r, c)]);

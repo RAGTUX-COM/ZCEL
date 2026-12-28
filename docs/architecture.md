@@ -328,9 +328,39 @@ the results are stored in batch order so the outcome is deterministic.
 Smaller batches are evaluated inline.
 
 If a formula's run-time reads change and now hit a cell not yet
-recalculated in this pass, it is deferred and re-queued behind those
-cells, at most four times per pass. Spills that grow, shrink or are
+recalculated in this pass, it is deferred, at most four times per pass.
+A deferred formula is *parked*: it waits for one of the cells it reads
+that is not done, and when that is done looks for another
+(`Book::waits_for`), which `Unsettled` finds by column and row. The same is
+done for every formula once the edges of a pass number more than
+`MOST_EDGES`: the edges of n running totals (`SUM(A$1:A9)`) are n² / 2. Spills that grow, shrink or are
 unblocked feed another pass, up to eight rounds.
+
+### What a calculation may cost
+
+No line of text says how much work it is, so evaluation is metered
+(`formula/eval/meter.rs`). `formula::within` gives a formula a `Room` of
+steps, each about a nanosecond, and of bytes; the evaluator counts a few
+steps for each part of a formula, value of an array and cell read, and an
+array counts the bytes it holds until it is dropped. When either runs out
+the evaluation ends early and is `#NUM!`. Steps are counted rather than
+time measured so that a workbook gives the same on every machine. A new
+function that loops over more than its arguments' cells has to `spend` for
+it.
+
+A calculation has a `Budget` (`book/budget.rs`), from which each formula's
+room is taken. Once it is spent a formula still has a floor that grows with
+the cells of the book, so that no number of ordinary formulas makes one of
+them an error; iteration and data tables stop there.
+
+Recursion is bounded by the stack taken. A formula starts on the thread it
+was asked for on, with little of its stack, and one that wants more is
+evaluated again on a thread with 32 MB.
+
+The value of a defined name is kept for the rest of the evaluation it was
+worked out in, for each sheet it is read from, unless it drew a random
+number: Excel works a name out at each use, so with `r` for `RAND()`,
+`=r-r` is not 0.
 
 ### Volatile functions
 

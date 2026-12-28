@@ -373,6 +373,23 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   So is one with more than 1,024 spaces in a row between references
   (`A1:B9 B2:C5`), where Excel's own limit is between 1,024 and 2,000. A
   reference to more than 1,048,576 areas is `#VALUE!`.
+- **Formulas that take too much.** Excel works at a formula for as long as
+  it takes, and Esc stops it; zcel cannot be stopped while it calculates,
+  so a formula that would take more than some ten seconds, or arrays of
+  more than a gigabyte, is `#NUM!`. All the formulas of one calculation
+  have some four times that together, and past it each still has enough to
+  read every cell of the workbook once. So a search of a million values
+  among a million others in an array (`XLOOKUP(SEQUENCE(1000000),...)`),
+  which Excel answers, is `#NUM!`; the same search in cells is not. Also
+  `#NUM!` are a LAMBDA that calls itself more than 200 deep (Excel goes to
+  some thousands), names that use one another more than 2,048 deep, 1,000
+  LAMBDAs that hold one another, and text past a gigabyte in one
+  calculation. A formula that has used up its share is `#NUM!` whatever
+  IFERROR says.
+- **Very large spills.** The arrays spilled in a workbook show 8,388,608
+  values together, and one that would make it more is `#SPILL!`. A data
+  table's results past 4,194,304 worked out in one calculation, or past the
+  time a calculation has, are `#NUM!`.
 - **Formulas of `.xls` and `.xlsb` files out of all proportion.** A
   formula of more than 16,384 bytes of tokens or 65,536 bytes of text is
   left out and its value kept, as are the formulas after the first 512

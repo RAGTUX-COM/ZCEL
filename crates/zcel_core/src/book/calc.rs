@@ -5,14 +5,16 @@
 //! array results spill.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use super::budget::{Budget, text_in};
 use super::deps::{FastMap, FastSet, Readers};
-use super::spill::{Spills, intersection};
-use super::{Addr, Book, Cell, Content, cells_of};
+use super::spill::Spills;
+use super::value_reads::Unsettled;
+use super::{Addr, Book, Cell, Content, area as area_of, cells_of};
 use crate::formula;
-use crate::{CellRange, CellRef, CellValue, SheetId};
+use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
 
 /// When and how formulas are recalculated: Excel's calculation options.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,9 +54,13 @@ const PARALLEL_MIN: usize = 2048;
 /// How many formulas a thread takes at a time.
 const PARALLEL_CHUNK: usize = 256;
 
-/// The stack of the threads that evaluate, in bytes, as large as the main thread's: a
-/// formula of thousands of operators is worked out level by level.
-const CALC_STACK: usize = 8 << 20;
+fn most_edges() -> usize {
+    #[cfg(test)]
+    if let Some(most) = tests::MOST_EDGES.get() {
+        return most;
+    }
+    MOST_EDGES
+}
 
 /// How many threads evaluate a large batch: one per processor up to
 /// eight, or what `ZCEL_CALC_THREADS` says (1 turns the threads off).
@@ -67,6 +73,37 @@ fn calc_threads() -> usize {
             .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get().min(8)))
             .max(1)
     })
+}
+
+/// The most memory a formula may hold while others are evaluated beside
+/// it. One that wants more is evaluated again when they are done.
+const BYTES_BESIDE_OTHERS: u64 = formula::Room::BYTES / 8;
+
+/// The most bytes of arrays and text kept while a batch is evaluated,
+/// before they are put on the sheet. Those after them are evaluated again.
+const MOST_BESIDE_OTHERS: u64 = 1 << 28;
+
+/// The most iterations Excel's options and files allow.
+const MOST_ITERATIONS: u32 = 32_767;
+
+/// Steps for finding who reads one cell that shows part of an array.
+const SPILLED: u64 = 128;
+
+/// The most a recalculation writes down of which formula reads which cell.
+/// A column of running totals (`SUM(A$1:A9)`) reads every cell above each,
+/// so a few thousand of them come to more than there is memory for. Past
+/// this each formula waits for one cell at a time (see [`Parked`]).
+const MOST_EDGES: usize = 1 << 24;
+
+/// A formula that waits for one of the cells it reads, and once that is
+/// worked out looks for another to wait for.
+#[derive(Default)]
+struct Parked {
+    /// How often it has looked.
+    looked: u32,
+    /// It does not wait for itself: it found that it reads its own cell as
+    /// it ran, which is seen to when it has run.
+    not_itself: bool,
 }
 
 /// How many times one recalculation puts off a formula that turned out to
@@ -116,10 +153,10 @@ impl Book {
     /// Manual mode: computes the changed cells themselves, each after
     /// those of them it reads, and puts off what else depends on them.
     fn recalculate_manually(&mut self, changed: &[Addr]) {
+        let opened = self.open_budget();
         for cell in self.in_reading_order(changed) {
             self.calc.circular.remove(&cell);
-            if let Some(f) = self.cell(cell).and_then(Cell::formula) {
-                let result = f.evaluate(self, cell.sheet, cell.at);
+            if let Some(result) = self.work_out(self, cell) {
                 self.calc.record(cell, &result);
                 if self.calc.shown.contains(&cell) {
                     // It shows what it was copied with, and waits.
@@ -135,6 +172,36 @@ impl Book {
             let readers = self.readers_of(cell);
             self.calc.pending.extend(readers);
         }
+        if opened {
+            self.calc.budget.close();
+        }
+    }
+
+    /// Starts what a calculation may cost, unless this is part of one that
+    /// is running, which then goes on paying.
+    fn open_budget(&mut self) -> bool {
+        let cells = self.sheets.iter().map(|s| s.grid.cells.len()).sum();
+        self.calc.budget.open(cells)
+    }
+
+    /// What the formula in `cell` gives, with `cells` for the book it
+    /// reads, out of the calculation's budget; `None` without a formula.
+    pub(super) fn work_out(
+        &self,
+        cells: &dyn formula::CellSource,
+        cell: Addr,
+    ) -> Option<formula::Evaluation> {
+        let f = self.cell(cell).and_then(Cell::formula)?;
+        let budget = &self.calc.budget;
+        let evaluate = || f.evaluate(cells, cell.sheet, cell.at);
+        let (mut result, spent) = formula::within(budget.room(), evaluate);
+        budget.evaluated(spent, &mut result, self.shown_by(cell));
+        Some(result)
+    }
+
+    /// What the formula in `cell` gave last.
+    fn shown_by(&self, cell: Addr) -> Option<&CellValue> {
+        self.cell(cell).map(Cell::value)
     }
 
     /// `cells` once each, a formula after those it reads. Those that read
@@ -262,7 +329,11 @@ impl Book {
     }
 
     pub(super) fn recalculate_now(&mut self, changed: &[Addr]) {
+        let opened = self.open_budget();
         self.recalculate_in_rounds(changed);
+        if opened {
+            self.calc.budget.close();
+        }
         self.tables_copy = None;
     }
 
@@ -288,7 +359,7 @@ impl Book {
                 *n += 1;
                 settles &= *n <= MAX_SPILL_MOVES;
             }
-            if !settles {
+            if !settles || self.calc.budget.is_spent() {
                 break;
             }
             seeds.extend(self.calc.spills.take_moved());
@@ -296,11 +367,9 @@ impl Book {
                 return;
             }
             // Writing in a spill's way blocks it, and clearing one frees it.
-            let anchors: Vec<Addr> = seeds
-                .iter()
-                .flat_map(|c| self.calc.spills.anchors_covering(*c))
-                .collect();
-            seeds.extend(anchors);
+            if self.calc.spills.anchor_count() > 0 {
+                seeds.extend(self.calc.spills.anchors_covering_any(&seeds));
+            }
             self.recalculate_once(&seeds);
             seeds.clear();
         }
@@ -344,6 +413,7 @@ impl Book {
             out.dedup();
         }
         if let Some(area) = self.calc.spills.active_area(cell) {
+            self.calc.budget.charge(SPILLED * area_of(&area));
             for at in cells_of(&area).filter(|at| *at != cell.at) {
                 out.extend(self.dependents_of(Addr {
                     sheet: cell.sheet,
@@ -363,15 +433,29 @@ impl Book {
         let mut waiting: FastMap<Addr, usize> = FastMap::default();
         let mut seen: FastSet<Addr> = changed.iter().copied().collect();
         let mut queue: VecDeque<Addr> = seen.iter().copied().collect();
+        // Formulas waiting for one cell at a time.
+        let mut parked: FastMap<Addr, Parked> = FastMap::default();
+        let mut count = 0;
         while let Some(cell) = queue.pop_front() {
             let deps = self.readers_of(cell);
+            count += deps.len();
+            if count > most_edges() {
+                queue.push_front(cell);
+                self.see_the_rest(&mut seen, queue);
+                edges.clear();
+                waiting.clear();
+                parked = seen.iter().map(|&c| (c, Parked::default())).collect();
+                break;
+            }
             for &f in &deps {
                 *waiting.entry(f).or_default() += 1;
                 if seen.insert(f) {
                     queue.push_back(f);
                 }
             }
-            edges.insert(cell, deps);
+            if !deps.is_empty() {
+                edges.insert(cell, deps);
+            }
         }
 
         // Cells recalculated here are no longer known to be circular; the
@@ -389,6 +473,8 @@ impl Book {
         let mut done: FastSet<Addr> =
             FastSet::with_capacity_and_hasher(seen.len(), Default::default());
         let mut deferrals: FastMap<Addr, u8> = FastMap::default();
+        // The cells not yet done, once a formula has to look among them.
+        let mut undone: Option<Unsettled> = None;
         loop {
             // Everything ready at once reads nothing else that is: a
             // large batch is evaluated on several threads against the
@@ -396,18 +482,33 @@ impl Book {
             // one in the batch's order, so the outcome does not depend
             // on how the threads ran.
             while !ready.is_empty() {
-                let batch = std::mem::take(&mut ready);
+                let mut batch = std::mem::take(&mut ready);
+                if !parked.is_empty() {
+                    let undone = undone.get_or_insert_with(|| {
+                        self.unsettled(seen.iter().filter(|c| !done.contains(*c)).copied())
+                    });
+                    batch.retain(|&cell| {
+                        let Some(waits) = parked.get_mut(&cell) else {
+                            return true;
+                        };
+                        let Some(for_cell) = self.waits_for(cell, undone, waits) else {
+                            parked.remove(&cell);
+                            return true;
+                        };
+                        waiting.insert(cell, 1);
+                        edges.entry(for_cell).or_default().push(cell);
+                        false
+                    });
+                }
                 let mut computed = self.evaluate_batch(&batch);
-                let together: Option<FastSet<Addr>> =
-                    computed.is_some().then(|| batch.iter().copied().collect());
+                // Those of the batch that are done, once one looks.
+                let mut beside: Option<Unsettled> = None;
+                let together = computed.is_some();
                 for (i, &cell) in batch.iter().enumerate() {
-                    let result = match &mut computed {
-                        Some(results) => results[i].take(),
-                        None => self
-                            .cell(cell)
-                            .and_then(Cell::formula)
-                            .map(|f| f.evaluate(self, cell.sheet, cell.at)),
-                    };
+                    let result = computed
+                        .as_mut()
+                        .and_then(|results| Some(self.accept(cell, results[i].take()?)))
+                        .or_else(|| self.work_out(self, cell));
                     if let Some(mut result) = result {
                         if let Some(held) = self.calc.held.get(&cell) {
                             (result.value, result.spill) = held.clone();
@@ -437,39 +538,33 @@ impl Book {
                             // it again once they are done. Formulas evaluated
                             // together with it did not see each other's results,
                             // so those count as not reached, done or not.
-                            let spills = &self.calc.spills;
-                            let hit = |c: &Addr| {
-                                let spilled = spills.active_area(*c);
+                            let undone = undone.get_or_insert_with(|| {
+                                self.unsettled(seen.iter().filter(|c| !done.contains(*c)).copied())
+                            });
+                            let hit = |among: &Unsettled| {
                                 reads.iter().any(|(s, r)| {
-                                    *s == c.sheet
-                                        && (r.contains(c.at)
-                                            || spilled
-                                                .is_some_and(|a| intersection(a, *r).is_some()))
+                                    among.one_within(*s, *r, Some(cell), true).is_some()
                                 })
                             };
-                            let pending: Vec<Addr> = seen
-                                .iter()
-                                .filter(|c| **c != cell && !done.contains(*c))
-                                .filter(|c| hit(c))
-                                .copied()
-                                .collect();
-                            let beside = together.as_ref().is_some_and(|batch| {
-                                batch
-                                    .iter()
-                                    .any(|c| *c != cell && done.contains(c) && hit(c))
-                            });
+                            let missed = hit(undone)
+                                || together
+                                    && hit(beside.get_or_insert_with(|| {
+                                        let before = batch[..i].iter().copied();
+                                        self.unsettled(before.filter(|c| done.contains(c)))
+                                    }));
                             let tries = deferrals.entry(cell).or_default();
-                            if (!pending.is_empty() || beside) && *tries < MAX_DEFERRALS {
+                            if missed && *tries < MAX_DEFERRALS {
                                 *tries += 1;
-                                if pending.is_empty() {
-                                    // What it missed is stored by now.
-                                    ready.push(cell);
-                                } else {
-                                    waiting.insert(cell, pending.len());
-                                    for p in pending {
-                                        edges.entry(p).or_default().push(cell);
-                                    }
-                                }
+                                // It waits for what it missed that is not
+                                // stored by now, if anything.
+                                parked.insert(
+                                    cell,
+                                    Parked {
+                                        looked: 0,
+                                        not_itself: true,
+                                    },
+                                );
+                                ready.push(cell);
                                 continue;
                             }
                         }
@@ -477,6 +572,12 @@ impl Book {
                         self.compute_data_table_when_due(cell);
                     }
                     done.insert(cell);
+                    if let Some(undone) = &mut undone {
+                        undone.settle(cell);
+                    }
+                    if let Some(beside) = &mut beside {
+                        self.add_unsettled(cell, beside);
+                    }
                     for f in edges.remove(&cell).unwrap_or_default() {
                         // Data tables taken off a cycle wait for nothing.
                         let Some(n) = waiting.get_mut(&f) else {
@@ -496,7 +597,7 @@ impl Book {
             // What still waits sits on a circle of references, or downstream
             // of one. Settle the circles nothing else feeds, then carry on
             // from them.
-            let mut unsettled = self.unsettled(&waiting);
+            let mut unsettled = self.unsettled(waiting.keys().copied());
             let mut settled = Vec::new();
             for mut cycle in source_cycles(&waiting, &edges) {
                 // One settled before may have needed cells of this one.
@@ -506,6 +607,9 @@ impl Book {
             for cell in &settled {
                 waiting.remove(cell);
                 done.insert(*cell);
+                if let Some(undone) = &mut undone {
+                    undone.settle(*cell);
+                }
             }
             for cell in &settled {
                 for f in edges.remove(cell).unwrap_or_default() {
@@ -521,6 +625,50 @@ impl Book {
         }
     }
 
+    /// Adds to `seen` whatever is downstream of the cells in `queue`.
+    fn see_the_rest(&self, seen: &mut FastSet<Addr>, mut queue: VecDeque<Addr>) {
+        let formulas = |s: &super::SheetData| {
+            let of_cells = s.grid.cells.iter().filter(|(_, c)| c.formula().is_some());
+            of_cells.count() + s.grid.data_tables.len()
+        };
+        let all: usize = self.sheets.iter().map(formulas).sum();
+        let is_one = |c: &Addr| {
+            self.cell(*c).and_then(Cell::formula).is_some() || self.is_data_table_anchor(*c)
+        };
+        let mut found = seen.iter().filter(|c| is_one(c)).count();
+        // With every formula seen there is nothing left to look for.
+        while found < all
+            && let Some(cell) = queue.pop_front()
+        {
+            for f in self.readers_of(cell) {
+                if seen.insert(f) {
+                    found += 1;
+                    queue.push_back(f);
+                }
+            }
+        }
+    }
+
+    /// A cell among the `undone` that the one in `cell` reads and so has
+    /// to wait for.
+    fn waits_for(&self, cell: Addr, undone: &Unsettled, waits: &mut Parked) -> Option<Addr> {
+        // Of a range the last cell is most often worked out last, as in a
+        // column of running totals, but in some the first is.
+        let last = waits.looked.is_multiple_of(2);
+        waits.looked += 1;
+        let besides = waits.not_itself.then_some(cell);
+        let one =
+            |(sheet, range): (SheetId, CellRange)| undone.one_within(sheet, range, besides, last);
+        let deps = self.cell(cell).and_then(Cell::formula);
+        let deps = deps.map(|f| f.deps(cell.sheet));
+        let written = deps.iter().flat_map(|d| d.iter().copied());
+        let frame = self.data_table_frame(cell);
+        written
+            .chain(self.calc.reads_of(cell).iter().copied())
+            .chain(frame.into_iter().map(|r| (cell.sheet, r)))
+            .find_map(one)
+    }
+
     /// [`Book::compute_data_table`], or puts it off until a calculation is
     /// asked for when data tables wait for that.
     pub(super) fn compute_data_table_when_due(&mut self, anchor: Addr) {
@@ -534,7 +682,11 @@ impl Book {
     /// The results of the formulas among `batch`, in its order, worked
     /// out on several threads; `None` when the batch is too small to be
     /// worth the threads, or there is only one to use.
-    fn evaluate_batch(&self, batch: &[Addr]) -> Option<Vec<Option<formula::Evaluation>>> {
+    ///
+    /// A result may be missing, and has to be worked out in its turn, when
+    /// evaluating side by side took more of the budget or of memory than
+    /// there was.
+    fn evaluate_batch(&self, batch: &[Addr]) -> Option<Vec<Option<Computed>>> {
         #[cfg(test)]
         let (most, least, chunk) =
             tests::FORCED
@@ -546,10 +698,29 @@ impl Book {
         if batch.len() < least || threads < 2 {
             return None;
         }
+        let room = formula::Room {
+            bytes: BYTES_BESIDE_OTHERS,
+            ..self.calc.budget.room()
+        };
+        let left = self.calc.budget.left();
+        let (taken, kept) = (AtomicU64::new(0), AtomicU64::new(0));
         let evaluate = |cell: &Addr| {
-            self.cell(*cell)
-                .and_then(Cell::formula)
-                .map(|f| f.evaluate(self, cell.sheet, cell.at))
+            // With the budget gone each has the little it always has.
+            if left > 0 && taken.load(Ordering::Relaxed) > left {
+                return None;
+            }
+            let f = self.cell(*cell).and_then(Cell::formula)?;
+            let (result, spent) = formula::within(room, || f.evaluate(self, cell.sheet, cell.at));
+            taken.fetch_add(spent.steps, Ordering::Relaxed);
+            if spent.is_out_of_memory(room) {
+                return None;
+            }
+            let values = result.spill.as_ref().map_or(0, |s| s.values.len());
+            let bytes = (values * size_of::<CellValue>()) as u64 + text_in(&result);
+            if kept.fetch_add(bytes, Ordering::Relaxed) + bytes > MOST_BESIDE_OTHERS {
+                return None;
+            }
+            Some(Computed { result, spent })
         };
         // Threads take the next chunk that nobody has, so a chunk of slow
         // formulas does not leave the other threads idle.
@@ -572,8 +743,10 @@ impl Book {
             // One that cannot be started leaves its work to the others.
             let others: Vec<_> = (1..threads)
                 .filter_map(|_| {
-                    let thread = std::thread::Builder::new().stack_size(CALC_STACK);
-                    thread.spawn_scoped(scope, work).ok()
+                    let thread = std::thread::Builder::new().stack_size(formula::STACK);
+                    thread
+                        .spawn_scoped(scope, || formula::with_stack(work))
+                        .ok()
                 })
                 .collect();
             let mut chunks = work();
@@ -585,7 +758,7 @@ impl Book {
             }
             chunks
         });
-        let mut results: Vec<Option<formula::Evaluation>> = Vec::new();
+        let mut results: Vec<Option<Computed>> = Vec::new();
         results.resize_with(batch.len(), || None);
         for (start, chunk) in chunks {
             for (i, result) in chunk.into_iter().enumerate() {
@@ -593,6 +766,24 @@ impl Book {
             }
         }
         Some(results)
+    }
+
+    /// A result worked out beside others, or the error it would be in its
+    /// turn when less is left of the budget by then than it took.
+    fn accept(&self, cell: Addr, computed: Computed) -> formula::Evaluation {
+        let Computed {
+            mut result,
+            mut spent,
+        } = computed;
+        let budget = &self.calc.budget;
+        let room = budget.room().steps;
+        if spent.steps > room {
+            spent.steps = room;
+            result.value = CellValue::Error(CellError::Num);
+            result.spill = None;
+        }
+        budget.evaluated(spent, &mut result, self.shown_by(cell));
+        result
     }
 
     /// Computes the formulas of a cycle round and round, in cell order,
@@ -608,14 +799,16 @@ impl Book {
             max_change,
             ..
         } = self.settings;
-        for _ in 0..max_iterations.max(1) {
+        for _ in 0..max_iterations.clamp(1, MOST_ITERATIONS) {
             let mut biggest = 0f64;
             for &cell in &cells {
                 let Some(f) = self.cell(cell).and_then(Cell::formula) else {
                     continue;
                 };
                 let before = f.value().clone();
-                let result = f.evaluate(self, cell.sheet, cell.at);
+                let Some(result) = self.work_out(self, cell) else {
+                    continue;
+                };
                 self.calc.record(cell, &result);
                 let shown = self.place(cell, result.value, result.spill);
                 // Only numbers count: a text, a truth value or an error is
@@ -628,7 +821,7 @@ impl Book {
                 biggest = biggest.max(change);
                 self.set_result(cell, shown);
             }
-            if biggest < max_change || biggest == 0. {
+            if biggest < max_change || biggest == 0. || self.calc.budget.is_spent() {
                 break;
             }
         }
@@ -656,6 +849,12 @@ impl Book {
         // Placing the result may have spilled it, or ended a spill.
         self.forget_spilled_lookups();
     }
+}
+
+/// What a formula gave, and what it took.
+struct Computed {
+    result: formula::Evaluation,
+    spent: formula::Spent,
 }
 
 /// Among cells still waiting on one another, the groups that form cycles
@@ -810,6 +1009,8 @@ pub(super) struct Calc {
     arrays: Marked,
     /// Where array results spill.
     pub spills: Spills,
+    /// What the calculation that is running may still cost.
+    pub budget: Budget,
     /// A calculation somebody asked for is running, which computes data
     /// tables whatever the settings' `tables_on_request` says.
     pub tables_now: bool,
@@ -936,6 +1137,9 @@ mod tests {
         /// test thread evaluates, in place of the usual ones.
         pub(super) static FORCED: std::cell::Cell<Option<(usize, usize, usize)>> =
             const { std::cell::Cell::new(None) };
+        /// In place of the usual one, for this test thread.
+        pub(super) static MOST_EDGES: std::cell::Cell<Option<usize>> =
+            const { std::cell::Cell::new(None) };
     }
 
     /// A book where formulas of every kind are ready together: plain
@@ -985,6 +1189,70 @@ mod tests {
             }
         }
         out
+    }
+
+    /// Without writing down who reads what, each formula waits for one cell
+    /// after another of those it reads.
+    #[test]
+    fn formulas_that_wait_for_one_cell_at_a_time_give_the_same() {
+        let (usual, s) = mixed_book();
+        let expected = everything(&usual, s);
+        for forced in [(1, usize::MAX, 16), (4, 2, 1)] {
+            for most in [0, 5000] {
+                FORCED.set(Some(forced));
+                MOST_EDGES.set(Some(most));
+                let (mut book, t) = mixed_book();
+                assert_eq!(everything(&book, t), expected);
+                book.calculate_all();
+                assert_eq!(everything(&book, t), expected);
+                assert_eq!(book.circular_references(), usual.circular_references());
+                // One change, and what is downstream of it.
+                book.set_input(t, "A3".parse().unwrap(), "1000").unwrap();
+                MOST_EDGES.set(None);
+                FORCED.set(None);
+                let (mut changed, t) = (usual.clone(), s);
+                changed.set_input(t, "A3".parse().unwrap(), "1000").unwrap();
+                assert_eq!(everything(&book, t), everything(&changed, t));
+            }
+        }
+    }
+
+    #[test]
+    fn running_totals_over_formulas() {
+        for (first, last) in [(true, false), (false, true)] {
+            for most in [None, Some(100)] {
+                MOST_EDGES.set(most);
+                let mut book = Book::new();
+                let s = book.first_sheet();
+                let mut edits = Vec::new();
+                for row in 1..=300u32 {
+                    // Each on the one above it, or on the one below.
+                    let next = match (row, first) {
+                        (1, true) | (300, false) => "=1".to_owned(),
+                        (_, true) => format!("=A{}+1", row - 1),
+                        (_, false) => format!("=A{}+1", row + 1),
+                    };
+                    let total = match last {
+                        false => format!("=SUM(A$1:A{row})"),
+                        true => format!("=SUM(A{row}:A$300)"),
+                    };
+                    edits.push((s, CellRef::new(row - 1, 0), next));
+                    edits.push((s, CellRef::new(row - 1, 1), total));
+                }
+                book.apply(&edits);
+                let whole = if first { "B300" } else { "B1" };
+                assert_eq!(show(&book, s, whole), "45150");
+                book.set_input(s, "A150".parse().unwrap(), "0").unwrap();
+                let total = book.display(s, whole.parse().unwrap());
+                let mut fresh = Book::new();
+                let f = fresh.first_sheet();
+                edits[298].2 = "0".to_owned();
+                let edits: Vec<_> = edits.into_iter().map(|(_, a, i)| (f, a, i)).collect();
+                fresh.apply(&edits);
+                assert_eq!(total, fresh.display(f, whole.parse().unwrap()));
+            }
+        }
+        MOST_EDGES.set(None);
     }
 
     #[test]

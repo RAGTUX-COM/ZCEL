@@ -20,7 +20,7 @@ use super::dynamic::{directed, keeps};
 use super::fold::{cmp_text, fold_hash};
 use super::functions::arity;
 use super::lambda::Lambda;
-use super::{Arg, Eval, Result, Value};
+use super::{Arg, Eval, Result, Value, spend};
 use crate::{CellError, CellRange, SheetId};
 
 /// What `field_headers` says about the first row of the data.
@@ -914,6 +914,11 @@ impl Eval<'_> {
             table: false,
         };
 
+        // Every row is in a group for each depth of its fields on both sides.
+        let placed = (rows.len() * (kr + 1) * (kc + 1)) as u64;
+        if !spend(32 * placed) || !super::meter::holds(8 * placed) {
+            return Err(CellError::Num);
+        }
         let grouping = self.grouping(row_area.as_ref(), col_area.as_ref(), rows)?;
         let (row_tree, col_tree) = (&grouping.row_tree, &grouping.col_tree);
         let buckets = &grouping.buckets;

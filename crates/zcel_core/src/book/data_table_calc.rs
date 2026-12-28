@@ -33,6 +33,13 @@ use super::{Addr, Book, Cell, CellInput, Content, DataTable, DataTableInput, cel
 use crate::formula::LookupCache;
 use crate::{CellError, CellRange, CellRef, CellValue, SheetId, column_name};
 
+/// The most results of one data table that are worked out or read.
+const MOST_RESULTS: usize = 1 << 22;
+
+/// Steps, of what a calculation may cost, for a result besides those the
+/// formulas take.
+const RESULT: u64 = 2_000;
+
 /// Why a data table cannot be made, in Excel's words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MakeDataTableError {
@@ -348,6 +355,13 @@ impl Book {
         }
     }
 
+    /// What the data table `cell` stands for is worked out from, besides
+    /// what its formulas read; nothing for a cell that is none.
+    pub(super) fn data_table_frame(&self, cell: Addr) -> Vec<CellRange> {
+        self.data_table_standing(cell)
+            .map_or_else(Vec::new, |table| frame(table).to_vec())
+    }
+
     /// The tables with one of `cells` among their results, each as its
     /// first result cell.
     pub(super) fn data_tables_holding(&self, cells: &[Addr]) -> Vec<Addr> {
@@ -398,7 +412,10 @@ impl Book {
     /// anchor itself.
     pub(super) fn data_table_cells(&self, anchor: Addr) -> Vec<CellRef> {
         self.data_table_standing(anchor)
-            .map(|t| cells_of(&t.range).filter(|at| *at != anchor.at).collect())
+            .map(|t| {
+                let cells = cells_of(&t.range).take(MOST_RESULTS);
+                cells.filter(|at| *at != anchor.at).collect()
+            })
             .unwrap_or_default()
     }
 
@@ -444,13 +461,24 @@ impl Book {
         // The values are read from the copy as it stands, row by row: one
         // that itself depends on the input cell is read as the last value
         // tried left it, which is what Excel does.
-        for row in table.range.start.row..=table.range.end.row {
-            if let Some(input) = live(table.col_input) {
+        'table: for row in table.range.start.row..=table.range.end.row {
+            if let Some(input) = live(table.col_input)
+                && !self.calc.budget.is_spent()
+            {
                 let value = scratch.get(sheet, CellRef::new(row, left)).cloned();
                 scratch.try_value(sheet, input, value);
             }
             for col in table.range.start.col..=table.range.end.col {
                 let at = CellRef::new(row, col);
+                if self.calc.budget.is_spent() {
+                    // The calculation has cost what it may.
+                    if results.len() >= MOST_RESULTS {
+                        break 'table;
+                    }
+                    results.push((at, CellValue::Error(CellError::Num)));
+                    continue;
+                }
+                self.calc.budget.charge(RESULT);
                 if let Some(input) = live(table.row_input) {
                     let value = scratch.get(sheet, CellRef::new(top, col)).cloned();
                     scratch.try_value(sheet, input, value);
