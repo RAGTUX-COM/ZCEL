@@ -147,6 +147,23 @@ fn a_window_closed_meanwhile_is_said(cx: &mut TestAppContext) {
     assert_eq!(notice(&wb, vcx), Failure::Gone.said());
 }
 
+#[gpui::test]
+fn a_long_title_stays_inside_the_list(cx: &mut TestAppContext) {
+    struct Row;
+    impl gpui::Render for Row {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let row = controls::list_row(div().id("row"), false, false).child(controls::row_text(
+                "A title far longer than its list ".repeat(9),
+            ));
+            div().w(px(200.)).child(row)
+        }
+    }
+    let (_, vcx) = cx.add_window_view(|_, _| Row);
+    vcx.run_until_parked();
+    let text = vcx.debug_bounds("row-text").expect("shown");
+    assert!(f32::from(text.size.width) <= 200., "{text:?}");
+}
+
 /// Where the screen is shown in the dialog. A dialog finds its place
 /// under the title bar in its second frame.
 fn shown(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> Bounds<Pixels> {

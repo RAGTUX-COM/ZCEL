@@ -1017,6 +1017,11 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- The galleries of the Table Design, Sparkline and Equation tabs no longer
+  draw their last pictures below the gallery at some scales.
+- The boxes of Page Layout > Scale to Fit end at one edge, a title too
+  long for a list in a dialog ends in an ellipsis, and the instructions
+  in Signature Setup can be read in full.
 - Excel showed the form controls and embedded objects of a copied sheet
   twice when the sheet had notes and had been saved before.
 - Copy, Cut and Duplicate with only form controls, embedded objects or
