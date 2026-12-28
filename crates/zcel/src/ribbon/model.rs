@@ -36,6 +36,8 @@ pub enum Context {
     Chart,
     Picture,
     Shape,
+    /// A SmartArt diagram.
+    Diagram,
     Slicer,
     Timeline,
     Sparkline,

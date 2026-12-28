@@ -149,10 +149,10 @@ impl GridState {
         }
     }
 
-    /// Esc: steps out of the part of a chart that is selected, or ends
-    /// what is going on ([`Self::cancel`]).
+    /// Esc: steps out of the part of a chart or the shape of a diagram that
+    /// is selected, or ends what is going on ([`Self::cancel`]).
     pub fn escape(&mut self) {
-        if !self.leave_chart_part() {
+        if !self.leave_chart_part() && !self.leave_diagram_node() {
             self.cancel();
         }
     }
@@ -203,7 +203,7 @@ impl GridState {
         let Some((id, chart)) = self.chart_alone() else {
             return false;
         };
-        if self.editor.is_some() || self.refuse_final() {
+        if self.editor.is_some() || !self.may_change_drawings() || self.refuse_final() {
             return false;
         }
         let mut chart = (*chart).clone();
@@ -230,17 +230,22 @@ impl GridState {
         chart.drop_part(part, from, to, size) && self.edit_chart(id, chart)
     }
 
+    /// A colour picked for a part of a chart, as this book's theme shows
+    /// it.
+    pub(super) fn ink(&self, color: &ShapeColor) -> Ink {
+        let seen = color.resolve(&self.book.theme().colors.colors, Rgba::BLACK);
+        Ink {
+            rgb: seen.rgb,
+            alpha: seen.alpha,
+            theme: matches!(color.base, ColorBase::Theme(_)).then(|| color.clone()),
+        }
+    }
+
     /// What a command on a shape's look is on a part of a chart, colours
     /// as this book's theme shows them. `None` for what a part has not
     /// got (arrow heads, effects).
     pub(super) fn part_edit(&self, edit: &ShapeEdit) -> Option<FormatEdit> {
-        let ink = |color: &ShapeColor| {
-            let theme = self.book.theme().colors.colors;
-            Ink {
-                rgb: color.resolve(&theme, Rgba::BLACK).rgb,
-                theme: matches!(color.base, ColorBase::Theme(_)).then(|| color.clone()),
-            }
-        };
+        let ink = |color: &ShapeColor| self.ink(color);
         Some(match edit {
             ShapeEdit::Fill(color) => FormatEdit::Fill(color.as_ref().map(ink)),
             ShapeEdit::Line(color) => FormatEdit::Line(color.as_ref().map(ink)),
@@ -281,7 +286,7 @@ impl GridState {
         let Some((id, chart, part)) = self.part_to_format() else {
             return false;
         };
-        if self.editor.is_some() || self.refuse_final() {
+        if self.editor.is_some() || !self.may_change_drawings() || self.refuse_final() {
             return false;
         }
         match zcel_io::chart_part_reset(&chart, part, &self.book, self.sheet) {
@@ -292,8 +297,7 @@ impl GridState {
 
     /// Delete on a part of the selected chart: takes it out of the chart,
     /// one undoable step, and leaves the chart selected as a whole. Says
-    /// whether a part took the key; a point, a legend entry and the plot
-    /// area take it and stay.
+    /// whether a part took the key; the plot area takes it and stays.
     pub fn delete_chart_part(&mut self) -> bool {
         let (Some(part), Some((id, chart))) = (self.chart_part(), self.chart_alone()) else {
             return false;
@@ -301,6 +305,10 @@ impl GridState {
         // The chart area is the chart, which Delete deletes.
         if part == Part::ChartArea {
             return false;
+        }
+        // The key is taken, and nothing else goes by it.
+        if !self.may_change_drawings() || self.refuse_final() {
+            return true;
         }
         let mut chart = (*chart).clone();
         if chart.delete_part(part) && self.edit_chart(id, chart) {
@@ -315,6 +323,20 @@ mod tests {
     use super::*;
     use zcel_core::chart::ChartType;
     use zcel_core::{Book, CellRef, DrawingKind};
+
+    #[test]
+    fn a_part_of_a_locked_chart_is_not_changed() {
+        let mut s = charted();
+        s.select_chart_part(Some(Part::Legend));
+        let before = chart(&s);
+        s.protect_sheet(zcel_core::SheetProtection::default(), "");
+        let red = FormatEdit::Fill(Some(Ink::rgb(0xFF0000)));
+        assert!(!s.format_chart_part(&[red]));
+        assert!(!s.reset_chart_part());
+        // The key does not delete the cells under the chart instead.
+        assert!(s.delete_chart_part());
+        assert_eq!(chart(&s), before);
+    }
 
     /// Three months of two regions, charted, the chart selected.
     fn charted() -> GridState {
@@ -434,19 +456,70 @@ mod tests {
         assert_eq!(chart(&s).all_series().count(), 1);
         s.undo();
         assert_eq!(chart(&s).all_series().count(), 2);
-        // A point cannot be deleted, and the chart is not deleted for it.
-        let point = Part::Point {
-            series: 0,
-            point: 0,
-        };
-        s.select_chart_part(Some(point));
+        // The plot area cannot be deleted, and the chart is not deleted for
+        // it.
+        s.select_chart_part(Some(Part::PlotArea));
         s.clear_contents();
         assert_eq!(s.book.drawings(s.sheet()).count(), 1);
-        assert_eq!(s.chart_part(), Some(point));
+        assert_eq!(s.chart_part(), Some(Part::PlotArea));
         // The chart as a whole is deleted.
         s.select_chart_part(None);
         s.clear_contents();
         assert_eq!(s.book.drawings(s.sheet()).count(), 0);
+    }
+
+    /// What Excel does with the two keys, part by part: both take what is
+    /// selected, a point its series, and none but the chart's area the
+    /// chart.
+    #[test]
+    fn delete_and_backspace_take_what_excel_takes() {
+        let point = Part::Point {
+            series: 0,
+            point: 1,
+        };
+        let grid = Part::Gridlines {
+            axis: 1,
+            minor: false,
+        };
+        for key in [GridState::delete, GridState::backspace] {
+            for part in [
+                Part::Legend,
+                Part::Title,
+                Part::Axis(0),
+                Part::Axis(1),
+                grid,
+                Part::Series(1),
+                point,
+                Part::LegendEntry(0),
+            ] {
+                let mut s = charted();
+                let (id, chart_was) = s.selected_chart().unwrap();
+                let mut titled = (*chart_was).clone();
+                titled.title = Some(zcel_core::chart::Source::text("Sales"));
+                assert!(s.edit_chart(id, titled));
+                let (was, steps) = (chart(&s), s.undo.len());
+                s.select_chart_part(Some(part));
+                key(&mut s);
+                assert_eq!(s.drawings().count(), 1, "{part:?}");
+                assert_ne!(chart(&s), was, "{part:?}");
+                assert_eq!(s.chart_part(), None);
+                assert!(s.selected_chart().is_some());
+                assert_eq!(s.undo.len(), steps + 1);
+                s.undo();
+                assert_eq!(chart(&s), was, "{part:?}");
+            }
+            let mut s = charted();
+            s.select_chart_part(Some(point));
+            key(&mut s);
+            assert_eq!(chart(&s).all_series().count(), 1);
+            s.select_chart_part(Some(Part::PlotArea));
+            let was = chart(&s);
+            key(&mut s);
+            assert_eq!((chart(&s), s.chart_part()), (was, Some(Part::PlotArea)));
+            s.select_chart_part(Some(Part::ChartArea));
+            key(&mut s);
+            assert_eq!(s.drawings().count(), 0);
+        }
     }
 
     #[test]

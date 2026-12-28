@@ -189,12 +189,13 @@ pub(super) enum Screen {
 impl Global for Screen {}
 
 impl Screen {
-    /// The system's screen; in a test, the one the test made or none.
+    /// The system's screen; in a test, and in the build that pictures zcel
+    /// (`shots.rs`), the one made for it or none.
     pub(super) fn of(cx: &App) -> Option<Self> {
         if let Some(made) = cx.try_global::<Self>() {
             return Some(made.clone());
         }
-        if cfg!(test) {
+        if cfg!(any(test, feature = "shots")) {
             return None;
         }
         system()

@@ -135,7 +135,7 @@ impl Book {
     }
 
     /// The top-left cell of a drawing.
-    fn drawing_cell(&self, sheet: SheetId, anchor: &Anchor) -> CellRef {
+    pub(super) fn drawing_cell(&self, sheet: SheetId, anchor: &Anchor) -> CellRef {
         if let Some(from) = anchor.from() {
             return CellRef::new(from.row, from.col);
         }
@@ -149,7 +149,7 @@ impl Book {
             y -= self.row_points(sheet, row) * 96. / 72.;
             row += 1;
         }
-        let width = |col| self.col_width(sheet, col).unwrap_or(8.43) * 7. + 5.;
+        let width = |col| self.col_px(sheet, col, &crate::print::Geometry::WINDOWS);
         while col + 1 < MAX_COLS && x >= width(col) {
             x -= width(col);
             col += 1;

@@ -32,7 +32,7 @@ const MOST_STOPS: usize = 256;
 const MOST_CHANGES: usize = 64;
 
 /// Finds the image a relationship id names.
-type Images<'a> = &'a mut dyn FnMut(&str) -> Option<Arc<Picture>>;
+pub(crate) type Images<'a> = &'a mut dyn FnMut(&str) -> Option<Arc<Picture>>;
 
 /// The theme's fonts, lines and fills, from its part.
 pub(crate) fn theme(xml: &str) -> Option<ShapeTheme> {

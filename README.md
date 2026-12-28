@@ -38,6 +38,8 @@ try to do.
 The function and shortcut pages are generated from the code; `just docs`
 rewrites them, and the tests fail when they fall behind.
 `tools/screenshots/capture.ps1` retakes the screenshots above on Windows.
+[tools/zcel_shots](tools/zcel_shots/README.md) pictures any dialog, theme or
+scale on a desktop nobody sees, for looking at a change.
 
 ## Layout
 

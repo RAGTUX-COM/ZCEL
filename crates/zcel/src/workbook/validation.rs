@@ -757,13 +757,14 @@ impl Workbook {
         };
         let (headline, detail) = alert.text();
         let buttons = alert.buttons();
+        let dismissed = alert.dismissed();
         cx.defer_in(window, move |_, window, cx| {
             let labels: Vec<&str> = buttons.iter().map(|(label, _)| *label).collect();
             let answer = window.prompt(level, &headline, detail.as_deref(), &labels, cx);
             cx.spawn_in(window, async move |this, cx| {
-                let choice = match answer.await {
-                    Ok(i) => buttons.get(i).map_or(AlertChoice::Cancel, |(_, c)| *c),
-                    Err(_) => AlertChoice::Cancel,
+                let choice: AlertChoice = match answer.await {
+                    Ok(i) => buttons.get(i).map_or(dismissed, |(_, c)| *c),
+                    Err(_) => dismissed,
                 };
                 let _ = this.update(cx, |wb, cx| {
                     wb.validation.prompting = false;

@@ -193,11 +193,6 @@ $٣	typed format bar VALUE NUMBERVALUE +0 csv
 #TIMEOUT!	typed csv
 #timeout!	typed bar csv
 #tImEoUt!	typed bar csv
-# the unary plus of a formula changes nothing in Excel, where zcel makes a number of what follows it
-+TRUE	typed
-+FALSE	typed
-+"a"	typed
-+"5"	typed
 # a time exactly between two seconds: Excel rounds it up or down by no rule found in the 24 such cases
 0:00.5	bar
 0:00.5 AM	bar
@@ -224,8 +219,6 @@ $٣	typed format bar VALUE NUMBERVALUE +0 csv
 # Excel takes 1:30 after a minus for two rows, and after a plus for text
 +1:30%	typed bar
 +1:30	typed bar
-# a lone = is text in Excel and an unfinished formula in zcel
-=	typed bar
 # read as a number by an accident of Excel's: no rule is known that would give it
 1 PM:30	typed bar VALUE DATEVALUE TIMEVALUE +0 csv
 1/2/2024 1:30 1/2/2024	typed format bar VALUE DATEVALUE TIMEVALUE +0 csv

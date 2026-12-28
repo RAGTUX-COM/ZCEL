@@ -71,8 +71,8 @@ pub use book::{
 };
 pub use book::{
     FilterColors, FilterScope, Inserted, OFFICE_THEME, ShiftCells, ShiftError, TOTALS_FUNCTIONS,
-    TableElement, TableFormat, TableInput, TableLooks, TableStyleDef, TableStyleKept, TotalsCell,
-    TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
+    TableElement, TableFormat, TableInput, TableLooks, TableRename, TableStyleDef, TableStyleKept,
+    TotalsCell, TotalsFunction, Unlist, builtin_table_styles, table_cell_look, under_table_look,
     valid_table_name,
 };
 pub use book::{PasswordHash, ProtectedRange, SPIN_COUNT, SheetProtection, WorkbookProtection};
@@ -88,6 +88,7 @@ pub use book::{
 pub use book::ArgumentValue;
 pub use book::CHART_SHEET_SIZE;
 pub use book::FileResult;
+pub use book::StoredValue;
 pub use book::ThemeSnapshot;
 pub use book::marked_decorative;
 pub use book::picture_place;

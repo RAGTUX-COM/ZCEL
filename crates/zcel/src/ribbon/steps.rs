@@ -274,3 +274,18 @@ pub static SPARKLINE: &[Step] = &[
     Step(&[("sparkline.style", FOLDED)]),
     Step(&[("sparkline.type", FOLDED)]),
 ];
+
+pub static SMARTART_DESIGN: &[Step] = &[
+    Step(&[("smartart_design.smartart_styles", 1)]),
+    Step(&[("smartart_design.smartart_styles", 2)]),
+    Step(&[("smartart_design.smartart_styles", 3)]),
+    Step(&[("smartart_design.smartart_styles", 4)]),
+    Step(&[("smartart_design.smartart_styles", 5)]),
+    Step(&[("smartart_design.layouts", 1)]),
+    Step(&[("smartart_design.smartart_styles", 6)]),
+    Step(&[("smartart_design.create_graphic", 1)]),
+    Step(&[("smartart_design.layouts", 2)]),
+    Step(&[("smartart_design.smartart_styles", 7)]),
+    Step(&[("smartart_design.smartart_styles", FOLDED)]),
+    Step(&[("smartart_design.create_graphic", FOLDED)]),
+];

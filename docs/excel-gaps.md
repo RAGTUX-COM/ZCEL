@@ -210,7 +210,7 @@ on Microsoft's list is in zcel.
 | ~~Linked pictures and the sheet background~~ Done 2026-12-24 but for the rest of this row | linked pictures shown; a background picture tiled behind the cells | done | pictures cannot be put in as links | S | none | Page Layout > Background | 0.4-G |
 | Copying charts and shapes | copied and pasted like pictures | pictures only (`docs/limitations.md`) | parts copied with the drawing | M | none | none | 0.4-G |
 | ~~SmartArt shown~~ Done 2026-12-24 but for the rest of this row | the diagram drawn from its saved drawing | done | a diagram saved without its drawing shows as an outline | S | shapes drawn | none | 0.4-G |
-| ~~SmartArt made and edited~~ Done 2026-12-27 but for the rest of this row | the layout gallery and text pane | five layouts of zcel's own, the text of any diagram, and an engine for layout definitions (`zcel_core/src/diagram/`, `workbook/diagrams.rs`) | the other layouts, SmartArt Design and Format | M | SmartArt shown | Insert > SmartArt | 0.4-K |
+| ~~SmartArt made and edited~~ Done 2026-12-27 but for the rest of this row | the layout gallery and text pane | five layouts of zcel's own, the text of any diagram, the SmartArt Design tab, and an engine for layout definitions (`zcel_core/src/diagram/`, `workbook/diagrams.rs`) | Excel's other layouts, the Format tab for a single shape | M | SmartArt shown | Insert > SmartArt | 0.4-K |
 | ~~Symbol~~ Done 2026-12-24 | a dialog of characters by font and subset | the dialog, with recently used symbols and special characters (`workbook/symbol.rs`, `zcel_io/src/characters.rs`) | a font for the symbol in a text box | S | none | Insert > Symbols | 0.4-G |
 | ~~Equations~~ Done 2026-12-25 | equations in text boxes, typed in linear form or built | drawn, and typed in linear form after Insert > Equation (`zcel_core/src/math/`, `workbook/equation.rs`) | the Equation tab and its galleries, build-up in place at each space | L | none | Insert > Symbols > Equation | 0.4-K |
 | ~~Screenshot~~ Done 2026-12-27 but for the rest of this row | a picture of another window or a clipping | both (`workbook/screenshot.rs`, `workbook/screen.rs`) | capture tried by hand on each platform | S | none | Insert > Screenshot | 0.4-K |
@@ -227,7 +227,7 @@ on Microsoft's list is in zcel.
 | ~~Treemap and sunburst~~ Done 2026-12-24 | hierarchical charts from label columns | the same | none | M | none | Insert > Hierarchy | 0.4-H |
 | ~~3-D charts~~ Done 2026-12-24 but for the rest of this row | their Chart Styles, Quick Layouts and data tables; turning by dragging | 3-D columns, bars, lines, pies, areas and surfaces drawn, made and turned (`zcel_core/src/chart/solid.rs`) | the galleries' styles from Excel; the Format pane | M | task panes (F2) | Insert > Charts | 0.4-H |
 | ~~Chart sheets~~ Done 2026-12-23 but for the rest of this row | a zoom of its own; pictures and shapes on one | shown to fit, edited, made with F11 (`zcel_core/src/book/chart_sheets.rs`) | the zoom and the drawings | M | none | Chart Design > Move Chart | 0.4-H |
-| ~~Chart elements and layout~~ Done 2026-12-23 but for the rest of this row | the Format pane; data callouts | Add Chart Element, Quick Layout, the Chart Elements button, Switch Row/Column and Move Chart (`zcel/src/workbook/chart_design.rs`) | the Format pane | M | task panes (F2) | Chart Design, Chart Format | 0.4-H |
+| ~~Chart elements and layout~~ Done 2026-12-23 but for the rest of this row | the Format pane | Add Chart Element, Quick Layout, the Chart Elements button, Switch Row/Column and Move Chart (`zcel/src/workbook/chart_design.rs`) | the Format pane | M | task panes (F2) | Chart Design, Chart Format | 0.4-H |
 | Style fills, fonts and label placement | gradients, patterns, pictures, shadows, dark backgrounds, fonts; labels kept apart and leader lines | all but picture fills, fills mixing where they overlap and turned axis labels (`zcel_core/src/chart/look.rs`, `zcel_io/src/chart_look.rs`) | pictures as fills; marks that are seen through; turned axis labels | S | none | none (`docs/limitations.md`) | 0.4-H |
 | Recommended Charts | proposals from the selection's shape, and the All Charts page | Insert Chart | the rules and the page | M | the chart kinds | Insert > Recommended Charts | 0.4-H |
 | ~~PivotCharts~~ Done 2026-12-24 | a chart of a PivotTable with field buttons, following it | made, drawn, filtered and written (`zcel_core/src/book/pivot_charts.rs`) | none | M | none | Insert > PivotChart, PivotTable Analyze | 0.4-I |
@@ -486,6 +486,39 @@ Excel from memory and `docs/design.md`, not side by side:
 
 Not looked at: the dark theme, the other dialogs, the contextual tabs,
 and any other scale.
+
+Looked at since, with `tools/zcel_shots` (2026-12-27): the SmartArt
+dialog and its colours menu, Screenshot's two dialogs, Signature Setup, a
+signature line on the sheet, the Signed bar, all contextual tabs, and the
+main tabs in the dark theme; the dialogs and four of the contextual tabs
+at 150% too. Mended: the last style of the Table Styles and Sparkline
+galleries, and symbols of the Equation tab, drawn under their gallery;
+the three boxes of Scale to Fit ending at different edges; long titles in
+lists of dialogs cut without an ellipsis; the instructions of Signature
+Setup cut at the box's edge. Left:
+
+- While the instructions are typed in, a long line does not wrap; it
+  scrolls. The entry (`text_input.rs`) draws each line on one.
+- The text of the top level of a SmartArt pyramid is wider than the
+  triangle, and white on the white sheet outside it. Not compared with
+  Excel.
+- The header of a pivot table's first column runs under its filter
+  button, and "Sum of Amount" over the edge of its column, at 100%.
+- The pictures of the Sparkline styles stand on grey squares in the dark
+  theme while the gallery is disabled.
+
+Looked at in the second reading (the same day), at 100, 150 and 175%,
+light and dark: a sheet with every cell style, a chart selected and its
+Format pane, the form controls, and the questions asked on saving `.xls`
+and `.ods`. Mended: Ctrl+1 with a chart or shape selected opened Format
+Cells on the cells behind it; the fill handle was drawn over a chart
+standing on it; a title in a frozen column was cut at the freeze line
+though nothing was scrolled away. Left:
+
+- Text of a column scrolled out of sight does not run on into the empty
+  cells beside it that are still in sight, as it does in Excel (S).
+- Dragging the edge of one of several selected columns or rows sizes that
+  one only, and no tip says the size (S).
 
 ### Counts of the 0.5 plan
 

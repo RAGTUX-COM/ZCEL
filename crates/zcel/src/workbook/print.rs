@@ -2013,8 +2013,8 @@ fn send_to_printer(path: &Path) -> Result<String, String> {
     use std::process::Command;
     // A test runs every command, Print among them, and paper is not to
     // come out of the printer of whoever runs the tests: the pages are
-    // written and the rest is taken as done.
-    if cfg!(test) {
+    // written and the rest is taken as done. So for pictures of zcel.
+    if cfg!(any(test, feature = "shots")) {
         return Ok("The pages went to the PDF viewer's Print command.".to_owned());
     }
     let run = |command: &mut Command| -> Result<(), String> {

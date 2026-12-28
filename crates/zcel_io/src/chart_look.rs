@@ -15,6 +15,17 @@ use crate::charts::Node;
 /// EMUs in a pixel.
 const EMU: f32 = 9525.;
 
+/// The widest a line is and the furthest a shadow falls, in EMUs: as far
+/// as Excel lets either be set, 1584 points.
+const FAR: f32 = 1584. * 12_700.;
+
+/// The number `name` of `node` says, unless it is none that can be
+/// reckoned with.
+fn number(node: &Node, name: &str) -> Option<f32> {
+    let number = node.attr(name)?.parse::<f32>().ok()?;
+    number.is_finite().then_some(number)
+}
+
 /// The colour under a fill (`solidFill`, `fgClr`, `gs`...): an RGB value
 /// or one of the theme's, with the changes the file asks of it, in order.
 pub(crate) fn shade(fill: &Node, accents: &[u32; 6]) -> Option<Shade> {
@@ -50,7 +61,7 @@ pub(crate) fn shade(fill: &Node, accents: &[u32; 6]) -> Option<Shade> {
         .children
         .iter()
         .filter_map(|c| {
-            let by = c.attr("val")?.parse::<f32>().ok()? / 100_000.;
+            let by = number(c, "val")? / 100_000.;
             Some(match c.name.as_str() {
                 "lumMod" => Change::LumMod(by),
                 "lumOff" => Change::LumOff(by),
@@ -85,7 +96,7 @@ fn paint(node: &Node, accents: &[u32; 6]) -> Option<Paint> {
             .child("gsLst")?
             .all("gs")
             .filter_map(|gs| {
-                let at = gs.attr("pos")?.parse::<f32>().ok()? / 100_000.;
+                let at = number(gs, "pos")? / 100_000.;
                 Some((at, shade(gs, accents)?))
             })
             .collect();
@@ -97,22 +108,22 @@ fn paint(node: &Node, accents: &[u32; 6]) -> Option<Paint> {
             Some(path) => {
                 let to = path.child("fillToRect");
                 let side = |name: &str| {
-                    to.and_then(|t| t.attr(name)?.parse::<f32>().ok())
-                        .unwrap_or(0.)
-                        / 100_000.
+                    let share = to.and_then(|t| number(t, name)).unwrap_or(0.) / 100_000.;
+                    share.clamp(-10., 10.)
                 };
                 Paint::Radial {
                     center: (
                         (side("l") + 1. - side("r")) / 2.,
                         (side("t") + 1. - side("b")) / 2.,
                     ),
+                    square: path.attr("path") != Some("circle"),
                     stops,
                 }
             }
             None => Paint::Linear {
                 angle: fill
                     .child("lin")
-                    .and_then(|l| l.attr("ang")?.parse::<f32>().ok())
+                    .and_then(|l| number(l, "ang"))
                     .unwrap_or(0.)
                     / 60_000.,
                 stops,
@@ -194,10 +205,7 @@ fn stroke(ln: &Node, accents: &[u32; 6]) -> Option<Option<Stroke>> {
     };
     Some(Some(Stroke {
         shade,
-        width: ln
-            .attr("w")
-            .and_then(|w| w.parse::<f32>().ok())
-            .map_or(1., |w| w / EMU),
+        width: number(ln, "w").map_or(1., |w| w.clamp(0., FAR) / EMU),
         dash: ln
             .child("prstDash")
             .and_then(|d| d.attr("val"))
@@ -214,29 +222,23 @@ fn stroke(ln: &Node, accents: &[u32; 6]) -> Option<Option<Stroke>> {
     }))
 }
 
-/// The shadow or glow of an `spPr`.
+/// The glow of an `spPr`.
+fn glow(node: &Node, accents: &[u32; 6]) -> Option<Shadow> {
+    let glow = node.at(&["effectLst", "glow"])?;
+    let reach = number(glow, "rad").unwrap_or(0.).clamp(0., FAR) / EMU;
+    Some(Shadow {
+        shade: shade(glow, accents)?,
+        blur: reach * 2.,
+        offset: (0., 0.),
+    })
+}
+
+/// The shadow of an `spPr`.
 fn shadow(node: &Node, accents: &[u32; 6]) -> Option<Shadow> {
-    let effects = node.child("effectLst")?;
-    let pixels = |n: &Node, name: &str| {
-        n.attr(name)
-            .and_then(|v| v.parse::<f32>().ok())
-            .unwrap_or(0.)
-            / EMU
-    };
-    if let Some(glow) = effects.child("glow") {
-        return Some(Shadow {
-            shade: shade(glow, accents)?,
-            blur: pixels(glow, "rad") * 2.,
-            offset: (0., 0.),
-        });
-    }
-    let cast = effects.child("outerShdw")?;
+    let pixels = |n: &Node, name: &str| number(n, name).unwrap_or(0.).clamp(-FAR, FAR) / EMU;
+    let cast = node.at(&["effectLst", "outerShdw"])?;
     let far = pixels(cast, "dist");
-    let angle = cast
-        .attr("dir")
-        .and_then(|d| d.parse::<f32>().ok())
-        .unwrap_or(0.)
-        / 60_000.;
+    let angle = number(cast, "dir").unwrap_or(0.) / 60_000.;
     let (sin, cos) = angle.to_radians().sin_cos();
     Some(Shadow {
         shade: shade(cast, accents)?,
@@ -257,6 +259,7 @@ fn surface(owner: &Node, accents: &[u32; 6], default: &Surface) -> Surface {
             .and_then(|l| stroke(l, accents))
             .unwrap_or(default.line),
         shadow: shadow(node, accents),
+        glow: glow(node, accents),
     }
 }
 
@@ -288,7 +291,7 @@ fn lettering(owner: &Node, accents: &[u32; 6], default: Lettering) -> Lettering 
         .into_iter()
         .flatten()
     {
-        if let Some(size) = props.attr("sz").and_then(|s| s.parse::<f32>().ok()) {
+        if let Some(size) = number(props, "sz") {
             out.size = (size / 100. * 96. / 72.).clamp(4., 96.);
         }
         if let Some(bold) = props.attr("b") {
@@ -313,12 +316,24 @@ fn lettering(owner: &Node, accents: &[u32; 6], default: Lettering) -> Lettering 
     out
 }
 
+/// The line `node` is drawn as, one that is always there: with none it is
+/// seen through.
+fn rule(node: Option<&Node>, accents: &[u32; 6], default: Stroke) -> Stroke {
+    match node.and_then(|n| stroke(n.at(&["spPr", "ln"])?, accents)) {
+        Some(Some(line)) => line,
+        Some(None) => Stroke {
+            shade: Shade {
+                alpha: 0.,
+                ..default.shade
+            },
+            ..default
+        },
+        None => default,
+    }
+}
+
 fn axis(node: &Node, accents: &[u32; 6], default: AxisLook) -> AxisLook {
-    let lines = |name: &str, default: Stroke| {
-        node.at(&[name, "spPr", "ln"])
-            .and_then(|l| stroke(l, accents)?)
-            .unwrap_or(default)
-    };
+    let lines = |name: &str, default: Stroke| rule(node.child(name), accents, default);
     AxisLook {
         line: node
             .at(&["spPr", "ln"])
@@ -498,10 +513,7 @@ pub(crate) fn read(space: &Node, chart: &Chart, axes: [Option<&Node>; 4]) -> Loo
             .filter(|n| n.name.ends_with("Chart"))
             .find_map(|n| n.at(path))
     };
-    let line = |node: Option<&Node>, default: Stroke| {
-        node.and_then(|n| stroke(n.at(&["spPr", "ln"])?, accents)?)
-            .unwrap_or(default)
-    };
+    let line = |node: Option<&Node>, default: Stroke| rule(node, accents, default);
     let bars = |name: &str, default: &Surface| {
         between(&["upDownBars", name])
             .map_or_else(|| default.clone(), |n| surface(n, accents, default))
@@ -576,12 +588,11 @@ pub(crate) fn read(space: &Node, chart: &Chart, axes: [Option<&Node>; 4]) -> Loo
             let marker = ser.child("marker").and_then(|m| {
                 let symbol = match m.val("symbol")? {
                     "none" => return None,
-                    "square" => Symbol::Square,
-                    "diamond" => Symbol::Diamond,
-                    "triangle" => Symbol::Triangle,
-                    _ => Symbol::Circle,
+                    name => Symbol::named(name).unwrap_or(Symbol::Circle),
                 };
-                let size = m.val("size").and_then(|s| s.parse::<f32>().ok());
+                // From 2 to 72, as Excel takes them.
+                let size = m.child("size").and_then(|s| number(s, "val"));
+                let size = size.map(|s| s.clamp(2., 72.));
                 Some((
                     symbol,
                     size.unwrap_or(5.) * 96. / 72.,

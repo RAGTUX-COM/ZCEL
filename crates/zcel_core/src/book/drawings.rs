@@ -988,7 +988,9 @@ impl Book {
                     &mut series.values,
                     &mut series.sizes,
                 ];
-                for source in sources.into_iter().flatten() {
+                let labels = series.detail.labels.as_mut();
+                let notes = labels.and_then(|l| l.cells.as_mut());
+                for source in sources.into_iter().flatten().chain(notes) {
                     source.cached.truncate(points);
                 }
             }
@@ -1177,6 +1179,83 @@ impl Book {
         self.drawing_mut(sheet, id)
             .map(|d| d.anchor = anchor)
             .is_some()
+    }
+
+    /// The drawings on `sheet` that a sort of `range` takes along, moving
+    /// the rows of `dest` to those it gives, and where each goes: as in
+    /// Excel, those in one row of the range, whatever they do when cells
+    /// move otherwise.
+    pub(super) fn sorted_drawings(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+        dest: &HashMap<u32, u32>,
+    ) -> Vec<(DrawingId, Anchor)> {
+        let points = |rows: std::ops::Range<u32>| -> f64 {
+            rows.filter(|r| !self.is_row_hidden(sheet, *r))
+                .map(|r| f64::from(self.row_points(sheet, r)))
+                .sum()
+        };
+        self.drawings(sheet)
+            .filter_map(|d| {
+                let start = self.drawing_cell(sheet, &d.anchor);
+                let end = self.drawing_end(sheet, &d.anchor)?;
+                if start.row != end.row || !range.contains(start) || !range.contains(end) {
+                    return None;
+                }
+                let to = *dest.get(&start.row)?;
+                let by = i64::from(to) - i64::from(start.row);
+                let moved = |m: Marker| Marker {
+                    row: (i64::from(m.row) + by) as u32,
+                    ..m
+                };
+                let anchor = match d.anchor {
+                    Anchor::TwoCell {
+                        from,
+                        to,
+                        follows,
+                        size,
+                    } => Anchor::TwoCell {
+                        from: moved(from),
+                        to: moved(to),
+                        follows,
+                        size,
+                    },
+                    Anchor::OneCell { from, size } => Anchor::OneCell {
+                        from: moved(from),
+                        size,
+                    },
+                    Anchor::Absolute { pos: (x, y), size } => {
+                        let down = if to > start.row {
+                            points(start.row..to)
+                        } else {
+                            -points(to..start.row)
+                        };
+                        let emu = (down * 96. / 72. * EMU_PER_PIXEL as f64) as i64;
+                        Anchor::Absolute {
+                            pos: (x, y + emu),
+                            size,
+                        }
+                    }
+                };
+                Some((d.id, anchor))
+            })
+            .collect()
+    }
+
+    /// Moves drawings to the anchors given, and returns those they had.
+    pub(super) fn swap_anchors(
+        &mut self,
+        sheet: SheetId,
+        anchors: Vec<(DrawingId, Anchor)>,
+    ) -> Vec<(DrawingId, Anchor)> {
+        anchors
+            .into_iter()
+            .filter_map(|(id, anchor)| {
+                let drawing = self.drawing_mut(sheet, id)?;
+                Some((id, std::mem::replace(&mut drawing.anchor, anchor)))
+            })
+            .collect()
     }
 
     /// Gives a signature line another setup. Says whether that changed it.

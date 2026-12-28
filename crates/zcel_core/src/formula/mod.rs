@@ -10,6 +10,7 @@ mod functions;
 mod legacy;
 mod locale;
 mod locale_names;
+mod mend;
 mod parse;
 mod r1c1;
 mod reference_arguments;
@@ -29,18 +30,24 @@ pub use catalog::{Category, FunctionInfo, function_info, functions};
 pub use external::{
     ExternalPlace, ExternalRead, book_file_name, external_reads, map_external_books, map_externals,
 };
+pub(crate) use functions::is_function;
 pub use legacy::{NameIsMany, with_implicit_intersections};
 pub use locale::FormulaLocale;
+pub use mend::Mended;
+pub(crate) use mend::mend;
 pub use shared::{SharedTree, may_be_copy};
-pub use structured::{map_structured, rename_in_structured, structured_to_file};
+pub use structured::{
+    map_structured, map_table_names, rename_in_structured, structured_to_file, tables_from_file,
+};
 
 pub use eval::{
     CellSource, Evaluation, LookupCache, PivotBody, Spilled, Watch, evaluate, evaluate_cell,
     evaluate_copy, pivot_data_at, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,
 };
 pub(crate) use eval::{
-    EqualCounts, Given, Laid, ListCriteria, call_function, evaluate_areas, list_headings,
-    text_as_number, wildcard_span,
+    EqualCounts, Given, Laid, ListCriteria, MAX_NAME_DEPTH, Room, STACK, Spent, call_function,
+    evaluate_areas, is_out, list_headings, spend, text_as_number, wildcard_span, with_stack,
+    within,
 };
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, adjust_series_references, canonical, eta_to_file,

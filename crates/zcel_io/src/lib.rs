@@ -573,8 +573,8 @@ pub mod shapes {
 /// SmartArt diagrams changed.
 pub mod diagrams {
     pub use crate::package::drawings::diagrams::{
-        Design, DiagramError, OwnColors, OwnLayout, OwnStyle, follows, is_right_to_left,
-        new_diagram, resized, with_design, with_outline,
+        Design, DesignNow, DiagramError, OwnColors, OwnLayout, OwnStyle, Shown, design_of, follows,
+        is_right_to_left, new_diagram, resized, shown_in, size_at, with_design, with_outline,
     };
 }
 
@@ -761,6 +761,9 @@ const NO_PACKAGE: &str =
 /// that is away for the moment.
 const NOT_READ: &str =
     "what zcel does not show of the workbook, such as macros, since its file could not be read";
+
+/// The columns of a sheet that have a width of their own, with it.
+type SheetWidths = Vec<(u32, zcel_core::ColWidth)>;
 
 /// What of a file of another format could not be read, and which of its
 /// parts are damaged.
@@ -1028,7 +1031,7 @@ fn definition_in_file(book: &Book, name: &zcel_core::DefinedName) -> String {
     if name.is_opaque() {
         definition
     } else {
-        arrays::to_file(&definition)
+        arrays::to_file(&book.tables_to_file(&definition))
     }
 }
 
@@ -1334,6 +1337,22 @@ fn read_package_in(
             report.not_understood(NotUnderstood::Names, None, 1);
         }
     }
+    // A column's formula reads as its cells' do, with `@` where one from
+    // before dynamic arrays took a single value.
+    let mut read_so = Vec::new();
+    for (ti, table) in book.tables().iter().enumerate() {
+        for (i, c) in table.columns.iter().enumerate() {
+            if let Some(src) = c
+                .calculated_formula
+                .as_ref()
+                .filter(|_| !c.calculated_array)
+                && let Some(now) = book.legacy_formula(table.sheet, src)
+            {
+                read_so.push((ti, i, Some(now)));
+            }
+        }
+    }
+    book.set_column_formulas(read_so);
     book.set_table_looks(tables::read_table_looks(&archive));
 
     // Constants go straight into the book as each sheet streams past;
@@ -1352,6 +1371,7 @@ fn read_package_in(
     let mut later: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut formulas: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut kept_count = 0;
+    let mut on_file = Vec::new();
     // The file's values for formulas zcel may decline to work out.
     let mut results: Vec<zcel_core::FileResult> = Vec::new();
     let names_may_decline = names_may_decline(&book);
@@ -1400,6 +1420,16 @@ fn read_package_in(
                             .unwrap_or_else(|| CellValue::Text(String::new()))
                     };
                     let array = arrays.starting_at(at);
+                    if stored.is_some() {
+                        let block = array.map(|a| a.range);
+                        let block = block.filter(|a| a.rows() > 1 || a.cols() > 1);
+                        on_file.push(zcel_core::StoredValue {
+                            sheet,
+                            at,
+                            value: cached(),
+                            block: block.map(|a| (a.rows(), a.cols())),
+                        });
+                    }
                     if stored.is_some() && (names_may_decline || may_decline(&book, &src)) {
                         if array.is_some() {
                             result_at.insert(at, results.len());
@@ -1432,7 +1462,16 @@ fn read_package_in(
                 results[*i].spilled.push((at, stored.to_input()));
             }
             match stored {
-                _ if anchor.is_some() => {}
+                _ if anchor.is_some() => {
+                    if let Some(value) = stored.as_ref().and_then(cells::Stored::value) {
+                        on_file.push(zcel_core::StoredValue {
+                            sheet,
+                            at,
+                            value,
+                            block: None,
+                        });
+                    }
+                }
                 _ if picture.is_some() => {
                     book.load_picture(sheet, at, picture.expect("checked"));
                 }
@@ -1466,7 +1505,8 @@ fn read_package_in(
         archive.check()?;
     }
     later.extend(formulas);
-    book.apply_inputs(&later);
+    // A calculation that ends before its time leaves what Excel worked out.
+    book.apply_stored(&later, on_file);
     kept_count += book.keep_declined(results);
     report.kept_formulas(kept_count);
     // After the cells, so a manual-calculation file still computes once.
@@ -1637,9 +1677,7 @@ fn read_package_in(
                 let Some(layout) = layouts.get(name) else {
                     continue;
                 };
-                for &(col, width) in &layout.widths {
-                    book.put_col_width(sheet, col, Some(width));
-                }
+                book.put_col_widths(sheet, layout.widths.iter().copied());
                 for &(row, height) in &layout.row_heights {
                     book.set_row_height(sheet, row, Some(height));
                 }
@@ -1900,6 +1938,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     // Package entries of the sheets with groups, and what of them the
     // writer does not write; see `outline`.
     let mut collapsed_sheets: Vec<(String, outline::Collapsed)> = Vec::new();
+    // The columns' widths by the worksheet's part, and what others have
+    // there; the writer would round them.
+    let mut width_sheets: Vec<(String, SheetWidths, f32)> = Vec::new();
     // And of the sheets hidden from some row on, with that row.
     let mut hidden_rests: Vec<(String, u32)> = Vec::new();
     // Package entries of the sheets with data tables, which are declared
@@ -1958,12 +1999,18 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             }
         }
         for (col, width) in book.col_widths(sheet) {
-            // The writer stores widths as pixels of a 7-pixel digit, so a
-            // width that is a whole number of sevenths is written exactly.
+            // Only what tells the writer which columns are alike: it
+            // stores pixels of a 7-pixel digit, and hides a column of none.
+            // `with_widths` puts the widths in as they are.
             // MAX_COLS is 16 384, so every column fits in a u16.
-            let pixels = (f64::from(width) * 7.).round() as u32;
+            let pixels = (f64::from(width) * 7.).round().max(1.) as u32;
             worksheet.set_column_width_pixels(col as u16, pixels)?;
         }
+        width_sheets.push((
+            format!("xl/worksheets/sheet{}.xml", index + 1),
+            book.col_width_settings(sheet).collect(),
+            outline::usual_width(col_default),
+        ));
         // Hidden after the widths, which the writer keeps for them.
         for col in book.hidden_cols(sheet) {
             worksheet.set_column_hidden(col as u16)?;
@@ -2243,6 +2290,15 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, m)| m);
+        // Only a sheet that says something of its columns.
+        let widths = width_sheets
+            .iter()
+            .find(|(s, ..)| s == name)
+            .filter(|_| {
+                let head = xml.find("<sheetData").map_or("", |at| &xml[..at]);
+                marks.is_some() || head.contains("<cols>")
+            })
+            .map(|(_, widths, usual)| (widths, *usual));
         let tables = data_table_sheets
             .iter()
             .find(|(s, _)| s == name)
@@ -2262,6 +2318,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             None if flags.is_some()
                 || col_default.is_some()
                 || marks.is_some()
+                || widths.is_some()
                 || rest.is_some()
                 || numbered
                 || tables.is_some() =>
@@ -2280,6 +2337,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         };
         let xml = match marks {
             Some(marks) => marks.write(&xml),
+            None => xml,
+        };
+        let xml = match widths {
+            Some((widths, usual)) => outline::with_widths(&xml, widths, usual),
             None => xml,
         };
         let xml = match rest {

@@ -15,7 +15,7 @@ use super::{
 
 /// The presets of a kind of effect, after the one that takes it off; for
 /// letters (`text`) Excel has some of their own.
-fn presets(kind: EffectKind, text: bool) -> Vec<Look> {
+pub(super) fn presets(kind: EffectKind, text: bool) -> Vec<Look> {
     match kind {
         EffectKind::Shadow if text => shapes::text_shadows()
             .into_iter()
@@ -49,7 +49,7 @@ const KINDS: [EffectKind; 4] = [
 ];
 
 /// The number of an effect as the pane counts it, 0 without the effect.
-fn number_of(of: &Effects, kind: EffectKind, part: EffectPart) -> f64 {
+pub(super) fn number_of(of: &Effects, kind: EffectKind, part: EffectPart) -> f64 {
     let points = |emu: f64| emu / POINT;
     let clear = |color: &ShapeColor| 100. * (1. - f64::from(color.resolve(&[], Rgba::BLACK).alpha));
     match kind {
@@ -95,7 +95,7 @@ fn is_there(of: &Effects, kind: EffectKind) -> bool {
     }
 }
 
-fn effect_section(kind: EffectKind, all: &[Effects], text: bool) -> Section {
+pub(super) fn effect_section(kind: EffectKind, all: &[Effects], text: bool) -> Section {
     let looks = presets(kind, text);
     let mut choices = vec![title(kind).1];
     choices.extend(looks.iter().map(|l| l.name));

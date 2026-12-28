@@ -14,13 +14,14 @@
 //! for; what it does after that rests on a value that may change, and is
 //! not looked at.
 
-use std::cell::{Cell as Slot, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::calc::source_cycles;
 use super::deps::{FastMap, FastSet};
 use super::spill::intersection;
-use super::{Addr, Book, Cell};
+use super::{Addr, Book};
 use crate::formula::{self, CellSource, Expr, Watch};
 use crate::{CellRange, CellRef, CellValue, ExternalSheet, ExternalTarget, SheetId};
 
@@ -42,11 +43,66 @@ impl Unsettled {
             .is_some_and(|rows| rows.contains(&cell.at.row))
     }
 
-    fn settle(&mut self, cell: Addr) {
+    /// Plain cells, whatever they show in.
+    pub(super) fn of(cells: &[Addr]) -> Self {
+        let mut out = Self::default();
+        for &cell in cells {
+            out.insert(cell, None);
+        }
+        out
+    }
+
+    /// Adds a cell, and where it shows when that is in more than itself.
+    fn insert(&mut self, cell: Addr, area: Option<CellRange>) {
+        let column = self.rows.entry((cell.sheet, cell.at.col)).or_default();
+        column.insert(cell.at.row);
+        if let Some(area) = area {
+            self.areas.insert(cell, area);
+        }
+    }
+
+    pub(super) fn settle(&mut self, cell: Addr) {
         if let Some(rows) = self.rows.get_mut(&(cell.sheet, cell.at.col)) {
             rows.remove(&cell.at.row);
         }
         self.areas.remove(&cell);
+    }
+
+    /// One of those that show in `range`, `besides` not counted: the last,
+    /// or else the first.
+    pub(super) fn one_within(
+        &self,
+        sheet: SheetId,
+        range: CellRange,
+        besides: Option<Addr>,
+        last: bool,
+    ) -> Option<Addr> {
+        let mut columns = self
+            .rows
+            .range((sheet, range.start.col)..=(sheet, range.end.col));
+        let in_column = |(&(sheet, col), rows): (&(SheetId, u32), &BTreeSet<u32>)| {
+            let mut rows = rows
+                .range(range.start.row..=range.end.row)
+                .map(|&row| Addr {
+                    sheet,
+                    at: CellRef::new(row, col),
+                })
+                .filter(|a| Some(*a) != besides);
+            if last { rows.next_back() } else { rows.next() }
+        };
+        let found = match last {
+            true => columns.rev().find_map(in_column),
+            false => columns.find_map(in_column),
+        };
+        found.or_else(|| {
+            let shows = |(cell, area): (&Addr, &CellRange)| {
+                (cell.sheet == sheet
+                    && Some(*cell) != besides
+                    && intersection(*area, range).is_some())
+                .then_some(*cell)
+            };
+            self.areas.iter().find_map(shows)
+        })
     }
 
     /// Those that show in `range`, up to `most` of them.
@@ -83,30 +139,34 @@ struct Watched<'a, F> {
     /// many of them.
     within: F,
     /// The cells the first such read met.
-    met: RefCell<Vec<Addr>>,
+    met: Mutex<Vec<Addr>>,
     /// Reads are not looked at: that first one is past, or the function
     /// running has said what it uses.
-    paused: Slot<bool>,
+    paused: AtomicBool,
 }
 
-impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr>> Watched<'_, F> {
+impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr> + Sync> Watched<'_, F> {
     fn read(&self, sheet: SheetId, range: CellRange) {
-        if !self.paused.get() {
+        if !self.paused.load(Ordering::Relaxed) {
             self.note((self.within)(sheet, range, usize::MAX));
         }
     }
 
+    fn met(&self) -> MutexGuard<'_, Vec<Addr>> {
+        self.met.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn note(&self, met: Vec<Addr>) {
         if !met.is_empty() {
-            self.paused.set(true);
-            *self.met.borrow_mut() = met;
+            self.paused.store(true, Ordering::Relaxed);
+            *self.met() = met;
         }
     }
 }
 
-impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr>> Watch for Watched<'_, F> {
+impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr> + Sync> Watch for Watched<'_, F> {
     fn waits_in(&self, sheet: SheetId, range: CellRange) -> bool {
-        !self.paused.get() && !(self.within)(sheet, range, 1).is_empty()
+        !self.paused.load(Ordering::Relaxed) && !(self.within)(sheet, range, 1).is_empty()
     }
 
     fn uses(&self, sheet: SheetId, range: CellRange) {
@@ -114,7 +174,7 @@ impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr>> Watch for Watched<'_, F> {
     }
 
     fn uses_cells(&self, sheet: SheetId, cells: &[CellRef]) {
-        if !self.paused.get() {
+        if !self.paused.load(Ordering::Relaxed) {
             let met = cells
                 .iter()
                 .flat_map(|at| (self.within)(sheet, CellRange::single(*at), usize::MAX))
@@ -128,11 +188,12 @@ impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr>> Watch for Watched<'_, F> {
     }
 
     fn pause(&self, paused: bool) {
-        self.paused.set(paused || !self.met.borrow().is_empty());
+        self.paused
+            .store(paused || !self.met().is_empty(), Ordering::Relaxed);
     }
 }
 
-impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr>> CellSource for Watched<'_, F> {
+impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr> + Sync> CellSource for Watched<'_, F> {
     fn value(&self, sheet: SheetId, at: CellRef) -> Option<&CellValue> {
         self.read(sheet, CellRange::single(at));
         self.book.value(sheet, at)
@@ -254,19 +315,19 @@ impl<F: Fn(SheetId, CellRange, usize) -> Vec<Addr>> CellSource for Watched<'_, F
 }
 
 impl Book {
-    /// The cells of a stalled calculation, those `waiting`, as
-    /// [`Book::settle`] takes them.
-    pub(super) fn unsettled(&self, waiting: &FastMap<Addr, usize>) -> Unsettled {
+    /// `cells` a calculation has yet to work out, such as those waiting
+    /// when it stalled, as [`Book::settle`] takes them.
+    pub(super) fn unsettled(&self, cells: impl IntoIterator<Item = Addr>) -> Unsettled {
         let mut out = Unsettled::default();
-        for &cell in waiting.keys() {
-            let column = out.rows.entry((cell.sheet, cell.at.col)).or_default();
-            column.insert(cell.at.row);
-            let table = self.data_table_standing(cell).map(|t| t.range);
-            if let Some(area) = table.or_else(|| self.calc.spills.active_area(cell)) {
-                out.areas.insert(cell, area);
-            }
+        for cell in cells {
+            self.add_unsettled(cell, &mut out);
         }
         out
+    }
+
+    pub(super) fn add_unsettled(&self, cell: Addr, to: &mut Unsettled) {
+        let table = self.data_table_standing(cell).map(|t| t.range);
+        to.insert(cell, table.or_else(|| self.calc.spills.active_area(cell)));
     }
 
     /// Runs the formula in `cell`; with what it gives, the cells the first
@@ -274,17 +335,16 @@ impl Book {
     fn watch(
         &self,
         cell: Addr,
-        within: impl Fn(SheetId, CellRange, usize) -> Vec<Addr>,
+        within: impl Fn(SheetId, CellRange, usize) -> Vec<Addr> + Sync,
     ) -> Option<(formula::Evaluation, Vec<Addr>)> {
-        let formula = self.cell(cell).and_then(Cell::formula)?;
         let watched = Watched {
             book: self,
             within,
-            met: RefCell::default(),
-            paused: Slot::new(false),
+            met: Mutex::default(),
+            paused: AtomicBool::new(false),
         };
-        let result = formula.evaluate(&watched, cell.sheet, cell.at);
-        let mut met = watched.met.into_inner();
+        let result = self.work_out(&watched, cell)?;
+        let mut met = watched.met().split_off(0);
         met.sort_unstable();
         met.dedup();
         Some((result, met))
@@ -347,8 +407,8 @@ impl Book {
                         unsettled.within(sheet, range, most)
                     });
                     match watched {
-                        Some((result, met)) if met.is_empty() => {
-                            self.calc.record(cell, &result);
+                        Some((mut result, met)) if met.is_empty() => {
+                            self.record(cell, &mut result);
                             let shown = self.place(cell, result.value, result.spill);
                             self.set_result(cell, shown);
                             met
@@ -511,10 +571,32 @@ mod tests {
             "=COUNTBLANK(A1)",
             "=ROW(A1)+A1",
             "=SUM(OFFSET(A1,0,0,3,1))",
+            "=FILTER(A1:A3,B1:B3>-1,7)",
         ] {
             let (book, s) = with(&[("A1", formula)]);
             assert_eq!(book.circular_references(), [(s, at("A1"))], "{formula}");
         }
+    }
+
+    /// As Excel 365 has it (over COM, 2026-12-27): rows none of which are
+    /// kept are not looked at, nor what comes after a cell of a matrix that
+    /// is no number.
+    #[test]
+    fn cells_that_are_not_come_to_make_no_circle() {
+        for (cells, formula, shown) in [
+            (vec![], "=FILTER(E1:E3,H1:H3>1/0)", "#DIV/0!"),
+            (vec![], "=FILTER(E1:E3,H1:H3>1,7)", "7"),
+            (vec![("D1", "=NA()")], "=MMULT(D1:E2,H1:H1)", "#N/A"),
+            (vec![("D1", "x")], "=MMULT(D1:E2,H1:H1)", "#VALUE!"),
+        ] {
+            let (book, s) = with(&[cells, vec![("E1", formula)]].concat());
+            assert_eq!(book.circular_references(), [], "{formula}");
+            let is = book.display(s, at("E1"));
+            assert_eq!(is.as_deref(), Some(shown), "{formula}");
+        }
+        let cells = [("D1", "1"), ("D2", "2"), ("E2", "=NA()"), ("H1", "4")];
+        let (book, s) = with(&[&cells[..], &[("E1", "=MMULT(D1:E2,H1:H1)")]].concat());
+        assert_eq!(book.circular_references(), [(s, at("E1"))]);
     }
 
     /// A column that sums itself by a key, row upon row, has every row

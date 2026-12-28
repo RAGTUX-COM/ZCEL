@@ -197,6 +197,8 @@ impl GridState {
         let mut other = GridState::new(document.book.clone());
         other.adopt(document);
         other.digit_width = self.digit_width;
+        other.page_digit = self.page_digit;
+        other.scale = self.scale;
         other.full_view = self.full_view;
         other.zooms.clear();
         other.views.clear();

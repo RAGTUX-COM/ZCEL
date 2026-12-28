@@ -78,7 +78,7 @@ impl GridState {
             let input = if text.starts_with(['=', '\'']) {
                 format!("'{text}")
             } else {
-                text.to_owned()
+                self.book.placed_into(self.sheet, self.active, text)
             };
             self.apply_with(vec![(self.sheet, self.active, input)], None);
         }

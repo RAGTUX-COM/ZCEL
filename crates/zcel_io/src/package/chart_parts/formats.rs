@@ -11,9 +11,11 @@
 //! `edits.rs` write; one picked from the theme is written over it here,
 //! by its name.
 
-use zcel_core::chart::{Chart, Ink, Part, PartFormat};
+use std::collections::{HashMap, HashSet};
 
-use super::super::drawings::paint_xml;
+use zcel_core::chart::{Chart, Ink, MarkerFormat, Part, PartFormat, PlotKind};
+
+use super::super::drawings::{gradient_text, paint_xml};
 use super::super::{Child, Doc, Tag, children, local};
 use super::edits::{FILLS, after, find, index_of, primary_axes, secondary_axes};
 use super::looks::{DATA_LABELS, ERROR_BARS, TRENDLINE_LABEL};
@@ -79,6 +81,7 @@ const POINT: &[&str] = &[
     "pictureOptions",
     "extLst",
 ];
+const MARKER: &[&str] = &["symbol", "size", "spPr", "extLst"];
 const ENTRY: &[&str] = &["idx", "delete", "txPr", "extLst"];
 const TRENDLINE: &[&str] = &[
     "name",
@@ -262,6 +265,17 @@ fn reached(kids: &[Child], steps: &[Step], chart: &Chart) -> Option<String> {
 /// Puts a label of its own for `point` among `kids`, those of a series'
 /// `dLbls`, saying what the others do; where it is.
 fn add_label(kids: &mut Vec<Child>, point: u32) -> usize {
+    let label = new_label(kids, point);
+    let before =
+        |k: &Child| local(&k.name) == "dLbl" && index_of(&k.xml).is_some_and(|index| index < point);
+    let at = kids.iter().rposition(before).map_or(0, |i| i + 1);
+    kids.insert(at, label);
+    at
+}
+
+/// A label for `point` of the series whose labels `kids` are, saying what
+/// the others do.
+pub(super) fn new_label(kids: &[Child], point: u32) -> Child {
     let same: String = kids
         .iter()
         .filter(|k| {
@@ -273,11 +287,7 @@ fn add_label(kids: &mut Vec<Child>, point: u32) -> usize {
         .collect();
     let prefix = prefix(kids);
     let xml = format!(r#"<{prefix}:dLbl><{prefix}:idx val="{point}"/>{same}</{prefix}:dLbl>"#);
-    let before =
-        |k: &Child| local(&k.name) == "dLbl" && index_of(&k.xml).is_some_and(|index| index < point);
-    let at = kids.iter().rposition(before).map_or(0, |i| i + 1);
-    kids.insert(at, child(&format!("{prefix}:dLbl"), xml));
-    at
+    child(&format!("{prefix}:dLbl"), xml)
 }
 
 /// The elements `names` of `kids`, one after another.
@@ -292,7 +302,19 @@ fn of(kids: &[Child], names: &[&str]) -> String {
 /// series' `ser`, as Excel does before it gives the point its own; where
 /// it is.
 fn add_point(kids: &mut Vec<Child>, point: u32) -> usize {
-    let c = prefix(kids).to_owned();
+    let new = new_point(kids, point);
+    let start = SERIES.iter().position(|n| *n == "dPt").unwrap_or(0);
+    let start = after(kids, &SERIES[..start], 0);
+    let before =
+        |k: &Child| local(&k.name) == "dPt" && index_of(&k.xml).is_some_and(|index| index < point);
+    let at = kids.iter().rposition(before).map_or(start, |i| i + 1);
+    kids.insert(at, new);
+    at
+}
+
+/// The point [`add_point`] puts in.
+fn new_point(kids: &[Child], point: u32) -> Child {
+    let c = prefix(kids);
     let invert = match find(kids, "invertIfNegative") {
         Some(_) => format!(r#"<{c}:invertIfNegative val="0"/>"#),
         None => String::new(),
@@ -301,13 +323,66 @@ fn add_point(kids: &mut Vec<Child>, point: u32) -> usize {
     let xml = format!(
         r#"<{c}:dPt><{c}:idx val="{point}"/>{invert}<{c}:bubble3D val="0"/>{look}</{c}:dPt>"#
     );
-    let start = SERIES.iter().position(|n| *n == "dPt").unwrap_or(0);
-    let start = after(kids, &SERIES[..start], 0);
-    let before =
-        |k: &Child| local(&k.name) == "dPt" && index_of(&k.xml).is_some_and(|index| index < point);
-    let at = kids.iter().rposition(before).map_or(start, |i| i + 1);
-    kids.insert(at, child(&format!("{c}:dPt"), xml));
-    at
+    child(&format!("{c}:dPt"), xml)
+}
+
+/// Changes the points or the labels (`name`) of the indices `formats` has
+/// among `kids`, those of a series' `ser` or `dLbls`, with `change`, and
+/// puts in those that are not there, as `new` makes them, at `start`: in
+/// one go, as there can be very many.
+fn change_numbered(
+    kids: &mut Vec<Child>,
+    (name, start): (&str, usize),
+    formats: &HashMap<u32, &PartFormat>,
+    new: &dyn Fn(&[Child], u32) -> Child,
+    change: &dyn Fn(&mut Vec<Child>, &PartFormat),
+) {
+    let is = |k: &Child| local(&k.name) == name;
+    let at = kids.iter().position(is).unwrap_or(start);
+    let mut single: Vec<(Option<u32>, Child)> = Vec::new();
+    kids.retain(|k| {
+        if is(k) {
+            single.push((index_of(&k.xml), k.clone()));
+        }
+        !is(k)
+    });
+    let known: HashSet<u32> = single.iter().filter_map(|(index, _)| *index).collect();
+    let mut added: Vec<u32> = formats.keys().copied().collect();
+    added.retain(|index| !known.contains(index));
+    if !added.is_empty() {
+        single.extend(added.into_iter().map(|n| (Some(n), new(kids, n))));
+        single.sort_by_key(|(index, _)| *index);
+    }
+    let mut done = HashSet::new();
+    for (index, el) in &mut single {
+        // Of two of one index the first is the one that is seen to.
+        let Some(format) = index
+            .filter(|n| done.insert(*n))
+            .and_then(|n| formats.get(&n))
+        else {
+            continue;
+        };
+        let mut parts = children(&el.xml);
+        change(&mut parts, format);
+        if let Some(xml) = rebuilt(&el.xml, &parts) {
+            el.xml = xml;
+        }
+    }
+    kids.splice(at..at, single.into_iter().map(|(_, k)| k));
+}
+
+/// Gives the element of children `kids` the shape `format` says.
+fn put_shape(
+    kids: &mut Vec<Child>,
+    format: &PartFormat,
+    order: &[&str],
+    accents: &[u32; 6],
+    decls: &str,
+) {
+    let was = find(kids, "spPr").map(|i| kids[i].xml.clone());
+    if let Some(sp) = shape(was.as_deref(), format, accents, decls) {
+        put(kids, &["spPr"], &[child("c:spPr", sp)], order, "");
+    }
 }
 
 /// Puts entry `n` of the legend among `kids`, those of the `legend`, its
@@ -325,20 +400,24 @@ fn add_entry(kids: &mut Vec<Child>, n: u32) -> usize {
     at
 }
 
-/// Gives the label at `at` among `kids`, those of a series' `dLbls`, the
-/// look of the others where it says none of its own.
-fn dress_label(kids: &mut [Child], at: usize) {
-    let mut own = children(&kids[at].xml);
-    let theirs: Vec<Child> = ["spPr", "txPr"]
-        .iter()
-        .filter(|name| find(&own, name).is_none())
+/// The look the labels of a series have, `kids` those of its `dLbls`.
+fn looks_of(kids: &[Child]) -> Vec<Child> {
+    let looks = ["spPr", "txPr"].iter();
+    looks
         .filter_map(|name| Some(kids[find(kids, name)?].clone()))
+        .collect()
+}
+
+/// Gives a label, its children `own`, the look of the others (`theirs`)
+/// where it says none of its own.
+fn dress_label(own: &mut Vec<Child>, theirs: &[Child]) {
+    let theirs: Vec<Child> = theirs
+        .iter()
+        .filter(|k| find(own, local(&k.name)).is_none())
+        .cloned()
         .collect();
     let missing: Vec<&str> = theirs.iter().map(|k| local(&k.name)).collect();
-    put(&mut own, &missing, &theirs, ONE_LABEL, "");
-    if let Some(xml) = rebuilt(&kids[at].xml, &own) {
-        kids[at].xml = xml;
-    }
+    put(own, &missing, &theirs, ONE_LABEL, "");
 }
 
 /// `kids` with the children of the element `steps` lead to changed by
@@ -360,10 +439,10 @@ pub(super) fn changed(
         (None, Step::Entry(n)) => add_entry(kids, n),
         (None, _) => return false,
     };
-    if let Step::Dressed(_) = first {
-        dress_label(kids, at);
-    }
     let mut inner = children(&kids[at].xml);
+    if let Step::Dressed(_) = first {
+        dress_label(&mut inner, &looks_of(kids));
+    }
     if !changed(&mut inner, rest, chart, change) {
         return false;
     }
@@ -381,6 +460,14 @@ pub(super) fn changed(
 fn color(ink: &Ink) -> String {
     match &ink.theme {
         Some(theme) => paint_xml(theme),
+        None if ink.alpha < 1. => format!(
+            concat!(
+                r#"<a:solidFill><a:srgbClr val="{:06X}"><a:alpha val="{}"/>"#,
+                "</a:srgbClr></a:solidFill>"
+            ),
+            ink.rgb & 0xFF_FFFF,
+            (f64::from(ink.alpha) * 100.).round() as i64 * 1000,
+        ),
         None => format!(
             r#"<a:solidFill><a:srgbClr val="{:06X}"/></a:solidFill>"#,
             ink.rgb & 0xFF_FFFF
@@ -568,6 +655,16 @@ fn shape(sp: Option<&str>, format: &PartFormat, accents: &[u32; 6], decls: &str)
         let at = after(&kids, &geometry, 0);
         set_fill(&mut kids, fill.as_ref(), at, decls);
     }
+    if let Some(fade) = &format.gradient {
+        forget_fill(&mut kids);
+        let at = after(&kids, &geometry, 0);
+        let was = kids.iter().position(|k| FILLS.contains(&local(&k.name)));
+        if let Some(was) = was {
+            kids.remove(was);
+        }
+        let xml = declared(&gradient_text(&fade.gradient), decls);
+        kids.insert(was.unwrap_or(at), child("a:gradFill", xml));
+    }
     if format.line.is_some() || format.weight.is_some() || format.dash.is_some() {
         match &format.line {
             Some(None) => keep_line(&mut kids, accents, decls),
@@ -583,7 +680,148 @@ fn shape(sp: Option<&str>, format: &PartFormat, accents: &[u32; 6], decls: &str)
             }
         }
     }
+    if format.shadow.is_some() || format.glow.is_some() {
+        effects(&mut kids, format, decls);
+    }
     rebuilt(&xml, &kids)
+}
+
+/// A shadow before its numbers are set.
+const NEW_SHADOW: &str = r#"<a:outerShdw blurRad="0" dist="0" dir="0" rotWithShape="0"/>"#;
+
+/// The order of an `effectLst`.
+const EFFECTS: &[&str] = &[
+    "blur",
+    "fillOverlay",
+    "glow",
+    "innerShdw",
+    "outerShdw",
+    "prstShdw",
+    "reflection",
+    "softEdge",
+];
+
+/// The children `kids` of an `spPr` with the shadow and the glow `format`
+/// says; what other effects there are stay.
+fn effects(kids: &mut Vec<Child>, format: &PartFormat, decls: &str) {
+    let was = find(kids, "effectLst");
+    let mut list = was.map(|i| children(&kids[i].xml)).unwrap_or_default();
+    let emu = |points: f32| ((f64::from(points) * 12_700.).round() as i64).to_string();
+    let shade = |ink: &Ink| {
+        let fill = color(ink);
+        let inner = fill.strip_prefix("<a:solidFill>").unwrap_or_default();
+        inner
+            .strip_suffix("</a:solidFill>")
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let add = |list: &mut Vec<Child>, name: &str, xml: String| {
+        let end = EFFECTS.iter().position(|n| *n == name).unwrap_or(0);
+        let at = after(list, &EFFECTS[..end], 0);
+        list.insert(at, child(&format!("a:{name}"), declared(&xml, decls)));
+    };
+    if let Some(glow) = &format.glow {
+        list.retain(|k| local(&k.name) != "glow");
+        if let Some((ink, reach)) = glow {
+            let xml = format!(r#"<a:glow rad="{}">{}</a:glow>"#, emu(*reach), shade(ink));
+            add(&mut list, "glow", xml);
+        }
+    }
+    if let Some(shadow) = &format.shadow {
+        // One of another size or slant keeps those.
+        let old = find(&list, "outerShdw").and_then(|i| Tag::parse(&list[i].xml));
+        list.retain(|k| !matches!(local(&k.name), "innerShdw" | "outerShdw" | "prstShdw"));
+        if let Some(cast) = shadow {
+            let new = || Tag::parse(NEW_SHADOW);
+            if let Some(mut tag) = old.or_else(new) {
+                let angle = f64::from(cast.angle).rem_euclid(360.) * 60_000.;
+                tag.set("blurRad", emu(cast.blur));
+                tag.set("dist", emu(cast.distance));
+                tag.set("dir", (angle.round() as i64).to_string());
+                add(&mut list, "outerShdw", tag.to_xml(&shade(&cast.ink)));
+            }
+        }
+    }
+    let inner: String = list.iter().map(|k| k.xml.as_str()).collect();
+    let xml = match inner.is_empty() {
+        true => "<a:effectLst/>".to_owned(),
+        false => format!("<a:effectLst>{inner}</a:effectLst>"),
+    };
+    let el = child("a:effectLst", declared(&xml, decls));
+    match was {
+        Some(i) => kids[i] = el,
+        None => {
+            kids.retain(|k| local(&k.name) != "effectDag");
+            let before = [&["xfrm", "custGeom", "prstGeom"][..], &FILLS[..], &["ln"]].concat();
+            let at = after(kids, &before, 0);
+            kids.insert(at, el);
+        }
+    }
+}
+
+/// A marker as Excel gives a line one, in the colour `made`, a fill.
+pub(super) fn new_marker(made: &str, decls: &str) -> String {
+    let marker = format!(
+        concat!(
+            r#"<c:marker><c:symbol val="circle"/><c:size val="5"/><c:spPr>{made}"#,
+            r#"<a:ln w="9525">{made}</a:ln><a:effectLst/></c:spPr></c:marker>"#
+        ),
+        made = made
+    );
+    declared(&marker, decls)
+}
+
+/// The children `kids` of a series' `ser` with its markers as `format`
+/// says: `made` is the colour of those Excel gives a line that has none.
+fn markers(
+    kids: &mut Vec<Child>,
+    format: &MarkerFormat,
+    made: &str,
+    accents: &[u32; 6],
+    decls: &str,
+) {
+    let was = find(kids, "marker");
+    let there = was.map(|i| children(&kids[i].xml)).filter(|parts| {
+        let symbol = find(parts, "symbol").and_then(|i| super::val_of(&parts[i].xml));
+        symbol.as_deref() != Some("none")
+    });
+    let mut parts = there.unwrap_or_else(|| children(&new_marker(made, decls)));
+    let mut say = |name: &str, value: String, before: &[&str]| {
+        let xml = declared(&format!(r#"<c:{name} val="{value}"/>"#), decls);
+        let el = child(&format!("c:{name}"), xml);
+        match find(&parts, name) {
+            Some(i) => parts[i] = el,
+            None => {
+                let at = after(&parts, before, 0);
+                parts.insert(at, el);
+            }
+        }
+    };
+    if let Some(kind) = format.kind {
+        say("symbol", kind.name().to_owned(), &[]);
+    }
+    if let Some(size) = format.size {
+        let size = size.round().clamp(2., 72.) as u32;
+        say("size", size.to_string(), &["symbol"]);
+    }
+    let look = format.shape();
+    if look.shapes() {
+        let sp = find(&parts, "spPr");
+        let shape = shape(sp.map(|i| parts[i].xml.as_str()), &look, accents, decls);
+        // Nothing is kept of what a marker had before.
+        let shape = shape.and_then(|xml| {
+            let mut kids = children(&xml);
+            forget_fill(&mut kids);
+            forget_line(&mut kids);
+            rebuilt(&xml, &kids)
+        });
+        if let Some(xml) = shape {
+            put(&mut parts, &["spPr"], &[child("c:spPr", xml)], MARKER, "");
+        }
+    }
+    let inner: String = parts.iter().map(|k| k.xml.as_str()).collect();
+    let el = declared(&format!("<c:marker>{inner}</c:marker>"), decls);
+    put(kids, &["marker"], &[child("c:marker", el)], SERIES, "");
 }
 
 /// A run's properties (`a:defRPr`, `a:rPr`) with what `format` says of
@@ -678,40 +916,81 @@ const PLAIN_TEXT: &str = concat!(
     r#"<a:endParaRPr lang="en-US"/></a:p></c:txPr>"#
 );
 
+/// `xml`, text or its properties, turned so many degrees clockwise.
+fn turned(xml: &str, degrees: Option<f32>) -> String {
+    let open = xml.find("<a:bodyPr");
+    let end = open.and_then(|at| Some(at + xml[at..].find('>')? + 1));
+    let (Some(degrees), Some(open), Some(end)) = (degrees, open, end) else {
+        return xml.to_owned();
+    };
+    let Some(mut tag) = Tag::parse(&xml[open..end]) else {
+        return xml.to_owned();
+    };
+    let turn = (f64::from(degrees.clamp(-90., 90.)) * 60_000.).round() as i64;
+    tag.set("rot", turn.to_string());
+    // Letters one under another are not turned as well.
+    if tag.get("vert").is_some_and(|vert| vert != "horz") {
+        tag.set("vert", "horz".to_owned());
+    }
+    let body = match xml[..end].ends_with("/>") {
+        true => tag.to_xml(""),
+        false => {
+            let whole = tag.to_xml("-");
+            whole[..whole.find('>').map_or(0, |i| i + 1)].to_owned()
+        }
+    };
+    format!("{}{body}{}", &xml[..open], &xml[end..])
+}
+
 /// The children of a part's element with what `format` says of its text:
 /// in its text properties and, for a title that says its text itself, in
 /// that text.
 fn letters(kids: &mut Vec<Child>, order: &[&str], format: &PartFormat, decls: &str) {
+    // A title whose text is typed in it takes its look from that text.
+    if let Some(i) = find(kids, "tx")
+        && let Some(tx) = with_run_look(&kids[i].xml)
+    {
+        kids[i].xml = tx;
+    }
     let mut found = 0;
     for name in ["tx", "txPr"] {
         if let Some(i) = find(kids, name) {
             let (xml, count) = runs(&kids[i].xml, format);
-            kids[i].xml = xml;
+            kids[i].xml = turned(&xml, format.turn);
             found += count;
         }
     }
-    // A title whose text is typed in it takes its look from that text.
-    let typed = find(kids, "tx").is_some_and(|i| kids[i].xml.contains(":rich"));
     if found == 0 {
-        let (xml, _) = runs(PLAIN_TEXT, format);
-        if typed {
-            // Its runs say nothing of how they look: the paragraphs do.
-            if let Some(i) = find(kids, "tx") {
-                let props = xml
-                    .find("<a:pPr>")
-                    .zip(xml.find("</a:pPr>"))
-                    .map(|(from, to)| &xml[from..to + "</a:pPr>".len()]);
-                if let Some(props) = props {
-                    kids[i].xml = kids[i]
-                        .xml
-                        .replace("<a:p><a:r>", &format!("<a:p>{props}<a:r>"));
-                }
-            }
-        } else {
-            let el = child("c:txPr", declared(&xml, decls));
-            put(kids, &["txPr"], &[el], order, "");
+        let (xml, _) = runs(&turned(PLAIN_TEXT, format.turn), format);
+        let el = child("c:txPr", declared(&xml, decls));
+        put(kids, &["txPr"], &[el], order, "");
+    }
+}
+
+/// `tx`, a text typed in a part, with a place in each of its paragraphs
+/// for how their runs look (`a:defRPr`), which those take that say nothing
+/// of it themselves; `None` for a text that is a cell's.
+fn with_run_look(tx: &str) -> Option<String> {
+    let mut kids = children(tx);
+    let rich = find(&kids, "rich")?;
+    let mut parts = children(&kids[rich].xml);
+    for p in parts.iter_mut().filter(|k| k.name == "a:p") {
+        let mut runs = children(&p.xml);
+        let pr = find(&runs, "pPr").unwrap_or_else(|| {
+            runs.insert(0, child("a:pPr", "<a:pPr/>".to_owned()));
+            0
+        });
+        let mut said = children(&runs[pr].xml);
+        if find(&said, "defRPr").is_none() {
+            // It comes last but for the extensions.
+            let at = find(&said, "extLst").unwrap_or(said.len());
+            said.insert(at, child("a:defRPr", "<a:defRPr/>".to_owned()));
+            runs[pr].xml = rebuilt(&runs[pr].xml, &said)?;
+            p.xml = rebuilt(&p.xml, &runs)?;
         }
     }
+    kids[rich].xml = rebuilt(&kids[rich].xml, &parts)?;
+    rebuilt(tx, &kids)
 }
 
 /// The look Excel gives a part of `chart` its style says nothing of when
@@ -728,6 +1007,49 @@ fn default_look(chart: &Chart, part: Part) -> Option<String> {
         ),
         _ => return None,
     })
+}
+
+/// The colour the series of `index` is drawn in, as a fill.
+pub(super) fn drawn_fill(chart: &Chart, index: u32) -> String {
+    let at = chart.series_at(index);
+    let color = at.map(|(p, n)| {
+        let plot = &chart.plots[p];
+        chart.drawn_color(plot, &plot.series[n])
+    });
+    match color {
+        Some(rgb) if rgb != chart.automatic_color(index) => {
+            super::edits::solid(rgb, &chart.accents)
+        }
+        _ => super::edits::toned(chart.automatic_tone(index)),
+    }
+}
+
+/// Says of a plot of lines that it has markers, as Excel does once one of
+/// its series has: `kids` are the plot's. Not where another series would
+/// take them, one that does not say.
+fn mark_plot(kids: &mut Vec<Child>, chart: &Chart, index: u32, decls: &str) {
+    let lines = chart
+        .series_at(index)
+        .is_some_and(|(plot, _)| matches!(chart.plots[plot].kind, PlotKind::Line { .. }));
+    let mut series = kids.iter().filter(|k| local(&k.name) == "ser");
+    if !lines
+        || find(kids, "marker").is_some()
+        || !series.all(|k| find(&children(&k.xml), "marker").is_some())
+    {
+        return;
+    }
+    let before = [
+        "grouping",
+        "varyColors",
+        "ser",
+        "dLbls",
+        "dropLines",
+        "hiLowLines",
+        "upDownBars",
+    ];
+    let at = after(kids, &before, 0);
+    let el = declared(r#"<c:marker val="1"/>"#, decls);
+    kids.insert(at, child("c:marker", el));
 }
 
 /// The text typed in the title `kids` are the children of, in the look
@@ -815,10 +1137,44 @@ pub(super) fn apply(
         })
         .flatten();
     let mut any = false;
+    // The points and the labels of each series that are not put back in
+    // their style.
+    let mut points: HashMap<u32, HashMap<u32, &PartFormat>> = HashMap::new();
+    let mut labels: HashMap<u32, HashMap<u32, &PartFormat>> = HashMap::new();
+    for (part, format) in &chart.formats {
+        let (of, series, point) = match part {
+            Part::Point { series, point } => (&mut points, series, point),
+            Part::DataLabel { series, point } => (&mut labels, series, point),
+            _ => continue,
+        };
+        if !format.reset {
+            of.entry(*series).or_default().insert(*point, format);
+        }
+    }
     for (part, format) in &chart.formats {
         let Some((mut steps, order)) = way(*part) else {
             continue;
         };
+        if let Part::Point { series, .. } = part
+            && !format.reset
+        {
+            if let Some(of) = points.remove(series) {
+                steps.pop();
+                any |= changed(&mut doc.children, &steps, chart, &|kids| {
+                    let start = SERIES.iter().position(|n| *n == "dPt").unwrap_or(0);
+                    let start = after(kids, &SERIES[..start], 0);
+                    let change = |kids: &mut Vec<Child>, format: &PartFormat| {
+                        put_shape(kids, format, order, &chart.accents, decls);
+                    };
+                    change_numbered(kids, ("dPt", start), &of, &new_point, &change);
+                });
+            }
+            continue;
+        }
+        // After the others, whose look they start from.
+        if matches!(part, Part::DataLabel { .. }) && !format.reset {
+            continue;
+        }
         if let Some(last) = steps.last_mut()
             && let Step::Label(point) = *last
         {
@@ -858,14 +1214,48 @@ pub(super) fn apply(
                 }
             }
             if format.shapes() {
-                let was = find(kids, "spPr").map(|i| kids[i].xml.clone());
-                if let Some(sp) = shape(was.as_deref(), format, &chart.accents, decls) {
-                    put(kids, &["spPr"], &[child("c:spPr", sp)], order, "");
-                }
+                put_shape(kids, format, order, &chart.accents, decls);
             }
             if format.letters() {
                 letters(kids, order, format, decls);
             }
+            if let (Part::Series(index), true) = (part, format.marker != MarkerFormat::default()) {
+                let made = drawn_fill(chart, *index);
+                markers(kids, &format.marker, &made, &chart.accents, decls);
+            }
+        });
+        if let Part::Series(index) = part
+            && format.marker != MarkerFormat::default()
+        {
+            changed(
+                &mut doc.children,
+                &steps[..steps.len() - 1],
+                chart,
+                &|kids| {
+                    mark_plot(kids, chart, *index, decls);
+                },
+            );
+        }
+    }
+    for (series, of) in labels {
+        // Any point: the way to them all.
+        let one = Part::DataLabel { series, point: 0 };
+        let Some((mut steps, order)) = way(one) else {
+            continue;
+        };
+        steps.pop();
+        any |= changed(&mut doc.children, &steps, chart, &|kids| {
+            let theirs = looks_of(kids);
+            let change = |kids: &mut Vec<Child>, format: &PartFormat| {
+                dress_label(kids, &theirs);
+                if format.shapes() {
+                    put_shape(kids, format, order, &chart.accents, decls);
+                }
+                if format.letters() {
+                    letters(kids, order, format, decls);
+                }
+            };
+            change_numbered(kids, ("dLbl", 0), &of, &new_label, &change);
         });
     }
     any.then(|| doc.to_xml())

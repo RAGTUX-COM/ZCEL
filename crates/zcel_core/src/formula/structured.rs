@@ -128,6 +128,104 @@ pub fn map_structured(src: &str, f: &mut dyn FnMut(&StructuredRef) -> Option<Str
     out
 }
 
+/// `src` with the names of tables standing alone (`SUM(Sales)`) replaced by
+/// what `f` makes of them (`None` leaves one as written), with the sheet
+/// before one (`Sheet1!Sales`), which says nothing. `f` is given every name
+/// that is not called, followed by brackets, or one the formula gives in a
+/// LET or LAMBDA. Text that does not tokenize is returned unchanged.
+pub fn map_table_names(src: &str, f: &mut dyn FnMut(&str) -> Option<String>) -> String {
+    let Ok(tokens) = tokenize(src) else {
+        return src.to_owned();
+    };
+    let own = given_names(&tokens);
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    for (i, (token, start, end)) in tokens.iter().enumerate() {
+        let Token::Ident(name) = token else {
+            continue;
+        };
+        if matches!(
+            tokens.get(i + 1),
+            Some((Token::LParen | Token::Bracket(_), _, _))
+        ) || own.iter().any(|o| o.eq_ignore_ascii_case(name))
+        {
+            continue;
+        }
+        if let Some(text) = f(name) {
+            let start = match i.checked_sub(1).map(|i| &tokens[i]) {
+                Some((Token::Sheet(_), sheet, _)) => *sheet,
+                _ => *start,
+            };
+            out.push_str(&src[copied..start]);
+            out.push_str(&text);
+            copied = *end;
+        }
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
+/// The names a formula's LETs and LAMBDAs give: every other argument of a
+/// LET, and those of a LAMBDA, that is a name alone and not the last.
+fn given_names(tokens: &[(Token, usize, usize)]) -> Vec<&str> {
+    let mut out = Vec::new();
+    // For each bracket open, whether it is of a LET (`true`) or a LAMBDA,
+    // and the argument it is at.
+    let mut open: Vec<(Option<bool>, usize)> = Vec::new();
+    for (i, (token, _, _)) in tokens.iter().enumerate() {
+        match token {
+            Token::LParen => {
+                let of = match i.checked_sub(1).map(|i| &tokens[i].0) {
+                    Some(Token::Ident(n)) if n.eq_ignore_ascii_case("LET") => Some(true),
+                    Some(Token::Ident(n)) if n.eq_ignore_ascii_case("LAMBDA") => Some(false),
+                    _ => None,
+                };
+                open.push((of, 0));
+            }
+            Token::RParen => {
+                open.pop();
+            }
+            Token::Comma => {
+                if let Some((_, at)) = open.last_mut() {
+                    *at += 1;
+                }
+            }
+            Token::Ident(name) => {
+                let given = match open.last() {
+                    Some((Some(true), at)) => at % 2 == 0,
+                    Some((Some(false), _)) => true,
+                    _ => false,
+                };
+                let alone = matches!(
+                    tokens[i - usize::from(i > 0)].0,
+                    Token::LParen | Token::Comma
+                ) && matches!(tokens.get(i + 1), Some((Token::Comma, _, _)));
+                if given && alone {
+                    out.push(name.as_str());
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Formula text from a file with a table's data, `Sales[]` there, written
+/// as Excel shows it: `Sales`.
+pub fn tables_from_file(src: &str) -> String {
+    if !src.contains("[]") {
+        return src.to_owned();
+    }
+    map_structured(src, &mut |sref| {
+        let table = sref.table.as_ref()?;
+        let all = StructuredRef {
+            table: Some(table.clone()),
+            ..StructuredRef::default()
+        };
+        (*sref == all).then(|| table.clone())
+    })
+}
+
 /// Formula text with its structured references in the form files store:
 /// each names its table (`table` for those that name none, the one around
 /// the formula) and `@` is written `#This Row`.
@@ -224,6 +322,34 @@ mod tests {
             "Sales[[#This Row],[Unit Price]]"
         );
         assert_eq!(structured_to_file("[@]", Some("T")), "T[#This Row]");
+    }
+
+    #[test]
+    fn a_tables_name_alone_is_found() {
+        let to_file = |src: &str| {
+            map_table_names(src, &mut |n| {
+                n.eq_ignore_ascii_case("sales").then(|| "Sales[]".into())
+            })
+        };
+        for (src, file) in [
+            ("SUM(sales)", "SUM(Sales[])"),
+            ("Sheet1!Sales", "Sales[]"),
+            ("'My Sheet'!Sales*2", "Sales[]*2"),
+            ("Sales:A1", "Sales[]:A1"),
+            (
+                "\"Sales\"&Sales[Q1]&Sales(1)",
+                "\"Sales\"&Sales[Q1]&Sales(1)",
+            ),
+            ("LET(x,Sales,SUM(x))", "LET(x,Sales[],SUM(x))"),
+            ("LET(Sales,1,Sales+2)", "LET(Sales,1,Sales+2)"),
+            ("LAMBDA(Sales,Sales+2)(1)", "LAMBDA(Sales,Sales+2)(1)"),
+            ("LAMBDA(x,Sales)(1)", "LAMBDA(x,Sales[])(1)"),
+            ("SUM(Sales", "SUM(Sales[]"),
+        ] {
+            assert_eq!(to_file(src), file, "{src}");
+        }
+        assert_eq!(tables_from_file("SUM(Sales[])*2"), "SUM(Sales)*2");
+        assert_eq!(tables_from_file("A[]+\"[]\"+B[Q]"), "A+\"[]\"+B[Q]");
         // Outside a table a bare bracket stays as typed.
         assert_eq!(structured_to_file("[Q1]", None), "[Q1]");
     }

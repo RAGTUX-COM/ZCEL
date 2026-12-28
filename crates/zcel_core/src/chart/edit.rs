@@ -410,7 +410,10 @@ impl Chart {
         let shape = |s: &Series, varies: bool, lined: bool| {
             let has = |s: &Option<Source>| s.as_ref().map(|s| s.formula.is_some());
             // Slices Excel writes out in the palette's colours are none
-            // of their own either.
+            // of their own either, nor is a bar in the colour of its
+            // series.
+            let theirs = s.fill.or(s.line);
+            let theirs = theirs.unwrap_or_else(|| self.automatic_color(s.index));
             let count = s.values.as_ref().map_or(0, |v| v.cached.len() as u32).max(
                 s.point_fills
                     .iter()
@@ -423,7 +426,10 @@ impl Chart {
                 .iter()
                 .copied()
                 .filter(|(i, c)| {
-                    !varies || *c != self.automatic_point_tone(*i, count).rgb(&self.accents)
+                    *c != match varies {
+                        true => self.automatic_point_tone(*i, count).rgb(&self.accents),
+                        false => theirs,
+                    }
                 })
                 .collect();
             // A colour that is the series' automatic one is no colour of
@@ -632,7 +638,7 @@ impl Chart {
     /// colour) and the look of the series before it, and reads the same
     /// categories; what it reads is left to set.
     pub fn add_series(&mut self) -> usize {
-        self.keeping_title(Self::put_series)
+        self.keeping_title(|chart| chart.keeping_entries(Self::put_series))
     }
 
     fn put_series(&mut self) -> usize {
@@ -674,7 +680,7 @@ impl Chart {
     /// too, unless it is the last. The others keep their indexes, and so
     /// their colours, as in Excel. `false` if there is no such series.
     pub fn remove_series(&mut self, n: usize) -> bool {
-        self.keeping_title(|chart| chart.take_series(n))
+        self.keeping_title(|chart| chart.keeping_entries(|chart| chart.take_series(n)))
     }
 
     fn take_series(&mut self, n: usize) -> bool {
@@ -979,6 +985,28 @@ impl Book {
     pub fn chart_formula_reads_cells(&self, sheet: SheetId, formula: &str) -> bool {
         self.chart_ranges(sheet, formula)
             .is_some_and(|ranges| !ranges.is_empty())
+    }
+
+    /// `formula`, typed on `sheet`, with the sheet of what it names, as a
+    /// chart's formulas have it: Excel follows the cells of no other. The
+    /// cells for a name; `None` for one that reads none.
+    pub fn chart_formula_in_full(&self, sheet: SheetId, formula: &str) -> Option<String> {
+        let ranges = self.chart_ranges(sheet, formula)?;
+        if formula.contains('!') && !ranges.is_empty() {
+            return Some(formula.to_owned());
+        }
+        let ranges: Vec<String> = ranges
+            .into_iter()
+            .map(|(sheet, range)| {
+                let sheet = quote_sheet_name(self.sheet_name(sheet));
+                format!("{sheet}!{}", absolute_range(range))
+            })
+            .collect();
+        match ranges.as_slice() {
+            [] => None,
+            [one] => Some(one.clone()),
+            _ => Some(format!("({})", ranges.join(","))),
+        }
     }
 
     /// Whether a chart formula reads cells along one row.
@@ -1636,6 +1664,14 @@ mod tests {
         );
         assert!(book.chart_formula_reads_cells(S, "Sheet1!$B$2:$B$9"));
         assert!(!book.chart_formula_reads_cells(S, "SUM(1,2)"));
+        let full = |typed: &str| book.chart_formula_in_full(S, typed);
+        assert_eq!(full("B2:B9").as_deref(), Some("Sheet1!$B$2:$B$9"));
+        assert_eq!(full("Sheet1!B2").as_deref(), Some("Sheet1!B2"));
+        assert_eq!(
+            full("(A1,B2:B9)").as_deref(),
+            Some("(Sheet1!$A$1,Sheet1!$B$2:$B$9)")
+        );
+        assert_eq!(full("SUM(1,2)"), None);
     }
 
     /// A column chart with a line on a secondary axis, the first series

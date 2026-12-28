@@ -75,7 +75,7 @@ impl GridState {
         match search.replacement(&self.book, sheet, at, with) {
             Some(Ok(new)) if Some(new.as_str()) != self.input(at).as_deref() => {
                 self.clip = None;
-                self.apply(vec![(sheet, at, new)]);
+                self.apply_entry(vec![(sheet, at, new.into())], None);
                 done.cells = 1;
             }
             Some(Err(_)) => done.invalid = 1,
@@ -105,7 +105,8 @@ impl GridState {
         done.cells = edits.len();
         if done.cells > 0 {
             self.clip = None;
-            self.apply(edits);
+            let edits = edits.into_iter().map(|(s, at, new)| (s, at, new.into()));
+            self.apply_entry(edits.collect(), None);
         }
         done
     }

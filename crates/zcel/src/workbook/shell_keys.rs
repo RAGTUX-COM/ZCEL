@@ -222,7 +222,7 @@ impl Workbook {
             // finished or abandoned first.
             Control::Save => self.state.editor().is_none() && !self.final_and_saved(),
             // Undo also abandons an entry in progress.
-            Control::Undo => self.state.can_undo() || self.state.editor().is_some(),
+            Control::Undo => self.state.can_undo(),
             Control::Redo => self.state.can_redo(),
             // A chart sheet has no pages of cells.
             Control::PageLayout | Control::PageBreakPreview => !self.state.on_chart_sheet(),

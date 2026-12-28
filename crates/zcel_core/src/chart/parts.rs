@@ -335,7 +335,15 @@ impl Part {
         }
     }
 
-    /// The index of the series it is of, or a part of.
+    /// The index of the point it is of.
+    pub fn point(self) -> Option<u32> {
+        match self {
+            Self::Point { point, .. } | Self::DataLabel { point, .. } => Some(point),
+            _ => None,
+        }
+    }
+
+    /// The series it is of, by its index.
     pub fn series(self) -> Option<u32> {
         match self {
             Self::Series(series)
@@ -492,6 +500,24 @@ impl Chart {
         })
     }
 
+    /// Whether the title `part` of an axis lies above or below the plot,
+    /// and not up beside it.
+    pub fn lies_level(&self, part: Part) -> bool {
+        let Part::AxisTitle(n) = part else {
+            return false;
+        };
+        let bars = |p: &super::Plot| {
+            matches!(
+                p.kind,
+                PlotKind::Bar {
+                    horizontal: true,
+                    ..
+                }
+            )
+        };
+        matches!(n % 4, 1 | 2) == self.plots.first().is_some_and(bars)
+    }
+
     /// The series of `index`.
     pub fn series_of(&self, index: u32) -> Option<&Series> {
         self.all_series().find(|s| s.index == index)
@@ -510,28 +536,46 @@ impl Chart {
     /// Whether Delete takes `part` away: all but the chart area, which
     /// is the chart itself, the plot area, a point and a legend entry.
     pub fn deletes_part(&self, part: Part) -> bool {
-        !matches!(
-            part,
-            Part::ChartArea | Part::PlotArea | Part::Point { .. } | Part::LegendEntry(_)
-        )
+        !matches!(part, Part::ChartArea | Part::PlotArea)
+            && !(self.is_extended() && matches!(part, Part::Point { .. } | Part::LegendEntry(_)))
+    }
+
+    /// Whether it is of a kind Excel 2016 brought, which has another file.
+    fn is_extended(&self) -> bool {
+        let first = self.plots.first();
+        first.is_some_and(|p| matches!(p.kind, PlotKind::Extended(_)))
     }
 
     /// Takes `part` out of the chart, as Delete does in Excel: a title,
     /// the legend, an axis, its gridlines, a series, its labels (or one
     /// of them), a trendline, error bars, the data table, the lines and
-    /// bars between the series. Says whether that changed the chart.
+    /// bars between the series, an entry of the legend; and with a point
+    /// its whole series. Says whether that changed the chart.
     pub fn delete_part(&mut self, part: Part) -> bool {
+        if !self.deletes_part(part) {
+            return false;
+        }
         let before = self.clone();
         let series = |chart: &mut Self, index: u32, change: &mut dyn FnMut(&mut Series)| {
             let all = chart.plots.iter_mut().flat_map(|p| &mut p.series);
             all.filter(|s| s.index == index).for_each(change);
         };
         match part {
-            Part::ChartArea | Part::PlotArea | Part::Point { .. } | Part::LegendEntry(_) => {}
+            Part::ChartArea | Part::PlotArea => {}
+            Part::LegendEntry(n) => {
+                if let Err(at) = self.legend_hidden.binary_search(&n) {
+                    self.legend_hidden.insert(at, n);
+                }
+                // One that is not there has no look.
+                self.formats.retain(|(p, _)| *p != part);
+            }
             Part::Title => {
                 self.pick_element(ChartElement::Title(None));
             }
-            Part::Legend => self.legend = None,
+            Part::Legend => {
+                self.legend = None;
+                self.legend_hidden.clear();
+            }
             Part::DataTable => self.data_table = None,
             Part::Axis(n) => self.axis_mut(AXES[n % 4]).deleted = true,
             Part::AxisTitle(n) => self.axis_mut(AXES[n % 4]).title = None,
@@ -541,7 +585,7 @@ impl Chart {
             Part::Gridlines { axis, minor: true } => {
                 self.axis_mut(AXES[axis % 4]).minor_gridlines = false;
             }
-            Part::Series(index) => {
+            Part::Series(index) | Part::Point { series: index, .. } => {
                 let n = self.all_series().position(|s| s.index == index);
                 if let Some(n) = n {
                     self.remove_series(n);
@@ -560,6 +604,7 @@ impl Chart {
                 }
             }),
             Part::Trendline { series: index, n } => {
+                let hidden = self.entries_without(index, n);
                 series(self, index, &mut |s| {
                     let mut lines = s.trendlines().to_vec();
                     if (n as usize) < lines.len() {
@@ -568,6 +613,7 @@ impl Chart {
                     }
                 });
                 self.forget_trendline(index, n);
+                self.legend_hidden = hidden;
             }
             Part::TrendlineLabel { series: index, n } => series(self, index, &mut |s| {
                 if let Some(line) = s.detail.trendlines.get_mut(n as usize) {
@@ -591,6 +637,23 @@ impl Chart {
             }
         }
         *self != before
+    }
+}
+
+impl Chart {
+    /// The entries deleted from the legend once trendline `n` of the series
+    /// `index` has gone, whose entry goes with it.
+    fn entries_without(&self, index: u32, n: u32) -> Vec<u32> {
+        let trend = |at: &u32| {
+            matches!(legend::owner(self, *at as usize),
+                Some(legend::Owner::Trendline(s, k)) if (s, k) == (index, n))
+        };
+        let all = self.all_series().map(|s| 1 + s.detail.trendlines.len());
+        let Some(entry) = (0..all.sum::<usize>() as u32).find(trend) else {
+            return self.legend_hidden.clone();
+        };
+        let left = self.legend_hidden.iter().filter(|at| **at != entry);
+        left.map(|at| at - u32::from(*at > entry)).collect()
     }
 }
 
@@ -1398,11 +1461,7 @@ mod tests {
             }]);
         }
         // What cannot be deleted stays.
-        let point = Part::Point {
-            series: 0,
-            point: 0,
-        };
-        for part in [Part::ChartArea, Part::PlotArea, point, Part::LegendEntry(0)] {
+        for part in [Part::ChartArea, Part::PlotArea] {
             assert!(!chart.deletes_part(part));
             assert!(!chart.delete_part(part));
         }
@@ -1459,5 +1518,54 @@ mod tests {
         assert_eq!(before, after);
         // And nothing is kept once it has answered.
         assert!(!noting());
+    }
+
+    #[test]
+    fn an_entry_deleted_from_the_legend_stays_that_of_its_series() {
+        let entries = |chart: &Chart| -> Vec<u32> {
+            let (parts, _) = laid(chart);
+            (0..9)
+                .filter(|n| parts.bounds(Part::LegendEntry(*n)).is_some())
+                .collect()
+        };
+        let mut chart = chart(columns());
+        chart.legend = Some(LegendPos::Right);
+        for s in &mut chart.plots[0].series {
+            s.set_trendlines(vec![Trendline::default()]);
+        }
+        // Two series, then their trendlines.
+        assert_eq!(entries(&chart), [0, 1, 2, 3]);
+        assert!(chart.delete_part(Part::LegendEntry(1)));
+        assert!(!chart.delete_part(Part::LegendEntry(1)), "it went");
+        assert!(chart.delete_part(Part::LegendEntry(3)));
+        assert_eq!(chart.legend_hidden, [1, 3]);
+        assert_eq!(entries(&chart), [0, 2]);
+        assert_eq!(chart.all_series().count(), 2);
+        // A series added comes before the trendlines, as measured in Excel.
+        let mut more = chart.clone();
+        more.add_series();
+        assert_eq!(more.legend_hidden, [1, 4]);
+        // Without the first series those of the second are 0 and 1, and
+        // without its trendline there is one left.
+        let mut less = chart.clone();
+        assert!(less.delete_part(Part::Series(0)));
+        assert_eq!(less.legend_hidden, [0, 1]);
+        assert!(entries(&less).is_empty());
+        assert!(chart.delete_part(Part::Trendline { series: 0, n: 0 }));
+        assert_eq!(chart.legend_hidden, [1, 2]);
+        // A legend that is taken away and put back has them all.
+        assert!(chart.delete_part(Part::Legend));
+        assert!(chart.legend_hidden.is_empty());
+    }
+
+    #[test]
+    fn deleting_a_point_takes_its_series() {
+        let mut chart = chart(columns());
+        let point = Part::Point {
+            series: 0,
+            point: 1,
+        };
+        assert!(chart.delete_part(point));
+        assert_eq!(chart.all_series().map(|s| s.index).collect::<Vec<_>>(), [1]);
     }
 }
