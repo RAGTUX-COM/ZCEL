@@ -795,7 +795,6 @@ actions!(
         FormatAccounting,
         ClearNotes,
         FormatScientific,
-        FormatDate,
         FormatShortDate,
         FormatTime,
         IncreaseDecimal,
@@ -3735,7 +3734,7 @@ impl Workbook {
                     MenuItem::action("Currency", FormatCurrency),
                     MenuItem::action("Percent", FormatPercent),
                     MenuItem::action("Short Date", FormatShortDate),
-                    MenuItem::action("Date", FormatDate),
+                    MenuItem::action("Date", excel_keys::DayMonthYearFormat),
                     MenuItem::action("Time", FormatTime),
                 ],
             }),
@@ -4128,7 +4127,6 @@ impl Workbook {
                 let _ = s.clear_notes();
             },
             FormatScientific => |s| s.set_number_format(NumberFormat::new("0.00E+00")),
-            FormatDate => |s| s.set_number_format(NumberFormat::new("d-mmm-yy")),
             FormatShortDate => |s| s.set_number_format(NumberFormat::new("m/d/yyyy")),
             FormatTime => |s| s.set_number_format(NumberFormat::new("h:mm:ss")),
             IncreaseDecimal => |s| s.change_decimals(1),
@@ -4803,7 +4801,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         ]);
         format_keys!(
             "2", "@" => FormatTime,
-            "3", "#" => FormatDate,
+            "3", "#" => excel_keys::DayMonthYearFormat,
             "4", "$" => FormatCurrency,
         );
     }
@@ -5001,7 +4999,7 @@ fn menus_with(recent: &[std::path::PathBuf]) -> Vec<gpui::Menu> {
                 MenuItem::action("Percent", FormatPercent),
                 MenuItem::action("Scientific", FormatScientific),
                 MenuItem::action("Short Date", FormatShortDate),
-                MenuItem::action("Date", FormatDate),
+                MenuItem::action("Date", excel_keys::DayMonthYearFormat),
                 MenuItem::action("Time", FormatTime),
                 MenuItem::separator(),
                 MenuItem::action("Increase Decimal", IncreaseDecimal),
