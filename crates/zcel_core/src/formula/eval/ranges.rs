@@ -652,16 +652,18 @@ impl Eval<'_> {
     }
 
     fn criterion(&self, arg: &Arg) -> Result<Criterion> {
-        Ok(match self.arg_scalar(arg) {
+        let dates = self.cells.date_system();
+        let test = match self.arg_scalar(arg) {
             Value::Number(n) => Criterion::equal_number(n),
             // An empty criteria cell means 0, as in other spreadsheets.
             Value::Blank | Value::Array(_) => Criterion::equal_number(0.),
             Value::Bool(b) => Criterion::equal_bool(b),
-            Value::Text(t) => Criterion::parse(&t),
+            Value::Text(t) => Criterion::parse(&t, dates),
             Value::Picture(p) => Criterion::equal_picture(p),
             Value::Error(e) => return Err(e),
             Value::Lambda(_) => return Err(CellError::Value),
-        })
+        };
+        Ok(test.counting(dates))
     }
 
     /// SUMIF, SUMIFS, COUNTIF, COUNTIFS, AVERAGEIF and AVERAGEIFS.

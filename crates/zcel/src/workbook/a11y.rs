@@ -83,6 +83,8 @@ pub(super) struct GridNodes {
     /// The cell that has the keyboard (a merged cell's anchor), when it
     /// is on screen.
     pub active: Option<CellRef>,
+    /// Whether the sheet's cells go by row and column number.
+    pub r1c1: bool,
     pub scale: f32,
 }
 
@@ -115,7 +117,11 @@ impl GridNodes {
     /// The AccessKit node for `cell`.
     pub fn node(&self, cell: &CellNode) -> Node {
         let mut node = Node::new(Role::GridCell);
-        node.set_label(cell.at.to_string());
+        node.set_label(if self.r1c1 {
+            format!("R{}C{}", cell.at.row + 1, cell.at.col + 1)
+        } else {
+            cell.at.to_string()
+        });
         node.set_value(cell.text.clone());
         if let Some(formula) = &cell.formula {
             node.set_description(formula.clone());
@@ -146,7 +152,11 @@ impl GridNodes {
         let mut header_row = Node::new(Role::Row);
         for &(col, bounds) in &self.columns {
             let mut header = Node::new(Role::ColumnHeader);
-            header.set_label(column_name(col));
+            header.set_label(if self.r1c1 {
+                (col + 1).to_string()
+            } else {
+                column_name(col)
+            });
             header.set_column_index(col as usize);
             header.set_bounds(self.rect(bounds));
             let header_id = id(Key::ColumnHeader(col));
@@ -231,13 +241,13 @@ pub(super) fn shown_formula(state: &GridState, at: CellRef) -> Option<String> {
             return None;
         }
         let formula = state.input(block.start)?;
-        return Some(format!("{{{}}}", state.shown_input(&formula)));
+        return Some(format!("{{{}}}", state.shown_input(&formula, block.start)));
     }
     if !state.book.is_formula(sheet, at) || state.formula_hidden(at) {
         return None;
     }
     let input = state.input(at)?;
-    Some(state.shown_input(&input).into_owned())
+    Some(state.shown_input(&input, at).into_owned())
 }
 
 /// The nodes for the cells `rows` by `cols` on screen, the cell area's top
@@ -272,6 +282,7 @@ pub(super) fn grid_nodes(
             .collect(),
         rows: Vec::with_capacity(rows.len()),
         active: None,
+        r1c1: state.is_r1c1(),
         scale,
     };
     // A merged cell's bounds are those of its cells on screen.
@@ -465,6 +476,26 @@ mod tests {
         let b = node.bounds().unwrap();
         // Logical pixels scaled to the screen's.
         assert_eq!((b.x0, b.y0, b.x1, b.y1), (20., 40., 148., 80.));
+    }
+
+    #[test]
+    fn in_r1c1_cells_and_columns_read_by_number() {
+        let mut s = GridState::new(zcel_core::Book::new());
+        s.set_viewport(400., 800.);
+        s.set_book_settings(crate::state::BookSettings {
+            style: zcel_core::RefStyle::R1C1,
+            ..s.book_settings()
+        });
+        let (nodes, tree) = tree_of(&s, 2, 3);
+        let node = nodes.node(&cell(1, 2, "40", None));
+        assert_eq!(node.label(), Some("R2C3"));
+        let headers: Vec<&str> = tree
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.role() == Role::ColumnHeader)
+            .filter_map(|(_, n)| n.label())
+            .collect();
+        assert_eq!(headers, ["1", "2", "3"]);
     }
 
     #[test]

@@ -135,7 +135,7 @@ impl Book {
     }
 
     /// The top-left cell of a drawing.
-    fn drawing_cell(&self, sheet: SheetId, anchor: &Anchor) -> CellRef {
+    pub(super) fn drawing_cell(&self, sheet: SheetId, anchor: &Anchor) -> CellRef {
         if let Some(from) = anchor.from() {
             return CellRef::new(from.row, from.col);
         }

@@ -8,7 +8,7 @@ use gpui::{
     Context, Div, FocusHandle, KeyBinding, MenuItem, MouseButton, MouseDownEvent, SharedString,
     Stateful, Window, actions, div, prelude::*, px,
 };
-use zcel_core::{SheetId, TextBuffer};
+use zcel_core::{CellRef, SheetId, TextBuffer};
 
 use super::a11y_shell::{Access, Press, on_expand};
 use super::apply_names::ApplyNames;
@@ -24,6 +24,8 @@ actions!(zcel, [NameManager, DefineName]);
 
 const DIALOG_CONTEXT: &str = "NameManager";
 const ROW_H: f32 = 24.;
+/// Relative references in a name are kept as for a formula in A1.
+const NAME_CELL: CellRef = CellRef::new(0, 0);
 const DROPDOWN_W: f32 = 240.;
 /// The chevron of the name box (10 pixels, 6 from the box's edge).
 const NAME_CHEVRON: f32 = 10.;
@@ -184,16 +186,14 @@ impl Workbook {
     /// the selected name.
     fn start_name_form(&mut self, edit: bool, cx: &mut Context<Self>) {
         self.dialog_keys.enter_field();
-        let locale = self.state.formula_locale();
-        let definition = locale
-            .localize(&self.state.selection_definition())
-            .into_owned();
+        let definition = format!("={}", self.state.selection_definition());
+        let definition = self.state.shown_input(&definition, NAME_CELL).into_owned();
         let dialog = self.names.dialog.as_ref();
         let shown = dialog
             .and_then(|d| d.names.get(d.selected?))
             .map(|n| {
                 self.state
-                    .shown_input(&format!("={}", n.formula))
+                    .shown_input(&format!("={}", n.formula), NAME_CELL)
                     .into_owned()
             })
             .unwrap_or_default();
@@ -214,7 +214,7 @@ impl Workbook {
                 None => NameForm {
                     editing: None,
                     name: TextBuffer::default(),
-                    refers_to: TextBuffer::new(format!("={definition}")),
+                    refers_to: TextBuffer::new(definition),
                     scope: None,
                     comment: String::new(),
                     field: Field::Name,
@@ -232,7 +232,7 @@ impl Workbook {
         // Typed in the formula language, kept in the invariant form.
         let typed = form.refers_to.text().trim();
         let typed = typed.strip_prefix('=').unwrap_or(typed);
-        let refers_to = self.state.typed_input(&format!("={typed}"));
+        let refers_to = self.state.typed_input(&format!("={typed}"), NAME_CELL);
         let refers_to = refers_to.strip_prefix('=').unwrap_or_default().to_owned();
         let (scope, editing) = (form.scope, form.editing.clone());
         if refers_to.trim_start_matches('=').is_empty() {
@@ -565,7 +565,7 @@ impl Workbook {
             .enumerate()
             .map(|(i, n)| {
                 let formula = format!("={}", n.formula);
-                let formula = self.state.shown_input(&formula);
+                let formula = self.state.shown_input(&formula, NAME_CELL);
                 let name = format!("{}, {formula}, {}", n.name, n.scope_label);
                 let selected = d.selected == Some(i);
                 let row = dialog::option(div(), i, name, selected, selected, cx, {
@@ -634,7 +634,7 @@ impl Workbook {
         // a name in Edit Name.
         let refers = chosen.map(|n| {
             let formula = format!("={}", n.formula);
-            self.state.shown_input(&formula).into_owned()
+            self.state.shown_input(&formula, NAME_CELL).into_owned()
         });
         let refers_to = column()
             .mt_1()

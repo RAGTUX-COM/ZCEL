@@ -217,7 +217,7 @@ impl GridState {
             self.book.set_style(sheet, selection, center);
         }
         self.clip = None;
-        self.apply_with(edits, Some(previous));
+        self.apply_inputs_with(edits, Some(previous));
         self.active = selection.start;
         self.anchor = selection.start;
         self.extent = selection.end;
@@ -735,7 +735,7 @@ mod tests {
         s.select(at("A1"), false);
         s.select(at("C2"), true);
         assert_eq!(
-            s.sort_by_active(true),
+            s.sort_by_active(true, false),
             Err(SortError::MergedCells.message())
         );
     }

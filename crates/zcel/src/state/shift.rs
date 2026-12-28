@@ -87,9 +87,13 @@ impl GridState {
             .book
             .plan_shift_cells(self.sheet, band, axis, insert, Inserted::Grow)
             .map_err(|e| e.message())?;
+        let undo_len = self.undo_len();
         self.apply_shift(plan)?;
         if insert {
             self.format_inserted(band, axis);
+        }
+        if insert && axis == Axis::Rows {
+            self.fill_new_rows(band, undo_len);
         }
         Ok(())
     }
@@ -274,7 +278,7 @@ impl GridState {
             .into_iter()
             .map(|(sheet, at, input)| (sheet, at, self.book.rewritten_input(sheet, at, input)))
             .collect();
-        let inverse = self.book.apply_inputs(&inputs);
+        let inverse = self.book.restore_inputs(&inputs);
         self.revision += 1;
         self.clip = None;
         self.push_change(Change {

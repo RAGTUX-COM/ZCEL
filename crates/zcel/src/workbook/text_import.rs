@@ -100,6 +100,8 @@ pub(super) struct TextFiles {
     /// The window's CSV file starts with a UTF-8 byte order mark, which
     /// saving it keeps.
     pub(super) bom: bool,
+    /// The file the dialog shows as it was when it was read for it.
+    pub(super) seen: Option<zcel_io::Stamp>,
 }
 
 impl TextFiles {
@@ -109,6 +111,7 @@ impl TextFiles {
             focus: cx.focus_handle(),
             read_with: None,
             bom: false,
+            seen: None,
         }
     }
 

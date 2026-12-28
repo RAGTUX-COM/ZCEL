@@ -16,6 +16,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   writes into the package it was loaded from, so parts zcel does not
   model (VBA project, charts, pictures, threaded comments, pivot caches,
   printer settings and so on) are copied through unchanged.
+- **Data-loss risk: a file that is gone while it is open.** What zcel does
+  not model it reads from the workbook's file at each save. If that file
+  was deleted or moved, or its drive is away, macros and the like cannot
+  be saved; zcel asks first. Excel holds all of the workbook in memory.
 - **Templates.** A template opened from Explorer or the command line
   starts a new workbook, and one opened with File > Open is the template
   itself, as in Excel. New lists the templates of the folder Custom
@@ -251,6 +255,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   `(5)`, `1 1/2`, `5-Jan-24`. With a decimal comma chosen, Excel also
   reads the commas of a formula among the pieces as decimal ones; zcel
   takes the formula as it is written.
+- **Sort Warning.** zcel asks where Excel 16.0 was seen to, in its own
+  words. Rows of a sheet that is protected are asked about before the
+  sort is refused. A selection that is partly in a table is refused with
+  a message, where Excel greys the commands. A lone column of text whose
+  heading is text too is taken for all data, where Excel finds a heading
+  such as `N` over small letters.
 - **Remove Duplicates** compares text as Windows does for case and for
   the letters checked (ß and ss, æ and ae, œ and oe, the fi ligature,
   final sigma); other letters Windows takes for one another, and accents
@@ -381,6 +391,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     that reads one shows the value the file has.
 - **Other kept content.** `calcChain.xml` is dropped for Excel
   to rebuild. Indexed rich-text run colours are written back as RGB.
+  A link's `display` text, which Excel shows nowhere, goes; so does the
+  mark that a built-in cell style was changed, though not the change.
+  Notes written anew, when a note, or the rows above one, changed, are locked
+  as new ones are.
   Phonetic guides are kept but not shown; their font becomes the
   workbook's first, and a cell's flag to show them is dropped.
 - **Encrypted workbooks** (password to open). zcel opens Agile encryption
@@ -467,18 +481,35 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   UTF-16 and Windows-1252 are offered. Saving writes UTF-8, with or
   without a byte order mark, never the system code page Excel's plain
   CSV type writes. Fields are always loaded as data, never as formulas.
-- **Cell entry.** Typed numbers, dates and times are read as Excel 365
-  reads them in English (United States), whatever the computer's
-  settings. Where they still differ: digits of other scripts (`٣`) stay
-  text; an entry starting with a sign or `@` that is not a number
-  (`+A1`) stays text in the window, where Excel makes a formula of it,
-  and Excel's corrections of a mistyped formula (`=1,000`, `-5$`) are not
-  made; `#BUSY!`, `#PYTHON!` and `#TIMEOUT!` are text; and the formula bar
-  may round a time that ends in exactly half a second to the other
-  second. Every known difference is in
-  `crates/zcel_core/src/entry/oracle/known.txt`.
-- **Number formats.** Typing into a Text-format cell does not store the
-  entry as text. The system's long date and time (`[$-F800]`,
+- **Cell entry.** Typed numbers, dates and times are read as Excel 365 reads
+  them in English (United States), whatever the computer's settings. Where
+  they still differ: digits of other scripts (`٣`) stay text; an entry
+  starting with a sign or `@` that makes no formula (`@ann`, `@A1`, `+49
+  (0) 30 123`) is text, where Excel refuses it with a message, and so is
+  one of which Excel makes a number or a formula by leaving something out:
+  a telephone number with spaces (`+49 30 123`, 4930123 in Excel), `-5$`,
+  `-1.2.3`, `+1,234+1`, `+SUM(A1))`; the list of functions does not open in an entry begun with
+  a sign; and of the mistyped formulas Excel corrects these are refused:
+  `=1**2` (100 in Excel), `=1+*2`, `=1 2`, `=A 1`, `=1A`, `=>1`, `=1.2.3`,
+  `="a"b"`, `=1,2`, `=SUM(1,2)A1`, and `=SUM(A1;A3)`, of which Excel makes
+  `A1:A3`. Text left open that holds more than letters, digits, spaces and
+  points is closed only after a question: Excel, whose questions were not
+  watched, ends it where its words do and drops the rest (`"">1` of
+  `">1`). `#BUSY!`,
+  `#PYTHON!` and `#TIMEOUT!` are text; and the formula bar may round a time
+  that ends in exactly half a second to the other second. Every known
+  difference is in `crates/zcel_core/src/entry/oracle/known.txt`.
+- **Text cells.** What is typed into a cell formatted as Text is text, as
+  in Excel. In a cell of the format `General;General;General;@` Excel keeps `007` as
+  text and zcel makes it 7. Typed in several sheets at once, `007` is `007` in one whose cell is
+  Text while the cell shown is not; Excel puts `7` there.
+- **Undo inside an entry.** The `%` that is added to a number in a
+  percentage cell goes with the number in one step, where Excel takes two.
+  Ctrl+Backspace deletes a word, as a step; in Excel it does nothing in an
+  entry. Each change of an argument in Function Arguments is a step. A
+  reference F4 changed is not selected when Undo brings it back. Of an
+  entry of several megabytes fewer than 200 steps are kept.
+- **Number formats.** The system's long date and time (`[$-F800]`,
   `[$-F400]`) show in the English (United States) patterns, whatever the
   computer's settings. Some of what Excel shows for codes that make
   little sense is not followed: a span of time beside a date (`d
@@ -516,16 +547,30 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   in its box, not cells picked on the sheet while it is open, and at
   most 1,000 cells at once. Adding and deleting a watch are steps to
   undo, which they are not in Excel.
-- **Precision as displayed** is in the engine only: no option turns
-  it on and a file's setting is not read. A number already in a cell
-  is not rounded again when the cell's format changes, until it is
-  typed or calculated again; Excel rounds it at once and for good. A formula typed into a General cell
-  takes its format from the cells it reads by zcel's rules, which are
+- **Precision as displayed.** Excel cannot undo it; zcel can, until the
+  workbook is closed. Formats pasted or painted onto a number do not round
+  it until it is typed again, which was seen in Excel for a paste. A
+  formula typed into a General cell takes its format from the cells it reads by zcel's rules, which are
   not all of Excel's, so its rounding can differ from Excel's there.
-- **R1C1 reference style** is in the engine only: no option turns it
-  on, a file's `refMode` is not read, and column headers are letters.
-  In R1C1 text a LAMBDA or LET name called `r` or `c` reads as the
-  formula's row or column.
+- **R1C1 reference style** is each workbook's own. Excel has one style for
+  all that are open, the first one's, and writes it into every file it
+  saves. The formula bar, the cells, the name box, Go To, the Name Manager
+  and the headings, printed ones too, are in R1C1; the other dialogs
+  (Function Arguments, conditional formats, validation, tracing, what-if)
+  and the names of columns in Sort and Filter are in A1. An A1 reference
+  typed in R1C1 is understood, which Excel takes for a name. The letters
+  are R and C in every formula language, where a German Excel has Z and S.
+  An .ods file has no place for the style. A LAMBDA or LET name called `r`
+  or `c` stays that name where it is known; the formula's own row beside it
+  is written `R[0]`. Excel writes `R` for both, and refuses such a formula
+  when it is typed in R1C1.
+- **1904 dates.** EDATE, NETWORKDAYS and the other functions that Excel had
+  from its Analysis ToolPak read a date given to them as text
+  (`EDATE("3/4/2024",1)`) four years off in Excel when the workbook counts
+  from 1904. zcel reads the date that is written. Dates copied between
+  workbooks of different systems were compared with Excel for
+  `Range.Copy` only (the serial stays, so the day moves by four years), not
+  through the clipboard.
 - **Trace arrows** go when a formula, a name or the rows and columns
   change, all of them at once. The list a double-click on an arrow
   from or to another sheet opens names the sheet without the workbook
@@ -535,9 +580,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel. One press draws at most 2,000 arrows. Trace
   Error follows one path. The arrows' colours and sizes are zcel's, not
   measured in Excel.
-  A table named without brackets (`=ROWS(Sales)`) is not understood by
-  formulas at all yet, so it has no precedents either. References to
-  other workbooks are not listed.
+  References to other workbooks are not listed.
 - **Goal Seek** has no Step and Pause in its status, as a search is done
   before it shows. Of 60 searches
   checked against Excel under 20 pairs of limits each, 52 end on
@@ -687,9 +730,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - The line under the Total row of Anova: Two-Factor With Replication is
     as wide as the table; Excel's follows the number of samples.
 - **Formats an entry keeps.** A number typed over `12%` keeps the
-  percentage, and so does the cell once cleared; Replace, Paste and the
-  other commands that write cells do not keep a format that came with
-  an entry in this way.
+  percentage, and so does the cell once cleared; Paste and the other
+  commands that write cells do not keep a format that came with an entry
+  in this way. Replace does.
 - **Flash Fill** runs when asked (Ctrl+E); it does not offer to fill while
   a column is typed. It takes the text cells show and learns words,
   numbers, what stands between punctuation, first letters, fixed places
@@ -766,8 +809,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and are linked one by one rather than as a run, at about 320 bytes a
   formula in a filled column rather than 160. Copies whose formula names
   a sheet or a table are written out in full (Excel 365 will not open a
-  shared formula that does), and so are LET and LAMBDA formulas, which
-  zcel writes as dynamic array formulas where Excel writes LET plainly.
+  shared formula that does), and so are formulas that call a LAMBDA in the
+  cell, which are dynamic array formulas.
+- **Functions of the Analysis ToolPak over a range** (`EDATE(A1:A3,1)`,
+  `ISEVEN(A1:A3)`): Excel gives `#VALUE!`; zcel gives a result for each
+  cell, and in a formula of an older file that of the formula's own row.
 - **LINEST of an x that never changes** leaves that variable out as one
   the constant already covers, and gives the errors, F and degrees of
   freedom of the fit without it. Excel gives it a coefficient of 0 too,
@@ -1011,7 +1057,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2-colour scale and the rules for ranked, average and duplicate values
   were checked). Pivot tables' rules are edited as rules of their cells;
   the dialog has no "Apply Rule To" choices.
-- **Filters.** The Custom Autofilter dialog's values are typed, not
+- **Filters.** A column of stocks or other data types that is filtered or
+  sorted by one of their fields is said to be left out when the file
+  opens. The Custom Autofilter dialog's values are typed, not
   picked from the column's values as Excel's boxes offer. Filter by
   Color shows a colour's swatch, not its name; a colour scale's colours
   count as fills there, unchecked against Excel. Equals… writes a condition,
@@ -1034,10 +1082,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a protected sheet refuses (fonts, fills, alignment, number formats,
   sorting and filtering, validation, outlines, tracing) is enabled in
   the ribbon and answered with a notice, where Excel greys it.
-- **Tables.** A formula typed over one cell of a calculated column
-  changes that cell alone; Excel gives the whole column the new formula.
-  Where a table is to move down for its header row and a
-  merged cell lies across its columns below, zcel refuses where Excel
+- **Tables.** With sheets grouped, an entry fills a table's column on the
+  sheet in view only; what Excel does was not measured. What named a
+  table or a column of it that was deleted keeps the name, shows an error
+  and is saved with it, where Excel writes `#REF!`; Excel opens such a
+  file without complaint. A table's name typed in other letters (`sales`) keeps them,
+  as names do, where Excel writes the table's own. Where a
+  table is to move down for its header row and a merged cell lies across its columns below, zcel refuses where Excel
   unmerges it. A table style's element takes a font style and colour, borders and a
   solid fill. What else a file's element has (a pattern or gradient
   fill, a border set to none over another element's) is saved as the
@@ -1167,7 +1218,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   rounded as Excel's are. A custom view keeps the size and place of the
   window for Excel, but showing it does not move zcel's window; the views
   a file has of its chart sheets stay in the file as they were. Rows and
-  columns Excel froze out of sight are shown with the frozen ones. The
+  columns Excel froze out of sight are shown with the frozen ones, and
+  the saved file has them so too. Of a split view only the selection of
+  the pane in use is saved, and of a frozen one not that it was split
+  before. The
   status bar has no resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
   kind only, with no text of its own for each; INDEX and the other
@@ -1375,8 +1429,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - *AutoFilter.* The flyout is Excel's in content and width. Sort by
     Color and Sheet View are shown disabled; the flyout has no resize
     grip, its list is as high as Excel opens it or as the window leaves
-    room for, and the list is flat where Excel groups dates by year and
-    month. Excel's colour submenus and its Date Filters submenu were not
+    room for. Ticks of dates are written in the form Excel 2007
+    introduced, which every Excel reads; today's Excel writes an
+    extension of it, and calls its own file damaged where blanks are
+    ticked beside dates. Excel's colour submenus and its Date Filters submenu were not
     measured: zcel's are its own arrangement of the same choices, and
     the items of a conditions submenu have no access keys. Custom
     AutoFilter's values are plain fields where Excel has combo boxes
@@ -1436,6 +1492,33 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   asks before reading the file again if it has changes, as Excel does;
   Excel also refuses to open a different file of the same name, which
   zcel opens.
+- **A file somebody else has open.** Excel's File in Use, Notify and
+  read-only are there, and Excel and zcel see each other's files on
+  Windows. The owner file zcel leaves beside an open workbook (`~$name`,
+  hidden) holds the user name of Options > General, which is the name of
+  the system's account until one is typed there: whoever can read the
+  folder can read it, as with Excel's. It goes when the workbook is
+  closed. One that a computer left behind as it went down is replaced when
+  zcel next opens the workbook, where Excel leaves it there. On macOS and
+  Linux no program can keep another from writing a file: zcel sees an
+  owner file and other zcels, Excel sees neither the lock nor a name, and
+  an owner file left behind by somebody else keeps the workbook read-only
+  until it is deleted. Excel's questions were not watched but written from
+  memory, and are not in its words throughout. When Notify offers a file
+  that was changed meanwhile, Read-Write reads it again and drops the
+  changes made here, after saying so. There is no Open Read-Only in the
+  Open page, no password to modify, and no co-authoring.
+- **A file changed by another program.** What tells is its length and the
+  time it was written, so one changed to the same length within the clock
+  of its disk is not noticed (two seconds on FAT). Where the disk cannot
+  keep a file's own access rights through a save, the file gets those of
+  its folder, and the status bar says so. A file with two names (a hard
+  link) is two files once one of them is saved to, as in Excel. If the
+  computer stops in the middle of a save, or another program holds the old
+  file for longer than half a second as it ends, a `.zcel-` file ending in
+  `.tmp` can stay in the folder; the workbook itself is whole. The owner of the file, when that
+  is another account, was not tested, nor was a file server that is not
+  Windows.
 - **After a crash.** Unsaved changes are written to the recovery copy
   only with AutoRecover on, and as the window last drew them: a change
   made by the command that crashed is lost. zcel does not tell the
@@ -1737,9 +1820,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   an extension and numbers the points 1, 2, 3; zcel keeps it in the
   series. The caches of a range that did not change still go stale when
   the cells it reads are edited, until Excel redraws the chart.
-- **Copying a sheet** takes its charts, shapes and pictures along, and
-  its charts and sparklines read the copy where they read the original,
-  as Excel's copies do. A copy saved, and saved again after the sheet it
+- **Copying a sheet** takes its tables, charts, shapes and pictures
+  along. The tables get a new name, the old one with a number after it,
+  which is not always the number Excel would give. The charts and
+  sparklines read the copy where they read the original, as Excel's
+  copies do. Its PivotTables are not copied, only their cells, nor are its slicers,
+  timelines and ActiveX controls, the printer's own settings, a colour
+  of the gridlines, the query that fills a table, and what Consolidate
+  remembers of ranges in other workbooks. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
 - **Shapes** are made from the gallery, typed in and changed: colour,

@@ -202,7 +202,7 @@ impl Chrome {
 /// What the bar says of the file after its name, as Excel does ("Saved
 /// to this PC"). Excel shows nothing of unsaved changes there without
 /// AutoSave; zcel says "Edited", as its window title has. A workbook
-/// marked as final is `read_only`.
+/// marked as final, or whose file is not to be written, is `read_only`.
 pub(super) fn saved_state(
     has_file: bool,
     dirty: bool,
@@ -447,8 +447,11 @@ impl Workbook {
             self.window_number(),
             self.group_title()
         );
-        let read_only = self.state.is_final();
-        match saved_state(self.path.is_some(), self.is_dirty(), self.saving, read_only) {
+        // That a file is somebody else's matters more than changes to it.
+        let locked = self.access.is_read_only();
+        let read_only = locked || self.state.is_final();
+        let edited = self.is_dirty() && !locked;
+        match saved_state(self.path.is_some(), edited, self.saving, read_only) {
             Some(state) => format!("{name}  \u{2022}  {state}"),
             None => name,
         }

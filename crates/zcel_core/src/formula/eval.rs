@@ -373,7 +373,7 @@ impl Value {
             Self::Bool(b) => Ok(f64::from(u8::from(*b))),
             // Text reads much as typed input does: `"10%"`, `"$1,000"`, dates.
             Self::Text(s) => {
-                number_from_text(s, Place::Operand, DateSystem::From1900).ok_or(CellError::Value)
+                number_from_text(s, Place::Operand, DATES.get()).ok_or(CellError::Value)
             }
             Self::Error(e) => Err(*e),
             Self::Array(a) => a.get(0, 0).to_number(),
@@ -616,8 +616,16 @@ struct Local {
     omitted: bool,
 }
 
+thread_local! {
+    /// The date system of the book whose formula is being evaluated here,
+    /// for what reads a value without the evaluation at hand: a date in
+    /// text is a serial of the book's.
+    static DATES: Cell<DateSystem> = const { Cell::new(DateSystem::From1900) };
+}
+
 impl<'a> Eval<'a> {
     fn new(cells: &'a dyn CellSource, sheet: SheetId, origin: Option<CellRef>) -> Self {
+        DATES.set(cells.date_system());
         Self {
             cells,
             sheet: Cell::new(sheet),
@@ -708,8 +716,12 @@ impl<'a> Eval<'a> {
 
 impl Eval<'_> {
     /// A serial in the book's date system as a 1900 serial, which the date
-    /// arithmetic works in.
+    /// arithmetic works in. One below zero is no date in either, whatever
+    /// day it would be.
     fn to_1900(&self, serial: f64) -> f64 {
+        if serial < 0. {
+            return serial;
+        }
         self.cells.date_system().to_1900(serial)
     }
 
@@ -992,10 +1004,14 @@ impl Eval<'_> {
     }
 
     fn unary(&self, op: UnaryOp, v: &Value) -> Result<Value> {
+        // A plus before a value changes nothing, not even text: `=+A1`.
+        if op == UnaryOp::Plus {
+            return v.clone().check();
+        }
         let n = v.to_number()?;
         Ok(match op {
             UnaryOp::Neg => Value::number(-n),
-            UnaryOp::Plus => Value::number(n),
+            UnaryOp::Plus => unreachable!("answered above"),
             UnaryOp::Percent => Value::number(n / 100.),
         })
     }
@@ -1980,15 +1996,17 @@ impl Eval<'_> {
                 let (year, month) = (start.year, i64::from(start.month) + months as i64);
                 // Day 0 of the next month is the last day of this one.
                 let month_end = date_serial(year, month + 1, 0);
-                let serial = self.to_book_serial(if name == "EOMONTH" {
+                let serial = if name == "EOMONTH" {
                     month_end
                 } else {
                     date_serial(year, month, i64::from(start.day)).min(month_end)
-                });
+                };
+                // Counted from 1904, days of the years before are given as
+                // numbers below zero.
                 if !(0. ..=MAX_DATE).contains(&serial) {
                     return Err(CellError::Num);
                 }
-                Value::Number(serial)
+                Value::Number(self.to_book_serial(serial))
             }
             "WEEKDAY" => {
                 let serial = self.to_1900(num(0)?);
@@ -2006,7 +2024,14 @@ impl Eval<'_> {
                     _ => return Err(CellError::Num),
                 } as f64)
             }
-            "DAYS" => Value::number(num(0)?.floor() - num(1)?.floor()),
+            "DAYS" => {
+                let (end, start) = (self.to_1900(num(0)?.floor()), self.to_1900(num(1)?.floor()));
+                let dates = 0. ..=MAX_DATE;
+                if !dates.contains(&end) || !dates.contains(&start) {
+                    return Err(CellError::Num);
+                }
+                Value::Number(end - start)
+            }
             "DATEDIF" => {
                 let (from, to) = (self.to_1900(num(0)?.floor()), self.to_1900(num(1)?.floor()));
                 if from > to {
@@ -2174,7 +2199,11 @@ impl Eval<'_> {
                     Value::Bool(b) => Value::Text(format.format_text(&Value::Bool(b).to_text()?)),
                     v => match v.to_number() {
                         Ok(n) if format.is_text() => Value::Text(format_general(n)),
-                        Ok(n) => Value::Text(format.format_in(n, self.cells.date_system())),
+                        Ok(n) => match format.format_in(n, self.cells.date_system()) {
+                            // What a cell fills with `#` has no text.
+                            shown if shown == "#####" => return Err(CellError::Value),
+                            shown => Value::Text(shown),
+                        },
                         Err(_) => Value::Text(format.format_text(&v.to_text()?)),
                     },
                 }

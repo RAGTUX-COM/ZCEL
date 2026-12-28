@@ -2,7 +2,9 @@
 //! and following the one on a cell. Changes to links are undoable steps.
 
 use zcel_core::formula::{self, Expr};
-use zcel_core::{CellRange, CellRef, Hyperlink, LineEdit, LinkSnapshot, LinkTarget, SheetId};
+use zcel_core::{
+    CellInput, CellRange, CellRef, Hyperlink, LineEdit, LinkSnapshot, LinkTarget, SheetId,
+};
 
 use super::{Change, GridState};
 
@@ -76,11 +78,11 @@ impl GridState {
         {
             // Text that would read as a formula stays text.
             let input = if text.starts_with(['=', '\'']) {
-                format!("'{text}")
+                CellInput::text(text)
             } else {
-                text.to_owned()
+                self.book.placed_into(self.sheet, self.active, text)
             };
-            self.apply_with(vec![(self.sheet, self.active, input)], None);
+            self.apply_inputs_with(vec![(self.sheet, self.active, input)], None);
         }
         self.book
             .set_hyperlink(self.sheet, self.selection(), Hyperlink::to(address));

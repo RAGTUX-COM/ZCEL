@@ -4,7 +4,7 @@
 //! holds them in the formula language.
 
 use zcel_core::formula::{CallText, call_text, call_to_edit};
-use zcel_core::{ArgumentValue, CellRange, CellRef, TextBuffer};
+use zcel_core::{ArgumentValue, CellRange, CellRef};
 
 use super::{EditKind, GridState};
 
@@ -24,6 +24,16 @@ impl GridState {
     /// cell holds a formula or is being edited, else with `=` in place of
     /// what it holds. `false` when the cell cannot be typed in.
     pub fn begin_function_entry(&mut self) -> bool {
+        // An entry begun with a sign is taken for the formula it makes.
+        if let Some(e) = self.editor.as_mut().filter(|e| e.may_be_formula())
+            && !e.is_formula()
+        {
+            let text = e.buffer.text();
+            let typed = text.strip_prefix('@').unwrap_or(text);
+            let caret = (e.buffer.cursor() + 1 - (text.len() - typed.len())).max(1);
+            let text = format!("={typed}");
+            e.buffer.rewrite(text, caret);
+        }
         let formula = self
             .editor
             .as_ref()
@@ -51,7 +61,8 @@ impl GridState {
         let caret = at_caret.then(|| {
             let e = self.editor.as_ref()?;
             let typed = e.buffer.text().get(1..e.buffer.cursor().max(1))?;
-            Some(self.formula_locale.delocalize(typed).len())
+            let typed = self.typed_in_a1(typed);
+            Some(self.formula_locale.delocalize(&typed).len())
         });
         let CallText { name, span, args } = call_to_edit(src, caret.flatten())?;
         Some((
@@ -74,7 +85,10 @@ impl GridState {
             .buffer
             .selection()
             .unwrap_or(e.buffer.cursor()..e.buffer.cursor());
-        let side = |text: &str| self.formula_locale.delocalize(text).into_owned();
+        let side = |text: &str| {
+            let text = self.typed_in_a1(text);
+            self.formula_locale.delocalize(&text).into_owned()
+        };
         let mut before = side(text.get(1..range.start.max(1))?);
         // After a value Excel adds the call to it.
         if before
@@ -97,15 +111,16 @@ impl GridState {
     pub fn write_call(&mut self, place: &CallPlace, args: &[String]) {
         let call = self.call_source(place, args);
         let locale = self.formula_locale;
+        let home = self.entry_cell();
+        let text = format!("={}{call}{}", place.before, place.after);
         let text = locale
-            .localize_input(&format!("={}{call}{}", place.before, place.after))
+            .localize_input(&self.in_style(&text, home))
             .into_owned();
         // The caret stays after the call, inside its parenthesis.
-        let after = locale.localize(&place.after).len();
+        let after = locale.localize(&self.in_style(&place.after, home)).len();
         if let Some(e) = &mut self.editor {
             let caret = text.len().saturating_sub(after);
-            e.buffer = TextBuffer::new(text);
-            e.buffer.move_to(caret, false);
+            e.buffer.rewrite(text, caret);
             e.kind = EditKind::Edit;
             e.point = None;
         }

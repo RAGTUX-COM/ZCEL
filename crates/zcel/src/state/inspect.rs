@@ -261,6 +261,7 @@ impl GridState {
             if self.book.remove_sheet(sheet).is_ok() {
                 self.views.remove(&sheet);
                 self.fitted.remove(&sheet);
+                self.settled.remove(&sheet);
                 self.forget_sheet_history(sheet);
             }
         }

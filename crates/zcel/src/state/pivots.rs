@@ -247,7 +247,7 @@ impl GridState {
                 Err(e) => {
                     // Back to where it started: later ones first.
                     for before in undo.iter().rev() {
-                        self.book.apply_inputs(before);
+                        self.book.restore_inputs(before);
                     }
                     self.book.restore_pivots(snapshot);
                     drawings.restore(&mut self.book);
@@ -547,7 +547,7 @@ impl GridState {
                 Ok(before) => undo.push(before),
                 Err(e) => {
                     for before in undo.iter().rev() {
-                        self.book.apply_inputs(before);
+                        self.book.restore_inputs(before);
                     }
                     self.book.restore_pivots(snapshot);
                     if at == index {

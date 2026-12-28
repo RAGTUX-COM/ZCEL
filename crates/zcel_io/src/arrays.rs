@@ -302,6 +302,9 @@ pub(crate) fn from_file(text: &str) -> String {
     if contains_word(&src, "SINGLE") {
         src = formula::implicit_from_file(&src);
     }
+    if src.contains("[]") {
+        src = formula::tables_from_file(&src);
+    }
     // A formula that is just an array constant is written in brackets.
     match src.strip_prefix("({").and_then(|s| s.strip_suffix("})")) {
         Some(inner) if !inner.contains(['(', ')', '{', '}']) => format!("{{{inner}}}"),
@@ -331,6 +334,37 @@ pub(crate) fn to_file(src: &str) -> String {
     }
 }
 
+/// What stands between a function's name and its bracket while the writer
+/// has a formula that is no dynamic array: it marks each formula that calls
+/// SEQUENCE and the like as one, whatever it is told.
+const NOT_DYNAMIC: &str = "\u{F8FF}\u{F8FF}(";
+
+/// Formula text the writer does not take for a dynamic array.
+fn not_dynamic(text: &str) -> String {
+    if !text.contains("_xlfn.") {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    let (mut quoted, mut word) = (false, false);
+    for c in text.chars() {
+        quoted ^= c == '"';
+        if c == '(' && word && !quoted {
+            out.push_str(NOT_DYNAMIC);
+        } else {
+            out.push(c);
+        }
+        word = c.is_ascii_uppercase() || c.is_ascii_digit();
+    }
+    out
+}
+
+/// A worksheet part without what [`not_dynamic`] put in; `None` where it
+/// put nothing.
+pub(crate) fn settled(xml: &str) -> Option<String> {
+    xml.contains(NOT_DYNAMIC)
+        .then(|| xml.replace(NOT_DYNAMIC, "("))
+}
+
 /// An array formula in a file: the range its results take, starting at
 /// the formula's cell, and whether it is a dynamic array (a cell with
 /// `cm` metadata) rather than one entered over a fixed range.
@@ -354,13 +388,29 @@ pub(crate) fn write_formula(
     worksheet: &mut Worksheet,
     format_of: &mut dyn FnMut(CellRef) -> XlsxFormat,
 ) -> Result<Option<String>, Error> {
+    let fixed = book.fixed_array(sheet, at).filter(|r| r.start == at);
+    let spilled = book.spill_range(sheet, at).filter(|r| r.start == at);
+    // A formula with `@` only where one from before dynamic arrays has it
+    // is written as it was then.
+    let legacy = match fixed.or(spilled) {
+        None => book.as_legacy(sheet, src),
+        Some(_) => None,
+    };
     // Files number the other workbooks a formula reads.
-    let src = package::links::numbered(book, src);
+    let src = package::links::numbered(book, legacy.as_deref().unwrap_or(src));
     // Files spell out `[@Q1]` and name the table of `[Q1]`.
     let table = book.table_at(sheet, at).map(|t| t.name.as_str());
-    let src = formula::structured_to_file(&src, table);
+    let src = book.tables_to_file(&formula::structured_to_file(&src, table));
     let text = to_file(&src);
-    let mut f = Formula::new(format!("={text}"));
+    // Marked dynamic when read as a legacy formula it would mean something
+    // else (as Excel marks them), so it reads back as written.
+    let dynamic = fixed.is_none()
+        && (spilled.is_some() || legacy.is_none() && book.legacy_formula(sheet, &src).is_some());
+    let mut f = if dynamic {
+        Formula::new(format!("={text}"))
+    } else {
+        Formula::new(format!("={}", not_dynamic(&text)))
+    };
     if let Some(v) = book.get(sheet, at) {
         f = f.set_result(result_text(v));
     }
@@ -369,7 +419,7 @@ pub(crate) fn write_formula(
     let format = format_of(at);
     // A formula entered with Ctrl+Shift+Enter is written over its block,
     // without the dynamic marker, and the block's values with it.
-    if let Some(area) = book.fixed_array(sheet, at).filter(|r| r.start == at) {
+    if let Some(area) = fixed {
         let (end_row, end_col) = (area.end.row, area.end.col as u16);
         worksheet.write_array_formula_with_format(row, col, end_row, end_col, f, &format)?;
         for r in area.start.row..=area.end.row {
@@ -382,7 +432,7 @@ pub(crate) fn write_formula(
         }
         return Ok(None);
     }
-    match book.spill_range(sheet, at).filter(|r| r.start == at) {
+    match spilled {
         Some(area) => {
             let (end_row, end_col) = (area.end.row, area.end.col as u16);
             worksheet
@@ -397,10 +447,7 @@ pub(crate) fn write_formula(
                 }
             }
         }
-        // Marked dynamic when it computed arrays, and when read as a legacy
-        // formula it would mean something else (as Excel marks them), so
-        // it reads back as written.
-        None if book.is_array_formula(sheet, at) || book.legacy_formula(sheet, &src).is_some() => {
+        None if dynamic => {
             worksheet.write_dynamic_formula_with_format(row, col, f, &format)?;
         }
         None => {
@@ -424,6 +471,11 @@ pub(crate) fn write_kept(
     // Not canonicalised: the text goes back as it came, apart from the
     // function prefixes the writer adds.
     let text = formula::spill_refs_to_file(&kept.formula);
+    let text = if kept.dynamic {
+        text
+    } else {
+        not_dynamic(&text)
+    };
     let f = Formula::new(format!("={text}")).set_result(result_text(&kept.value));
     // MAX_COLS is 16 384, so every column fits in a u16.
     let (row, col) = (at.row, at.col as u16);

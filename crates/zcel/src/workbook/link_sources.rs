@@ -142,16 +142,11 @@ fn find(place: &str, open: &[PathBuf], stop: &AtomicBool) -> Result<Found, Strin
 /// Text of a file's making as a question shows it: with nothing in it that
 /// turns the writing round or cannot be seen, and not without end.
 fn shown(text: &str) -> String {
-    let hides = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{feff}'
-                | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}')
-    };
     let mut out: String = text
         .chars()
         .take(300)
         .map(|c| {
-            if hides(c) {
+            if zcel_io::is_unseen(c) {
                 char::REPLACEMENT_CHARACTER
             } else {
                 c

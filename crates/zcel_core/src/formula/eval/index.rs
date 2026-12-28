@@ -791,7 +791,12 @@ impl RangeIndex {
         let mut found: Vec<(f64, u32)> = self
             .text_positions
             .iter()
-            .filter_map(|p| Some((text_as_number(self.text(cells, *p)?)? + 0., *p)))
+            .filter_map(|p| {
+                Some((
+                    text_as_number(self.text(cells, *p)?, cells.date_system())? + 0.,
+                    *p,
+                ))
+            })
             .collect();
         found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         found.into_iter().unzip()

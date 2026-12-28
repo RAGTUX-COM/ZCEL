@@ -61,6 +61,7 @@ mod custom_views;
 mod data_table_calc;
 mod data_tables;
 mod deps;
+mod entered;
 mod error_check;
 mod error_fix;
 mod evaluate;
@@ -164,8 +165,9 @@ pub use external::{
     Links,
 };
 pub use filter::{
-    AutoFilter, ColumnFilter, Condition, Criteria, DynamicKind, FilterBounds, FilterColors,
-    FilterOp, FilterScope, FilterSnapshot, SortState,
+    AutoFilter, ColumnFilter, Condition, Criteria, DateGroup, DynamicKind, FilterBounds,
+    FilterColors, FilterList, FilterOp, FilterScope, FilterSnapshot, NoButton, SortBy,
+    SortCondition, SortState,
 };
 pub use forecast_sheet::{ForecastDefaults, ForecastError, ForecastSheet};
 pub use goal_seek::{GoalSeekError, GoalSought, goal_seek};
@@ -229,7 +231,7 @@ pub use special_cells::{SpecialCells, SpecialValues};
 pub use split_lines::LineSplit;
 pub use subtotal::{Subtotal, SubtotalError, SubtotalFunction};
 pub use table_edit::{
-    TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,
+    TOTALS_FUNCTIONS, TableInput, TableRename, TotalsCell, TotalsFunction, Unlist, valid_table_name,
 };
 pub use table_style_edit::{TableStyleError, TableStylesSnapshot};
 pub use table_styles::{
@@ -413,6 +415,46 @@ pub enum CellInput {
         formula: String,
         value: CellValue,
     },
+    /// What `input` puts in a cell, said to have been typed after an
+    /// apostrophe, or not to have been, where its text would say otherwise:
+    /// a file can hold `007` as text without one.
+    Quoted {
+        input: Box<CellInput>,
+        quoted: bool,
+    },
+}
+
+impl CellInput {
+    /// The text `text`, whatever it would be when typed, without the mark
+    /// an apostrophe leaves.
+    pub fn text(text: &str) -> Self {
+        let typed = text_input(text);
+        if typed == text {
+            return Self::Typed(typed);
+        }
+        Self::Quoted {
+            input: Box::new(Self::Typed(typed)),
+            quoted: false,
+        }
+    }
+
+    /// The same input, typed after an apostrophe or not.
+    #[must_use]
+    pub fn marked(self, quoted: bool) -> Self {
+        Self::Quoted {
+            input: Box::new(self),
+            quoted,
+        }
+    }
+
+    /// What a command writes for `input`: as typed, but that the apostrophe
+    /// that keeps its text text was typed by nobody.
+    pub fn made(input: String) -> Self {
+        match input.strip_prefix('\'') {
+            Some(text) => Self::text(text),
+            None => Self::Typed(input),
+        }
+    }
 }
 
 impl From<String> for CellInput {
@@ -432,12 +474,16 @@ struct Cell {
     /// Exactly what the user typed, shown when the cell is edited. Empty
     /// for a copy sharing its tree, whose text the tree gives (see
     /// [`Cell::input`]).
-    text: String,
+    text: Box<str>,
     content: Content,
     /// The format implied by the input (`12%`, `2026-11-07`), or for a
     /// formula, by what it refers to when entered. Derived from the input,
     /// so undoing an edit restores it too.
     implicit: Option<NumberFormat>,
+    /// Whether the entry was typed after an apostrophe, which Excel shows
+    /// before it while it is edited. The text has one wherever typing it
+    /// takes one, also where the file it came from says nobody typed it.
+    quoted: bool,
 }
 
 impl Cell {
@@ -482,6 +528,11 @@ impl Cell {
         }
     }
 
+    /// Whether typing the cell's text says it was typed after an apostrophe.
+    fn text_is_quoted(&self) -> bool {
+        self.text.starts_with('\'') && matches!(self.value(), CellValue::Text(_))
+    }
+
     /// Whether typing the cell's text gives its number `n` and format.
     fn text_gives_back(&self, n: f64) -> bool {
         // Most numbers are as short as they were typed, and are told
@@ -498,12 +549,24 @@ impl Cell {
 
     /// The input that puts this cell back.
     fn to_input(&self) -> CellInput {
+        let input = self.content_input();
+        if self.quoted == self.text_is_quoted() {
+            return input;
+        }
+        CellInput::Quoted {
+            input: Box::new(input),
+            quoted: self.quoted,
+        }
+    }
+
+    /// The same but for whether it was typed after an apostrophe.
+    fn content_input(&self) -> CellInput {
         match &self.content {
             Content::Kept(k) => CellInput::Kept((**k).clone()),
             Content::Formula(f) if f.fixed.is_some() => {
                 let (rows, cols) = f.fixed.expect("checked");
                 CellInput::Array {
-                    formula: self.text.clone(),
+                    formula: self.text.to_string(),
                     rows,
                     cols,
                 }
@@ -533,6 +596,8 @@ struct Grid {
     protected_ranges: Vec<protection::ProtectedRange>,
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
+    /// The last sort of a block with no filter (see `filter.rs`).
+    sort_state: Option<Box<SortState>>,
     /// What Consolidate last did here (see `consolidate.rs`).
     consolidation: Option<Box<consolidate::Consolidation>>,
     /// The sheet's scenarios (see `scenarios.rs`).
@@ -566,6 +631,8 @@ struct Grid {
     /// The width of the columns without one of their own, when the sheet
     /// sets it (see [`Book::default_col_width`]).
     default_col_width: DefaultColWidth,
+    /// The width the sheet's file gives columns nobody set one for.
+    plain_col_width: Option<f32>,
     /// Rows that take no space on screen: filtered out, or hidden by
     /// someone or a file (see `hidden.rs`).
     hidden_rows: LineSet,
@@ -669,6 +736,8 @@ pub struct RemovedSheet {
     index: usize,
     data: SheetData,
     tables: Vec<Table>,
+    /// The formulas the tables left have for their columns, as they were.
+    columns: tables::TableFormulas,
     /// Formulas on other sheets that read it, as they were, kept formulas
     /// naming it included.
     readers: Vec<(Addr, CellInput)>,
@@ -791,6 +860,8 @@ struct Layout {
     protected_ranges: Vec<protection::ProtectedRange>,
     data_tables: Vec<data_tables::DataTable>,
     advanced_filter: Option<advanced_filter::AdvancedFilter>,
+    /// The last sort of a block with no filter (see `filter.rs`).
+    sort_state: Option<Box<SortState>>,
     ignored_errors: Vec<error_check::IgnoredError>,
     scenarios: Option<Box<scenarios::Scenarios>>,
     custom_views: BTreeMap<String, SheetCustomView>,
@@ -825,6 +896,9 @@ pub struct Book {
     /// Numbers are stored as their cells' formats show them: Excel's
     /// "Set precision as displayed" (see `precision.rs`).
     precision_as_displayed: bool,
+    /// Numbers written now are ones a cell held, which are not rounded
+    /// again ([`Book::restore_inputs`]).
+    digits_stand: bool,
     /// Which day the book's date serials count from.
     date_system: DateSystem,
     /// The sheet that was in front when the book was loaded or last saved.
@@ -924,6 +998,7 @@ impl Book {
             settings: calc::CalcSettings::default(),
             ref_style: crate::RefStyle::A1,
             precision_as_displayed: false,
+            digits_stand: false,
             active_sheet: None,
             line_moves: views::LineMoves::default(),
             custom_views: Vec::new(),
@@ -1144,10 +1219,8 @@ impl Book {
                 }
                 _ => {
                     let src = cell.text.strip_prefix('=').unwrap_or(&cell.text);
-                    cell.text = format!(
-                        "={}",
-                        formula::rename_sheet_references(src, &old, Some(name))
-                    );
+                    let src = formula::rename_sheet_references(src, &old, Some(name));
+                    cell.text = format!("={src}").into();
                 }
             }
         }
@@ -1156,6 +1229,7 @@ impl Book {
             Arc::make_mut(&mut self.runs).retree(&renamed);
         }
         self.rename_sheet_in_names(sheet, &old, Some(name));
+        self.rename_sheet_in_tables(&old, Some(name));
         self.rename_sheet_in_validations(&old, Some(name));
         self.rename_sheet_in_links(&old, Some(name));
         self.rename_sheet_in_charts(&old, Some(name));
@@ -1210,12 +1284,14 @@ impl Book {
         }
         self.dependents.forget_sheet(sheet);
         let tables = self.tables.extract_if(.., |t| t.sheet == sheet).collect();
+        let columns = self.table_formulas();
         self.calc.forget_sheet(sheet);
         self.lookups.invalidate_sheet(sheet);
         let mut data = self.sheets.remove(index);
         data.grid.cells.extend(cells);
         let had_names = !self.names.is_empty();
         self.rename_sheet_in_names(sheet, &old, None);
+        self.rename_sheet_in_tables(&old, None);
         self.rename_sheet_in_validations(&old, None);
         self.rename_sheet_in_links(&old, None);
         self.rename_sheet_in_conditional(&old, None);
@@ -1248,6 +1324,7 @@ impl Book {
             index,
             data,
             tables,
+            columns,
             readers,
             charts,
         })
@@ -1264,6 +1341,7 @@ impl Book {
             index,
             mut data,
             tables,
+            columns,
             readers,
             charts,
         } = removed;
@@ -1280,6 +1358,7 @@ impl Book {
         let cells: Vec<(CellRef, Cell)> =
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index.min(self.sheets.len()), data);
+        self.restore_table_formulas(columns);
         for mut table in tables {
             // Another may have taken the name meanwhile.
             if self.table_named(&table.name).is_some() {
@@ -1306,7 +1385,8 @@ impl Book {
     /// number). The copy's formulas read what the original's read, the
     /// original sheet included. Its charts and sparklines read the copy
     /// where the original's read the original, as Excel's copies do; what
-    /// they read on other sheets stays.
+    /// they read on other sheets stays. So do its tables, which are copied
+    /// under names of their own, and what names them on the copy.
     pub fn duplicate_sheet(&mut self, sheet: SheetId) -> Result<SheetId, SheetError> {
         let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
         let mut data = self.sheets[index].clone();
@@ -1335,9 +1415,18 @@ impl Book {
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index + 1, data);
         self.copy_print_names(sheet, id, &base);
+        let renames = self.copy_tables(sheet, id);
         let mut touched = Vec::with_capacity(cells.len());
         for (at, mut cell) in cells {
             let addr = Addr { sheet: id, at };
+            if let Some(input) = tables::renamed_input(&cell, &renames) {
+                self.write_cell_input(addr, &input);
+                if let Some(c) = self.cell_mut(addr) {
+                    c.implicit = cell.implicit;
+                }
+                touched.push(addr);
+                continue;
+            }
             // What the copy's formulas read on their own sheet is on the
             // copy.
             match &mut cell.content {
@@ -1449,8 +1538,45 @@ impl Book {
             Content::Value(v @ (CellValue::Bool(_) | CellValue::Error(_))) => {
                 Cow::Owned(v.to_string())
             }
+            // Text nobody typed after an apostrophe shows none.
+            _ if !cell.quoted && cell.text_is_quoted() => Cow::Borrowed(&cell.text[1..]),
             _ => cell.input(),
         })
+    }
+
+    /// Whether the cell's entry was typed after an apostrophe.
+    pub fn is_quoted(&self, sheet: SheetId, at: CellRef) -> bool {
+        self.cell(Addr { sheet, at }).is_some_and(|c| c.quoted)
+    }
+
+    /// What typing puts in the cell as it is now: [`Book::input`] without an
+    /// apostrophe that nobody typed.
+    pub fn typed_text(&self, sheet: SheetId, at: CellRef) -> Option<Cow<'_, str>> {
+        let cell = self.cell(Addr { sheet, at })?;
+        Some(match !cell.quoted && cell.text_is_quoted() {
+            true => Cow::Borrowed(&cell.text[1..]),
+            false => cell.input(),
+        })
+    }
+
+    /// Whether typing `text` in the cell would leave it as it is.
+    pub fn holds_entry(&self, sheet: SheetId, at: CellRef, text: &str) -> bool {
+        let Some(cell) = self.cell(Addr { sheet, at }) else {
+            return text.is_empty();
+        };
+        // Entered again in a cell formatted as Text, all else becomes text.
+        if self.keeps_text(sheet, at)
+            && !text.starts_with('\'')
+            && (cell.formula().is_some() || !matches!(cell.value(), CellValue::Text(_)))
+        {
+            return false;
+        }
+        if cell.quoted == cell.text_is_quoted() {
+            return cell.input() == text;
+        }
+        // Text in a cell formatted as text stays text when typed again.
+        let bare = cell.text.strip_prefix('\'') == Some(text);
+        bare && self.keeps_text(sheet, at)
     }
 
     pub fn is_occupied(&self, sheet: SheetId, at: CellRef) -> bool {
@@ -1516,6 +1642,22 @@ impl Book {
     pub fn check_formula(&self, src: &str) -> Result<(), FormulaError> {
         let expr = self.parse_entry(src)?;
         self.check_tables(&expr)?;
+        // `$5` reads as a name, which none can be: it was meant as an amount.
+        let mut amount = None;
+        expr.for_each_name(&mut |_, name| {
+            if name
+                .strip_prefix('$')
+                .is_some_and(|n| n.is_empty() || n.starts_with(|c: char| c.is_ascii_digit()))
+            {
+                amount.get_or_insert_with(|| name.to_owned());
+            }
+        });
+        if let Some(name) = amount {
+            return Err(FormulaError {
+                message: format!("\"{name}\" is not a name; type an amount without its $"),
+                at: src.find(&name).unwrap_or_default(),
+            });
+        }
         formula::check_references(&expr)
     }
 
@@ -1529,6 +1671,11 @@ impl Book {
         if joins {
             return Err("A rule cannot use unions, intersections, ranges between \
                         calculated references, runs of sheets or array constants. \
+                        Define a name for them and use the name."
+                .to_owned());
+        }
+        if self.names_tables(src) {
+            return Err("A rule cannot use a table's name or its columns. \
                         Define a name for them and use the name."
                 .to_owned());
         }
@@ -1584,10 +1731,19 @@ impl Book {
                 ) => false,
                 // Anything computed may well be a range or an array.
                 Some(_) => true,
-                None => false,
+                None => self.table_data(name).is_some_and(|(_, r)| !r.is_single()),
             }
         };
         formula::with_implicit_intersections(src, &expr, &spans, &many)
+    }
+
+    /// The text of [`Self::legacy_formula`] that reads as `src` today, when
+    /// `src` has `@` where the older rules put it and nowhere else: Excel
+    /// writes such a formula to files as it was before dynamic arrays.
+    pub fn as_legacy(&self, sheet: SheetId, src: &str) -> Option<String> {
+        formula::without_implicit(src)
+            .into_iter()
+            .find(|text| self.legacy_formula(sheet, text).as_deref() == Some(src))
     }
 
     /// The block a formula entered with Ctrl+Shift+Enter fills, when `at`
@@ -1732,7 +1888,11 @@ impl Book {
             self.write_cell_input(addr, &input);
             // The last input for a cell is the one that counts.
             if manual {
-                match *input {
+                let mut input = &*input;
+                while let CellInput::Quoted { input: inner, .. } = input {
+                    input = inner;
+                }
+                match input {
                     CellInput::Shown { .. } => waiting.insert(addr),
                     _ => waiting.remove(&addr),
                 };
@@ -1780,6 +1940,7 @@ impl Book {
             {
                 self.copied_input(text, self.cell(addr).map(Cell::value))
             }
+            CellInput::Quoted { input, quoted } => self.as_shown(addr, *input).marked(quoted),
             other => other,
         }
     }
@@ -1882,6 +2043,8 @@ impl Book {
         input: &str,
     ) -> Result<Option<(Content, Option<NumberFormat>)>, FormulaError> {
         Ok(match input.strip_prefix('=') {
+            // Nothing after it: the sign itself, as in Excel.
+            Some("") => Some((Content::Value(CellValue::Text(input.to_owned())), None)),
             Some(src) => {
                 let expr = self.parse_entry(src)?;
                 self.check_tables(&expr)?;
@@ -1932,6 +2095,10 @@ impl Book {
             CellInput::Picture(picture) => self.store_picture(addr, picture),
             CellInput::Number { value, format } => {
                 self.store_number(addr, *value, format.clone());
+            }
+            CellInput::Quoted { input, quoted } => {
+                self.write_cell_input(addr, input);
+                self.set_quoted_at(addr, *quoted);
             }
             CellInput::Array {
                 formula,
@@ -1997,17 +2164,19 @@ impl Book {
         if let Some(grid) = self.grid_mut(addr.sheet) {
             // A copy's text is its tree's.
             let text = match content {
-                Content::Copy(_) => String::new(),
-                _ => input.to_owned(),
+                Content::Copy(_) => Box::default(),
+                _ => input.into(),
             };
-            let cell = Cell {
+            let mut cell = Cell {
                 text,
                 content,
                 implicit,
+                quoted: false,
             };
+            cell.quoted = cell.text_is_quoted();
             grid.cells.insert(addr.at, cell);
         }
-        if self.precision_as_displayed {
+        if self.precision_as_displayed && !self.digits_stand {
             self.store_as_displayed(addr);
         }
     }
@@ -2026,7 +2195,34 @@ impl Book {
         if self.date_system == system {
             return;
         }
+        let gives = |text: &str, n: f64| {
+            matches!(
+                CellValue::parse_input_in(text, system),
+                Some((CellValue::Number(m), _)) if m == n
+            )
+        };
         self.date_system = system;
+        let sheets: Vec<SheetId> = self.sheets.iter().map(|s| s.id).collect();
+        for sheet in sheets {
+            // A date in text is another number now.
+            self.lookups.invalidate_sheet(sheet);
+            // A date typed is what it was typed as no more: read again, as
+            // when it is copied, it would be another day.
+            let Some(grid) = self.grid_mut(sheet) else {
+                continue;
+            };
+            let dates: Vec<(CellRef, f64)> = (grid.cells.iter())
+                .filter_map(|(at, cell)| match cell.content {
+                    Content::Value(CellValue::Number(n)) if !gives(&cell.text, n) => Some((at, n)),
+                    _ => None,
+                })
+                .collect();
+            for (at, n) in dates {
+                if let Some(cell) = grid.cells.get_mut(&at) {
+                    cell.text = n.to_string().into();
+                }
+            }
+        }
         let formulas: Vec<Addr> = self
             .sheets
             .iter()
@@ -2063,6 +2259,15 @@ impl Book {
     /// the cells a formula reads.
     pub fn implied_format(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
         self.grid(sheet)?.cells.get(&at)?.implicit.as_ref()
+    }
+
+    /// Leaves out the format that what is in a cell implies: a file says
+    /// what its formulas are shown in, and one it says nothing of is shown
+    /// as General. Typing the formula again implies it anew.
+    pub fn forget_implied_format(&mut self, sheet: SheetId, at: CellRef) {
+        if let Some(cell) = self.grid_mut(sheet).and_then(|g| g.cells.get_mut(&at)) {
+            cell.implicit = None;
+        }
     }
 
     /// The format applied to a cell, or stored for it, its row or its
@@ -2373,6 +2578,18 @@ impl Book {
             .unwrap_or_default()
     }
 
+    /// The width the sheet's file gives columns that nobody sized, where it
+    /// says one: made on another screen it is another than zcel's.
+    pub fn plain_col_width(&self, sheet: SheetId) -> Option<f32> {
+        self.grid(sheet)?.plain_col_width
+    }
+
+    pub fn set_plain_col_width(&mut self, sheet: SheetId, width: Option<f32>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.plain_col_width = width;
+        }
+    }
+
     /// Sets how wide the sheet's columns without a width of their own
     /// are.
     pub fn set_default_col_width(&mut self, sheet: SheetId, width: DefaultColWidth) {
@@ -2586,6 +2803,7 @@ impl Book {
             protected_ranges: grid.protected_ranges.clone(),
             data_tables: grid.data_tables.clone(),
             advanced_filter: grid.advanced_filter,
+            sort_state: grid.sort_state.clone(),
             ignored_errors: grid.ignored_errors.clone(),
             custom_views: grid.custom_views.clone(),
             watches: grid.watches.clone(),
@@ -2688,6 +2906,7 @@ impl Book {
             grid.protected_ranges = layout.protected_ranges;
             grid.data_tables = layout.data_tables;
             grid.advanced_filter = layout.advanced_filter;
+            grid.sort_state = layout.sort_state;
             grid.ignored_errors = layout.ignored_errors;
             grid.custom_views = layout.custom_views;
             grid.watches = layout.watches;
@@ -3015,6 +3234,7 @@ impl Book {
         let old = self.cell(addr)?;
         let implicit = old.implicit.clone();
         let fixed = old.formula().and_then(FormulaOf::fixed);
+        let quoted = old.quoted;
         // Not shared yet: its neighbours may be unlinked while their lines
         // move (see `Book::share_if_copy`).
         let (mut content, _) = self.lenient_content(&input)?;
@@ -3032,9 +3252,10 @@ impl Book {
         Some(std::mem::replace(
             cell,
             Cell {
-                text: input,
+                text: input.into(),
                 content,
                 implicit,
+                quoted,
             },
         ))
     }
@@ -3496,6 +3717,29 @@ mod tests {
         b.set_date_system(DateSystem::From1900);
         assert_eq!(b.display(s, at("B5")).as_deref(), Some("2022"));
         assert_eq!(b.get(s, at("B4")), Some(&CellValue::Number(46333.)));
+    }
+
+    /// What was typed as a date is a serial, whose text would be another
+    /// one in the other system.
+    #[test]
+    fn a_typed_date_is_the_same_number_however_the_system_changes() {
+        let mut b = book(&[("A1", "3/4/2024"), ("A2", "5")]);
+        let serial = |b: &Book, at_: &str| match b.get(S, at(at_)) {
+            Some(CellValue::Number(n)) => *n,
+            other => panic!("{other:?}"),
+        };
+        for system in [DateSystem::From1904, DateSystem::From1900] {
+            b.set_date_system(system);
+            assert_eq!(serial(&b, "A1"), 45355.);
+            // Copied, and put back after something else was typed.
+            let input = b.input(S, at("A1")).unwrap().into_owned();
+            b.set_input(S, at("A3"), &input).unwrap();
+            assert_eq!(serial(&b, "A3"), 45355.);
+            let before = b.apply(&[(S, at("A1"), "1".to_owned())]);
+            b.apply_inputs(&before);
+            assert_eq!(serial(&b, "A1"), 45355.);
+        }
+        assert_eq!(b.display(S, at("A1")).as_deref(), Some("3/4/2024"));
     }
 
     #[test]

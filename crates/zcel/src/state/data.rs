@@ -59,77 +59,21 @@ impl GridState {
         self.book.filter_at(self.sheet, at)
     }
 
-    /// Sorts by the active cell's column, as one undoable step. Inside a
-    /// filter this sorts the filter's rows. A single selected cell sorts
-    /// the block of data around it, leaving out a first row that looks
-    /// like headings; a larger selection sorts just its rows.
-    pub fn sort_by_active(&mut self, descending: bool) -> Result<(), &'static str> {
+    /// Sorts by the active cell's column, as one undoable step: the cells
+    /// [`GridState::sort_scope`] has, but for headings.
+    pub fn sort_by_active(&mut self, descending: bool, expand: bool) -> Result<(), &'static str> {
         if !self.commit() {
             return Ok(());
         }
         if self.several_areas() {
             return Err(super::MULTIPLE_SELECTIONS);
         }
-        let col = self.active.col;
-        let (selection, single) = (self.selection(), self.selection_is_cell());
-        let in_filter = self
-            .book
-            .table_at(self.sheet, self.active)
-            .filter(|_| single)
-            .map(|t| t.data_range())
-            .or_else(|| {
-                self.auto_filter()
-                    .filter(|f| single && f.range.contains(self.active))
-                    .map(|f| f.data())
-            });
-        let range = match in_filter {
-            Some(data) => data.ok_or("There are no rows under the headings to sort")?,
-            None if single => {
-                let region = self
-                    .data_region()
-                    .ok_or("Select a cell in the data to sort")?;
-                if self.book.has_header_row(self.sheet, region, col) {
-                    CellRange::new(
-                        CellRef::new(region.start.row + 1, region.start.col),
-                        region.end,
-                    )
-                } else {
-                    region
-                }
-            }
-            None => self
-                .used_part(selection)
-                .ok_or("There is nothing to sort there")?,
-        };
-        self.sort_range(range, vec![sort_key(col, descending)])
-    }
-
-    /// What the Sort dialog works on: the block of data around the active
-    /// cell (the filter's block inside a filter, the selection's used part
-    /// when more than a cell is selected), and whether its first row looks
-    /// like headings.
-    pub fn sort_scope(&self) -> Option<(CellRange, bool)> {
-        let (selection, single) = (self.selection(), self.selection_is_cell());
-        if let Some(table) = self
-            .book
-            .table_at(self.sheet, self.active)
-            .filter(|_| single)
-        {
-            return Some((table.filter_range(), table.header_rows > 0));
-        }
-        if let Some(filter) = self
-            .auto_filter()
-            .filter(|f| single && f.range.contains(self.active))
-        {
-            return Some((filter.range, true));
-        }
-        let range = if single {
-            self.data_region()?
-        } else {
-            self.used_part(selection)?
-        };
-        let header = self.book.has_header_row(self.sheet, range, self.active.col);
-        Some((range, header))
+        let scope = self.sort_scope(expand)?;
+        let rows = scope
+            .data()
+            .ok_or("There are no rows under the headings to sort")?;
+        let col = self.sort_column(scope.range);
+        self.sort_range(rows, vec![sort_key(col, descending)])
     }
 
     /// The cells of `range` a sort level looks at: those of the column
@@ -293,19 +237,48 @@ impl GridState {
         }
     }
 
-    /// Whether the first value in `col` of `range`'s data rows is a number:
-    /// the Sort dialog then names the orders "Smallest to Largest" and
-    /// "Largest to Smallest", as Excel does, and "A to Z" otherwise.
-    pub fn sort_column_is_numeric(
+    /// What most of the values in `col` of `range`'s data rows are: the
+    /// Sort dialog names the orders by it as Excel does, "Smallest to
+    /// Largest", "Oldest to Newest" or "A to Z", and each the other way
+    /// round. Times alone are numbers there.
+    pub fn sort_column_kind(
         &self,
         range: CellRange,
         col: u32,
         header: bool,
         across: bool,
-    ) -> bool {
-        Self::sort_cells(range, col, header, across)
-            .find_map(|at| self.value(at))
-            .is_some_and(|v| matches!(v, zcel_core::CellValue::Number(_)))
+    ) -> FilterKind {
+        let cells = Self::sort_cells(range, col, header, across);
+        self.kind_of_most(cells, NumberFormat::has_calendar_date)
+    }
+
+    /// What most of `cells` hold: text, or numbers, or dates when most of
+    /// the numbers have a format that is one.
+    fn kind_of_most(
+        &self,
+        cells: impl Iterator<Item = CellRef>,
+        is_date: impl Fn(&NumberFormat) -> bool,
+    ) -> FilterKind {
+        let (mut numbers, mut dates, mut texts) = (0usize, 0usize, 0usize);
+        for at in cells {
+            match self.value(at) {
+                Some(CellValue::Number(_)) => {
+                    numbers += 1;
+                    if self.format_at(at).is_some_and(&is_date) {
+                        dates += 1;
+                    }
+                }
+                Some(CellValue::Text(_)) => texts += 1,
+                _ => {}
+            }
+        }
+        if numbers <= texts {
+            FilterKind::Text
+        } else if dates * 2 > numbers {
+            FilterKind::Date
+        } else {
+            FilterKind::Number
+        }
     }
 
     /// Sorts `range` by `keys` (the first deciding first), leaving out
@@ -364,8 +337,8 @@ impl GridState {
                 CellRef::new(data.end.row, col),
             );
             filter.sort_state = Some(zcel_core::SortState {
-                range: data,
-                keys: vec![(key, descending)],
+                keys: vec![zcel_core::SortCondition::by_value(key, descending)],
+                ..zcel_core::SortState::new(data)
             });
             self.book.set_filter_in(self.sheet, scope, Some(filter));
         }
@@ -378,7 +351,9 @@ impl GridState {
             .book
             .sort(self.sheet, range, &keys)
             .map_err(|e| match e {
-                SortError::MergedCells | SortError::DataTable => e.message(),
+                SortError::MergedCells | SortError::DataTable | SortError::PartOfArray => {
+                    e.message()
+                }
                 _ => "Those rows cannot be sorted",
             })?;
         // The marked cells may have moved.
@@ -418,15 +393,9 @@ impl GridState {
         Ok(())
     }
 
-    /// The values a filter column can show, and whether it has blanks.
-    #[cfg(test)]
-    pub fn filter_values(&self, col: u32) -> (Vec<String>, bool) {
-        self.book.filter_values(self.sheet, col)
-    }
-
-    /// `Self::filter_values` for the filter `scope` names.
-    pub fn filter_values_in(&self, scope: &FilterScope, col: u32) -> (Vec<String>, bool) {
-        self.book.filter_values_in(self.sheet, scope, col)
+    /// What the filter menu of `col` lists, with its ticks.
+    pub fn filter_list_in(&self, scope: &FilterScope, col: u32) -> zcel_core::FilterList {
+        self.book.filter_list_in(self.sheet, scope, col)
     }
 
     /// The fill colours, font colours and icons the column's cells show,
@@ -447,29 +416,11 @@ impl GridState {
         let Some(data) = self.filter_in(scope).and_then(AutoFilter::data) else {
             return FilterKind::Text;
         };
-        let (mut numbers, mut dates, mut texts) = (0usize, 0usize, 0usize);
-        for row in data.start.row..=data.end.row.min(data.start.row + 10_000) {
-            let at = CellRef::new(row, col);
-            match self.value(at) {
-                Some(CellValue::Number(_)) => {
-                    numbers += 1;
-                    if self.format_at(at).is_some_and(NumberFormat::is_date) {
-                        dates += 1;
-                    }
-                }
-                Some(CellValue::Text(_)) => texts += 1,
-                _ => {}
-            }
-        }
-        if numbers > texts {
-            if dates * 2 > numbers {
-                FilterKind::Date
-            } else {
-                FilterKind::Number
-            }
-        } else {
-            FilterKind::Text
-        }
+        let rows = data.start.row..=data.end.row.min(data.start.row + 10_000);
+        self.kind_of_most(
+            rows.map(|row| CellRef::new(row, col)),
+            NumberFormat::is_date,
+        )
     }
 
     /// Filters a column of the AutoFilter (or with `None` shows all its
@@ -504,7 +455,7 @@ impl GridState {
 
     /// `range` cut down to the sheet's used rows and columns, so whole
     /// columns do not mean a million rows.
-    fn used_part(&self, range: CellRange) -> Option<CellRange> {
+    pub(super) fn used_part(&self, range: CellRange) -> Option<CellRange> {
         let used = self.book.used_range(self.sheet)?;
         let end = CellRef::new(
             range.end.row.min(used.end.row),
@@ -593,16 +544,16 @@ mod tests {
     fn sorting_a_cell_sorts_its_data_under_the_headings() {
         let mut s = list();
         s.select(at("C4"), false);
-        s.sort_by_active(true).unwrap();
+        s.sort_by_active(true, false).unwrap();
         assert_eq!(column(&s, "B", 2..=5), ["Name", "Ant", "bee", "cat"]);
         assert_eq!(column(&s, "C", 2..=5), ["Score", "9", "8", "7"]);
         assert_eq!(s.input(at("E9")).as_deref(), Some("elsewhere"));
 
         // By text, the headings are still found from the other column.
         s.select(at("B3"), false);
-        s.sort_by_active(false).unwrap();
+        s.sort_by_active(false, false).unwrap();
         assert_eq!(column(&s, "B", 2..=5), ["Name", "Ant", "bee", "cat"]);
-        s.sort_by_active(true).unwrap();
+        s.sort_by_active(true, false).unwrap();
         assert_eq!(column(&s, "B", 2..=5), ["Name", "cat", "bee", "Ant"]);
 
         // Each sort is one step to undo and redo.
@@ -615,7 +566,7 @@ mod tests {
         assert_eq!(column(&s, "C", 2..=5), ["Score", "9", "8", "7"]);
 
         s.select(at("H20"), false);
-        assert!(s.sort_by_active(false).is_err(), "no data there");
+        assert!(s.sort_by_active(false, false).is_err(), "no data there");
     }
 
     #[test]
@@ -625,7 +576,8 @@ mod tests {
         s.set_cell(at("B6"), "ant").unwrap();
         s.set_cell(at("C6"), "7").unwrap();
         s.select(at("B3"), false);
-        let (range, header) = s.sort_scope().unwrap();
+        let scope = s.sort_scope(false).unwrap();
+        let (range, header) = (scope.range, scope.header);
         assert_eq!((range.to_string().as_str(), header), ("B2:C6", true));
         assert_eq!(s.sort_column_label(range, 1, true), "Name (B)");
         assert_eq!(s.sort_column_label(range, 1, false), "Column B");
@@ -653,11 +605,11 @@ mod tests {
         let mut s = list();
         s.select(at("C3"), false);
         s.select(at("B4"), true);
-        s.sort_by_active(false).unwrap();
+        s.sort_by_active(false, false).unwrap();
         assert_eq!(column(&s, "C", 2..=5), ["Score", "7", "9", "8"]);
         // Whole columns sort the used rows, headings included.
         s.select_columns(2, false);
-        s.sort_by_active(true).unwrap();
+        s.sort_by_active(true, false).unwrap();
         assert_eq!(column(&s, "C", 2..=5), ["9", "8", "7", ""]);
         assert_eq!(s.input(at("C1048576")), None);
     }
@@ -669,13 +621,14 @@ mod tests {
         s.toggle_filter().unwrap();
         let filter = s.auto_filter().unwrap().clone();
         assert_eq!(filter.range.to_string(), "B2:C5");
-        assert_eq!(
-            s.filter_values(1),
-            (vec!["Ant".into(), "bee".into(), "cat".into()], false)
-        );
+        let list = s.filter_list_in(&FilterScope::Sheet, 1);
+        let all = |v: &str| (v.to_owned(), true);
+        assert_eq!(list.values, [all("Ant"), all("bee"), all("cat")]);
+        assert_eq!(list.blanks, None);
         s.set_column_filter(
             1,
             Some(ColumnFilter {
+                dates: Vec::new(),
                 values: vec!["cat".into(), "bee".into()],
                 blanks: false,
                 criteria: None,

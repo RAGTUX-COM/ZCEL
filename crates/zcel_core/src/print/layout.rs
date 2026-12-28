@@ -15,8 +15,8 @@ use super::{POINTS_PER_INCH, PageSetup, PrintErrors};
 use crate::book::BUTTON_ROOM;
 use crate::checkbox::CheckBox;
 use crate::{
-    Book, BorderStyle, CellRange, CellRef, CellStyle, CellValue, HAlign, NumberFormat, Rotation,
-    SheetId, Underline, VAlign, column_name, format_general,
+    Book, BorderStyle, CellRange, CellRef, CellStyle, CellValue, HAlign, NumberFormat, RefStyle,
+    Rotation, SheetId, Underline, VAlign, column_name, format_general,
 };
 
 /// The font headers and footers without one of their own print in; cells
@@ -865,7 +865,7 @@ impl Painter<'_> {
         if self.book.show_formulas(self.sheet) {
             return self
                 .book
-                .input(self.sheet, at)
+                .input_in_style(self.sheet, at)
                 .map(|i| CellValue::Text(i.into_owned()));
         }
         if self.book.hides_zero(self.sheet, at) {
@@ -1539,7 +1539,11 @@ impl Painter<'_> {
         };
         cell(Rect { x: x0, y: y0, w, h }, String::new(), true, items);
         for &(col, x, cw) in cols {
-            cell(Rect { x, y: y0, w: cw, h }, column_name(col), true, items);
+            let heading = match self.book.reference_style() {
+                RefStyle::A1 => column_name(col),
+                RefStyle::R1C1 => (col + 1).to_string(),
+            };
+            cell(Rect { x, y: y0, w: cw, h }, heading, true, items);
         }
         for &(row, y, rh) in rows {
             cell(
@@ -2192,6 +2196,13 @@ mod tests {
         for heading in ["A", "B", "1", "2"] {
             assert!(t.iter().any(|t| t.0 == heading), "{heading}");
         }
+        // Columns go by number in R1C1.
+        let mut r1c1 = book.clone();
+        r1c1.set_reference_style(RefStyle::R1C1);
+        let numbered = lay(&r1c1, &setup, 0);
+        let numbered = texts(&numbered);
+        assert!(!numbered.iter().any(|t| t.0 == "A" || t.0 == "B"));
+        assert_eq!(numbered.iter().filter(|t| t.0 == "2").count(), 2);
         let gridlines = layout
             .items
             .iter()

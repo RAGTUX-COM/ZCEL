@@ -354,6 +354,10 @@ impl GridState {
             return;
         }
         let formula = |(sheet, at, was): &(SheetId, CellRef, CellInput)| {
+            let mut was = was;
+            while let CellInput::Quoted { input, .. } = was {
+                was = input;
+            }
             self.book.is_formula(*sheet, *at)
                 || match was {
                     CellInput::Typed(text) => text.starts_with('='),

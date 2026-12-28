@@ -550,7 +550,7 @@ impl Book {
 
     /// The last cell a drawing reaches into, going by the sizes Excel
     /// gives the columns and rows.
-    fn drawing_end(&self, sheet: SheetId, anchor: &crate::Anchor) -> Option<CellRef> {
+    pub(super) fn drawing_end(&self, sheet: SheetId, anchor: &crate::Anchor) -> Option<CellRef> {
         use crate::{Anchor, EMU_PER_PIXEL, Follows};
         // The line `size` pixels on from `start` pixels into line `line`.
         let walk = |mut line: u32, start: f32, size: f32, px: &dyn Fn(u32) -> f32, max: u32| {

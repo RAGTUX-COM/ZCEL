@@ -6100,6 +6100,37 @@ found") come back from zcel's save with nothing dropped, and
   or shape zcel does not make out of a file with a damaged list does not
   read the mended one.
 
+- **M** ~~Find what a save drops without a word, by machine, and stop it.~~
+  Done 2026-12-27. `tests/nothing_lost.rs` loads the fixtures, saves each
+  into its package as it is, after inserting and deleting lines, after
+  copying every sheet, and after inserting, sorting, copying and renaming
+  undone, and compares every kind of element and
+  attribute, and what the cells hold and look like. What goes must be
+  explained in its list `KNOWN`; the gate takes a part of the files
+  and steps, `NOTHING_LOST=all` all of them. It found, and these are fixed: fitted
+  row heights saved as set by hand, widths and heights rounded
+  (`line_sizes.rs`), the apostrophe before a text (`quotePrefix`), tables
+  missing from a copied sheet, a PivotTable's rule without cells dropped
+  on inserting lines, and no question when the workbook's file is gone
+  (`Prepared::without_source`). Fixed beside it: filters by groups of dates
+  (`dateGroupItem`, checked against Excel with `make-date-filters.ps1`),
+  the sorts filters, tables and sheets remember, hidden filter buttons,
+  empty texts, and the own file's name in consolidation PivotTables.
+  A review the same day: the apostrophe is now the cell's own and never
+  made up, filters and sorts by icons of Excel 2010 are written so that
+  Excel opens them (`make-icon-filters.ps1`), `@` is shown where Excel
+  shows it (330 formulas asked of Excel, in `formula/legacy.rs`) and
+  formulas go back as they were (`tests/formulas_kept.rs`), default heights
+  and widths are the file's, and `nothing_lost.rs` also saves after a sort
+  and a rename. `open-check.ps1` no longer takes a busy Excel for a
+  repaired file.
+  Left: `styles.xml` is only compared through what zcel reads of it: a
+  field button's mark (`pivotButton`) and that a built-in style was changed
+  (`customBuiltin`) go.
+  Left: PivotTables, slicers and timelines are not copied with a sheet.
+  Excel writes blanks ticked beside dates in a way it then calls damaged;
+  zcel writes Excel 2007's form, which it opens.
+
 ### 0.4-C. Everyday editing
 
 Exit: every command of Home's Clipboard, Font, Alignment, Number,
@@ -9157,37 +9188,64 @@ Excel does without saying so.
   (`book/unfinished.rs`). Left: a calculation cannot be stopped, and runs
   where the window is drawn; the status bar does not say which formulas are
   not finished.
-- **S** A2. Cells formatted as Text keep what is typed and pasted. Excel
+- **S** ~~A2. Cells formatted as Text keep what is typed and pasted. Excel
   keeps `007`, `1-2`, `1/2`, `TRUE`, `=1+1` and a 19-digit number as text
   in a cell with the format `@`. zcel makes them 7, a date and so on; a
-  card number loses digits. Needs: the commit of an entry and the paste
-  of plain text ask the cell's format and write text where it is Text,
-  after the rule that a formula reading such a cell takes its format.
-  Test: the seven entries above typed and pasted in the window; files
-  loaded are not changed. Files: `zcel/src/state.rs` (`commit`),
-  `state/clipboard.rs`, `zcel_core/src/value.rs`.
-- **S** A3. One way of typing. In the window `5%` in a percentage cell
+  card number loses digits.~~ Done 2026-12-27: `Book::typed_into` and
+  `placed_into` (`zcel_core/src/book/entered.rs`) say what an entry puts
+  in its cell, and typing, Ctrl+Enter, plain text pasted, drop-down
+  lists, Flash Fill and Insert Link ask them. Rules watched in Excel
+  (`tools/oracle/windows/entry-keys.ps1`): the active cell decides for
+  Ctrl+Enter; F2 and Enter in a cell made Text afterwards turns what it
+  holds into text, a formula too; Replace and Text to Columns read their
+  results even in a Text cell; a list of Text cells hands its format on.
+  Pasting was not watched, the clipboard being the user's; Excel's
+  documentation says it stays text. Tests by keys in a window:
+  `zcel/src/workbook/entry_tests.rs`.
+- **S** ~~A3. One way of typing. In the window `5%` in a percentage cell
   becomes the text `5%%`, and AutoComplete's suggestion goes at the
-  second letter. Excel gives 5% and keeps suggesting. Needs: `type_into`
-  gives every letter typed into a cell to `GridState::type_text`,
-  leaving only replaced and marked ranges of an input method to the
-  buffer. Test: in the window, by keys, `5 %` and `a p`; the tests of
-  `type_text` do not show it. Files: `zcel/src/workbook/text_input.rs`,
-  `state.rs`.
-- **S** A4. Entries begun with `+`, `-` or `@` as formulas. In Excel's
+  second letter. Excel gives 5% and keeps suggesting.~~ Done 2026-12-27:
+  `type_into` gives what is typed into a cell to `GridState::type_text`.
+  What an input method is composing is neither corrected nor completed
+  until it is done, and then is; a range the system replaces (an accent
+  picked for a letter) goes to the buffer. Tests by keys, and by the
+  calls an input method makes: `zcel/src/workbook/entry_tests.rs`. No
+  real input method was tried.
+- **S** ~~A4. Entries begun with `+`, `-` or `@` as formulas. In Excel's
   window `+A1*2` becomes `=+A1*2`. `Book::signed_formula` does that, but
   the window enters through `apply_inputs`, which does not ask it, and
-  the text stays. Needs: the window's commit asks it; pasted data goes on
-  not to. Test: `+A1`, `-A1`, `+A1*2`, `@SUM(A1)` by keys, and `-abc` and
-  `+49 30 123`, which stay text. Files: `zcel/src/state.rs`.
-- **S** A5. Sort Warning. Excel, by its documentation, asks when the
+  the text stays.~~ Done 2026-12-27: `GridState::entered_input` asks it,
+  for typing, F2, Ctrl+Enter and Ctrl+Shift+Enter, in the language
+  formulas are typed in; pasted text stays text. The arrows and clicks
+  point after a sign or `@`, and F4 and the hints work there. `-abc` is
+  `=-abc` and `#NAME?`, as Excel makes it, not text as this item said.
+  What Excel refuses with a message (`@ann`, `+49 (0) 30 123`) and
+  `+49 30 123`, which it makes the number 4930123, stay text in zcel.
+  Tests by keys: `zcel/src/workbook/entry_tests.rs`. Reviewed the same
+  day against 130 entries typed into Excel
+  (`tools/oracle/windows/signs-cases.txt`): after an `@` only a function
+  makes a formula, since Excel refuses `@bob5` and zcel made the cell BOB5
+  of it, and words with a function's name among them (`- milk and eggs`)
+  stay text.
+- **S** ~~A5. Sort Warning. Excel, by its documentation, asks when the
   column sorted has data beside it: expand the selection, or go on. zcel
   sorts the selected cells alone and the rows come apart unnoticed.
   Needs: the question, expanding by default, for A to Z, Z to A and the
   Sort dialog, not when one cell or the whole block is selected; the same
   for Remove Duplicates. Test: `A1:A2` of a block of two columns, both
-  answers, one undo step. Files: `zcel/src/workbook/sort.rs`,
-  `duplicates.rs`.
+  answers, one undo step.~~ Done 2026-12-27. Excel's rule was watched in
+  its window (`tools/oracle/windows/sort-warning.ps1`, 46 selections by
+  the four commands, six by colour too): it asks when more than a cell
+  is selected, all in one column or one row, and the block around the
+  active cell goes on beside it. It does not ask for two columns of three, whose rows it
+  tears apart, nor in a table, which it sorts whole. A sheet's filter
+  asks like any list, and so does putting a cell's colour on top. zcel
+  asks by the same rule (`zcel/src/state/sort_warning.rs`, the dialog in
+  `workbook/sort_warning.rs`), and as Excel does leaves the headings
+  selected with the data where they are, and names the columns by
+  headings just over the selection. The tests are in both files, by keys
+  and a click in a window. Left: the command that puts a cell's colour on
+  top, which zcel has only in the Sort dialog.
 - **L** A6. Printing on Windows. Excel prints to a chosen printer with
   copies, a range of pages, collation and two sides. zcel writes a PDF
   and asks Windows for the verb Print, which the standard handler of
@@ -9199,16 +9257,19 @@ Excel does without saying so.
   printer behind a trait, the test one recording pages, copies and order;
   never a real printer in a test or probe. Files:
   `zcel/src/workbook/print.rs`, `preview.rs`, a new `printers.rs`.
-- **M** A7. Undo inside an entry. Excel, by its documentation, takes back
-  the last typing with Ctrl+Z and puts it again with Ctrl+Y. zcel's
-  `undo` cancels the entry, so a long formula being edited is lost.
-  Needs: a history in `EditBuffer`, a step for each run of typing,
-  deletion, paste or reference pointed at, used by cells, the formula bar
-  and the dialogs' fields; Ctrl+Z at its start does nothing. Test: type,
-  delete a word, paste, undo and redo each, then Enter. Files:
-  `zcel_core/src/editor.rs`, `zcel/src/state.rs` (`undo`, `redo`),
-  `workbook/text_input.rs`.
-- **M** A8. Tables as Excel keeps them. In Excel a formula changed in a
+- **M** ~~A7. Undo inside an entry. Excel takes back the last typing with
+  Ctrl+Z and puts it again with Ctrl+Y. zcel's `undo` cancels the entry,
+  so a long formula being edited is lost.~~ Done 2026-12-27: a history of
+  200 steps in `TextBuffer` (`zcel_core/src/editor.rs`), used by cells,
+  the formula bar, the Name Box, the search box and the fields of the
+  dialogs and panes, but not passwords; a shape's text keeps the undo it
+  had. What a step is was watched in Excel by keys posted to it
+  (`entry-keys.ps1 -Only undo`, and its Go To dialog): typing and
+  Backspace are one step in a cell and two in a dialog; each Delete, F4,
+  reference pointed at, correction and suggestion is one; moving the
+  caret ends one; under them all lies what the cell held. Tests by keys:
+  `zcel/src/workbook/entry_tests.rs`.
+- **M** ~~A8. Tables as Excel keeps them. In Excel a formula changed in a
   calculated column changes the column (seen), a formula in a new column
   beside the table fills down, and `=ROWS(Tab1)` works (seen). zcel
   changes one cell, fills nothing in the new column and gives `#NAME?`.
@@ -9216,15 +9277,31 @@ Excel does without saying so.
   has one formula, and after `plan_growth`; a table's bare name as its
   data in the parser, printed back as typed. Undo takes the fill back
   first and the entry second. Test: the three cases, saved and read by
-  Excel. Files: `zcel_core/src/book/table_edit.rs`, `formula/parse.rs`,
-  `zcel/src/state/tables.rs`.
+  Excel.~~ Done 2026-12-27, as Excel was watched to do it
+  (`tools/oracle/windows/calculated-columns.ps1`). A formula entered or
+  pasted fills its column when the column's other cells are all empty or
+  all hold the formula the table remembers, hidden rows too; with a value
+  or another formula among them nothing is filled, and rows added still
+  get the column's formula, which the table moves with its cells. Writing
+  all of a column in one go sets that formula or, with values, forgets
+  it; cells that agree without it are not a calculated column. The entry,
+  the table's growth and the fill are a step each
+  (`Book::plan_calculated_columns`, `GridState::after_table_edit`). A
+  table's name alone is its data in formulas and in names, is followed by
+  Rename and Convert to Range, and is `Sales[]` in files as in Excel's;
+  rules refuse it, as Excel's do, and take a name that stands for it.
+  Tests: `state/tables.rs`, `book/table_edit.rs`, `zcel_io/tests/tables.rs`.
+  `Tab1` of the example above is a cell and can be no table's name. Left:
+  the AutoCorrect options turned off were not watched, since a probe may
+  not change them. That a paste fills the column was seen once, and the
+  script no longer repeats it, as it needs the user's clipboard.
 - **S** A9. CSV without added apostrophes. Excel writes `+49 30 123`,
   `-abc`, `=x` and `@ann` as they are. zcel puts `'` before them against
   formula injection, so other programs get wrong data and nothing says
   so. **Owner's decision:** write as Excel does (recommended), or keep
   the guard as an option of Save As. Test: `write_delimited` against the
   file Excel wrote. Files: `zcel_io/src/lib.rs`.
-- **M** A10. A file open elsewhere. Excel leaves an owner file (`~$name`)
+- **M** ~~A10. A file open elsewhere. Excel leaves an owner file (`~$name`)
   beside a workbook, tells the next person who has it, and offers
   read-only. zcel does neither, looks for changes only every 2 seconds,
   and does not look before saving. Needs: compare the file's time and
@@ -9234,7 +9311,30 @@ Excel does without saying so.
   a save, and use Windows' `ReplaceFile` if not. Test: two workbooks on
   one path, a change between the watcher's looks; Excel hidden opening a
   file zcel holds. Files: `zcel/src/workbook/document.rs`,
-  `zcel_io/src/lib.rs`, a new `zcel_io/src/owner_file.rs`.
+  `zcel_io/src/lib.rs`, a new `zcel_io/src/owner_file.rs`.~~
+  Done 2026-12-27: a save compares the file's length and time with what was
+  read or saved last, as it begins and just before the file is replaced,
+  and asks Excel's question (`workbook/elsewhere.rs`, `on_disk.rs`);
+  recovery copies note which state of the file they belong to, and what
+  only a file that has gone held comes from them. Watched in Excel
+  16.0.20625: it has the workbook open with others allowed to read, makes
+  the owner file (165 bytes, hidden) for all but .xls and text files so
+  that Windows removes it with the process, takes a held owner file for a
+  workbook in use and passes over one that nobody holds.
+  `owner_file.rs` does the same, and replaces a leftover. Excel's saves
+  keep access rights, streams, attributes and creation time; zcel's lost
+  them and now go through `ReplaceFile`. Tests: `on_disk.rs`,
+  `owner_file.rs`, `elsewhere.rs` (by keys, in the window), and
+  `tools/oracle/windows/owner-file.ps1` with Excel, on NTFS and through
+  `\\localhost`. Left: Excel's own words for the questions, a server that
+  is not Windows, and macOS and Linux, where the code was not run.
+  Read again 2026-12-28: what was read or written is known by its SHA-256
+  too, so that a file whose time alone changed is not asked about; the new
+  file is flushed before it is put in place; each documented failure of
+  `ReplaceFile` leaves a whole file, or says where the old one is; the
+  watcher looks in the background, and takes the file again when a scanner
+  had it after a save; an owner file is not read through a link, and the
+  name in it is shown without what turns the writing round.
 - **M** A11. The formats formulas give their cells. 14 of 30 formulas
   differ from Excel, among them TODAY, DATE, times subtracted, PMT and
   IRR (the table is in the survey). Needs: a table of what each function
@@ -9245,7 +9345,7 @@ Excel does without saying so.
   return dates, times, money or rates, and a corpus as
   `make-entry-cases` has. Files: `zcel_core/src/formula/` (where a
   format is guessed), `zcel/src/state.rs`.
-- **M** A12. Workbook settings a file carries. Excel follows a file's
+- **M** ~~A12. Workbook settings a file carries. Excel follows a file's
   Precision as displayed (`fullPrecision`), R1C1 references (`refMode`)
   and 1904 dates, and Options changes them. zcel calculates 1904 dates,
   has both others in the engine, and does not read them from `.xlsx`, so
@@ -9254,7 +9354,24 @@ Excel does without saying so.
   Options, the precision one with Excel's warning. Test: files Excel
   saved with each, recalculated in both. Files:
   `zcel_io/src/names.rs` (the workbook part), `zcel_core/src/book/precision.rs`,
-  `zcel/src/workbook/options.rs`.
+  `zcel/src/workbook/options.rs`.~~
+  Done 2026-12-27: `names.rs` and `package.rs` read and write
+  `fullPrecision` and `refMode` beside `date1904`; .xlsb, .xls and .ods
+  gave the package these already and needed nothing (an .ods has no
+  reference style). Options has the three boxes, the change is one step to
+  undo (`state/book_settings.rs`), and the precision one warns first. A
+  new number format rounds what is there, as Excel does. R1C1 goes through
+  the formula bar, typing, pointing, F4, the coloured references, the name
+  box and the headings. Tests: `zcel_io/tests/book_settings.rs` on four
+  files of Excel's (`make-book-settings.ps1`), `book_settings.rs`,
+  `precision.rs` and `r1c1.rs`, and `options.rs` by keys in the window;
+  Excel opened zcel's .xlsx, .xlsb and .ods with the settings. Left: R1C1
+  in the other dialogs, and Excel's Z and S for German.
+  Read again 2026-12-28: Undo, moving, copying and filling no longer round
+  (`Book::restore_inputs`, watched in Excel); LET and LAMBDA names `r` and
+  `c`, and entries such as `+RC[-1]`, are read right in R1C1; and formulas
+  in a workbook from 1904 were compared with Excel
+  (`dates_from_1904_match_excel`, `make-dates-1904.ps1`).
 
 ### 0.5-B. Another country's settings
 
@@ -9387,13 +9504,19 @@ Exit: hands trained on Excel do not stop.
   List and Define Name in the context menu. The commands behind them
   exist. Test: each choice gives what its command gives. Files:
   `zcel/src/workbook/clipboard.rs`, the drag code, the context menu.
-- **S** D5. Formulas corrected. Excel closes `=SUM(A2` by itself (seen,
-  over COM too) and, by its documentation, offers a correction for
-  others (`==1+1`, `=SUM(1,2))`). zcel stays in the entry with an
-  error. Needs: the closing brackets added when that alone makes the
-  formula good; the offer for the known slips. Test: a list of slips,
-  with what Excel makes of each. Files: `zcel_core/src/formula/` (a new
-  `mend.rs`), `zcel/src/state.rs`.
+- **S** ~~D5. Formulas corrected. Excel closes `=SUM(A2` by itself and
+  offers a correction for others (`==1+1`, `=SUM(1,2))`). zcel stays in
+  the entry with an error.~~ Done 2026-12-27:
+  `zcel_core/src/formula/mend.rs` closes brackets and quotes when that
+  alone makes the formula good, and for the known slips a question offers
+  the correction; No goes back to the entry. The results are Excel's for
+  44 of the slips in `tools/oracle/windows/slips-cases.txt`, tests in
+  `mend.rs` and by keys in `zcel/src/workbook/entry_tests.rs`. Alerts are
+  off where Excel was watched, so which corrections it asks about first is
+  by its documentation. Left: the slips listed in `docs/limitations.md`.
+  Reviewed the same day: brackets typed into a text left open
+  (`=COUNTIF(A1:A3,">1)`) were taken into it without a word, and are now
+  asked about, as is every other closing Excel does not make just so.
 - **M** D6. Options people look for: the default font and size, sheets in
   a new book, default folder and format, direction after Enter, fixed
   decimals, separators. zcel's Options has General, Formulas, Proofing,
@@ -9409,8 +9532,9 @@ Exit: hands trained on Excel do not stop.
   unknown command in the settings is skipped. Files:
   `zcel/src/ribbon/`, `settings.rs`, `workbook/backstage/`.
 - **M** D8. The AutoFilter list by year, month and day for dates, Sort by
-  Color in it, and "Oldest to Newest" in the Sort dialog, which calls
-  dates "Smallest to Largest". Excel has all three; zcel's date list is
+  Color in it, ~~and "Oldest to Newest" in the Sort dialog, which calls
+  dates "Smallest to Largest"~~ (done 2026-12-27, `workbook/sort.rs`).
+  Excel has all three; zcel's date list is
   flat. Test: a filter by year saved as `dateGroupItem` and read by
   Excel. Files: `zcel/src/workbook/filter.rs`, `sort.rs`,
   `zcel_core/src/book/filter.rs`.

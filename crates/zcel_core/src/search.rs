@@ -253,7 +253,7 @@ impl Search {
         with: &str,
     ) -> Option<Result<String, FormulaError>> {
         let language = self.options.language;
-        let new = self.replace(&localized(language, book.input(sheet, at)?), with)?;
+        let new = self.replace(&localized(language, book.typed_text(sheet, at)?), with)?;
         let new = language.delocalize_input(&new).into_owned();
         Some(match new.strip_prefix('=') {
             Some(src) => book.check_formula(src).map(|()| new),

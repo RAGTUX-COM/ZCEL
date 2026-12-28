@@ -3,12 +3,16 @@
 //! Deliberately free of GPUI so the keyboard and mouse behaviour can be unit
 //! tested. The view in `workbook.rs` only translates events into calls here.
 
+#[cfg(test)]
+mod apostrophes;
 mod areas;
 mod autosum;
 mod book_links;
+mod book_settings;
 mod chart_design;
 mod chart_parts;
 mod chart_sheets;
+pub use book_settings::BookSettings;
 pub use chart_design::ChartPlace;
 mod autocorrect;
 mod fill;
@@ -33,7 +37,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use zcel_core::formula::FormulaLocale;
+use zcel_core::formula::{FormulaLocale, Mended};
 use zcel_core::{
     Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellStyle, CellValue, ColWidth,
     Direction, KeptFormula, LineEdit, LinesError, LinesUndo, MAX_COLS, MAX_ROWS, NumberFormat,
@@ -61,6 +65,7 @@ pub use outline::{BarRect, BarShape, OutlineBar};
 
 use data::DataStep;
 pub use data::FilterKind;
+pub use sort_warning::SortScope;
 
 mod panes;
 mod scroll;
@@ -83,6 +88,7 @@ mod names;
 mod navigation;
 #[cfg(test)]
 mod sort_keys;
+mod sort_warning;
 
 pub use create_names::NamesMade;
 pub use names::NameInfo;
@@ -277,6 +283,10 @@ struct Change {
     properties: Option<Box<zcel_core::DocProperties>>,
     /// The links to other workbooks, to put back.
     book_links: Option<std::sync::Arc<zcel_core::Links>>,
+    /// The workbook's settings, to put back.
+    settings: Option<book_settings::SettingsStep>,
+    /// The numbers new formats rounded, to put back.
+    rounded: Option<book_settings::RoundedStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
@@ -310,6 +320,8 @@ impl Change {
             custom_views: None,
             properties: None,
             book_links: None,
+            settings: None,
+            rounded: None,
             view,
         }
     }
@@ -483,17 +495,18 @@ struct Fitted {
     rows: Vec<u32>,
     /// What each cell's text measured, to measure only what changed.
     measured: HashMap<CellRef, Measured>,
-    /// The rows with turned text that keep the height their file gave
-    /// them, and what was in them.
-    kept: HashMap<u32, Vec<(CellRef, Measured)>>,
     /// The rows with turned text, whoever set their height.
     turned: HashSet<u32>,
 }
 
-/// A cell of turned text, to be measured.
+/// A cell of turned text, to be measured if its row is fitted.
 struct Tall {
+    at: CellRef,
+    /// What it shows.
     text: String,
     style: CellStyle,
+    /// What decides its height, itself not yet known.
+    now: Measured,
 }
 
 /// What a row's cells need: pixels at the zoom, and the points of the
@@ -532,6 +545,51 @@ pub(crate) fn fits_turned(value: &CellValue, style: &CellStyle) -> bool {
         Rotation::None => false,
         Rotation::Stacked | Rotation::Degrees(90 | -90) => true,
         Rotation::Degrees(_) => !(style.wraps() && matches!(value, CellValue::Text(_))),
+    }
+}
+
+/// The input an entry makes, its text as [`GridState::entered_input`] gives
+/// it: only an apostrophe that was typed marks the cell.
+pub(super) fn entered(text: String, quoted: bool) -> CellInput {
+    match quoted {
+        true => CellInput::Typed(text),
+        false => CellInput::made(text),
+    }
+}
+
+/// The heights rows were fitted to, and what they held then. A row's is
+/// measured once: by the program that made the file, or by zcel when
+/// something in the row changes. It is not measured again for being shown,
+/// at whatever zoom.
+#[derive(Debug, Clone, Default)]
+struct Settled {
+    /// The heights rows holding this have been fitted to.
+    heights: HashMap<u64, Vec<Option<RowHeight>>>,
+    /// The height a row had when it last held this.
+    rows: HashMap<(u32, u64), Option<RowHeight>>,
+    /// Rows to be measured all the same: the user asked to fit them.
+    asked: HashSet<u32>,
+}
+
+impl Settled {
+    fn settle(&mut self, row: u32, holds: u64, height: Option<RowHeight>) {
+        let heights = self.heights.entry(holds).or_default();
+        if !heights.contains(&height) {
+            heights.push(height);
+        }
+        self.rows.insert((row, holds), height);
+    }
+
+    /// The height row `row`, now `height` tall, has for what it holds.
+    fn height(&self, row: u32, holds: u64, height: Option<RowHeight>) -> Option<Option<RowHeight>> {
+        let known = self.heights.get(&holds)?;
+        if known.contains(&height) {
+            return Some(height);
+        }
+        self.rows
+            .get(&(row, holds))
+            .or_else(|| known.last())
+            .copied()
     }
 }
 
@@ -611,10 +669,6 @@ pub struct Editor {
 }
 
 impl Editor {
-    fn new(text: &str, kind: EditKind, home: (SheetId, CellRef)) -> Self {
-        Self::with_buffer(TextBuffer::new(text), kind, home)
-    }
-
     fn with_buffer(buffer: TextBuffer, kind: EditKind, home: (SheetId, CellRef)) -> Self {
         Self {
             buffer,
@@ -629,21 +683,35 @@ impl Editor {
         self.buffer.text().starts_with('=')
     }
 
+    /// Whether the entry may turn out to be a formula: begun with `=`, or
+    /// with a sign or `@`, which Excel gives the `=` when it is entered.
+    fn may_be_formula(&self) -> bool {
+        self.buffer.text().starts_with(['=', '+', '-', '@'])
+    }
+
     /// Whether a reference may be inserted at the caret: inside a formula,
     /// right after an operator, `(` or a list separator (`,` or `;`).
     fn wants_reference(&self) -> bool {
         let (before, _) = self.buffer.split_at_cursor();
-        before.starts_with('=')
-            && before
-                .trim_end()
-                .ends_with(['=', '(', ',', ';', '+', '-', '*', '/', '^', '&', '<', '>'])
+        let before = before.trim_end();
+        self.may_be_formula()
+            && (before == "@"
+                || before.ends_with(['=', '(', ',', ';', '+', '-', '*', '/', '^', '&', '<', '>']))
     }
 
     /// Points at `range` on `sheet` (`None`: the entry's own sheet):
     /// replaces the reference being pointed at, or inserts a new one at
     /// the caret. On another sheet the reference carries its name.
-    fn point_at(&mut self, anchor: CellRef, extent: CellRef, sheet: Option<(SheetId, &str)>) {
-        let mut text = CellRange::new(anchor, extent).to_string();
+    /// `in_style` writes it in the workbook's reference style.
+    fn point_at(
+        &mut self,
+        anchor: CellRef,
+        extent: CellRef,
+        sheet: Option<(SheetId, &str)>,
+        in_style: fn(&str, CellRef) -> String,
+    ) {
+        let text = CellRange::new(anchor, extent).to_string();
+        let mut text = in_style(&text, self.home.1);
         if let Some((_, name)) = sheet {
             text = format!("{}!{text}", zcel_core::formula::quote_sheet_name(name));
         }
@@ -659,6 +727,9 @@ impl Editor {
             None => self.buffer.cursor()..self.buffer.cursor(),
         };
         let end = at.start + text.len();
+        // Each reference pointed at is a step to undo, with what is typed
+        // after it.
+        self.buffer.end_step();
         self.buffer.replace(at.clone(), text);
         self.point = Some(Point {
             start: at.start,
@@ -762,6 +833,8 @@ pub struct GridState {
     /// Rows fitted to wrapped text, per sheet (see
     /// [`GridState::fit_rows`]).
     fitted: HashMap<SheetId, Fitted>,
+    /// The heights the rows of each sheet shown were fitted to.
+    settled: HashMap<SheetId, Settled>,
     /// Pivot tables worked out whose columns are still to be fitted, by
     /// index (see [`GridState::fit_pivots`]).
     pivots_to_fit: Vec<usize>,
@@ -776,6 +849,8 @@ pub struct GridState {
     custom_lists: Vec<Vec<String>>,
     /// What is corrected and done as entries are typed.
     autocorrect: zcel_core::autocorrect::AutoCorrect,
+    /// Set while an input method composes ([`GridState::set_composing`]).
+    composing: bool,
     /// How much larger than their natural size the cells of the sheet on
     /// screen are drawn.
     zoom: f32,
@@ -904,12 +979,14 @@ impl GridState {
             viewport_height: DEFAULT_ROW_H,
             viewport_width: 100.,
             fitted: HashMap::new(),
+            settled: HashMap::new(),
             pivots_to_fit: Vec::new(),
             details_to_fit: None,
             drills: pivot_drill::DrillCache::default(),
             entered: Vec::new(),
             custom_lists: zcel_core::fill::default_lists(),
             autocorrect: zcel_core::autocorrect::AutoCorrect::default(),
+            composing: false,
             zoom: 1.,
             zooms: HashMap::new(),
             digit_width: 7.,
@@ -1414,6 +1491,7 @@ impl GridState {
     fn leave_sheet(&mut self, gone: SheetId, next: Option<SheetId>) {
         self.views.remove(&gone);
         self.fitted.remove(&gone);
+        self.settled.remove(&gone);
         if self.sheet == gone
             && let Some(next) = next
         {
@@ -1491,6 +1569,7 @@ impl GridState {
             self.refuse(e.message());
             return;
         }
+        self.settle_columns(&mut change);
         if change.lines.is_none()
             && let Some(size) = change.size.take()
         {
@@ -1555,14 +1634,14 @@ impl GridState {
         }
         if let Some(block) = self.book.fixed_array(self.sheet, self.active) {
             let formula = self.input(block.start).unwrap_or_default();
-            let formula = self.shown_input(&formula);
+            let formula = self.shown_input(&formula, block.start);
             return Cow::Owned(format!("{{{formula}}}"));
         }
         if let Some(table) = self.book.data_table_at(self.sheet, self.active) {
             return Cow::Owned(data_tables::formula_text(table));
         }
         let input = self.input(self.active).unwrap_or_default();
-        match self.shown_input(&input) {
+        match self.shown_input(&input, self.active) {
             Cow::Owned(text) => Cow::Owned(text),
             Cow::Borrowed(_) => input,
         }
@@ -1585,7 +1664,8 @@ impl GridState {
         {
             let invariant = self.formula_locale.delocalize_input(e.buffer.text());
             let text = locale.localize_input(&invariant).into_owned();
-            e.buffer = TextBuffer::new(text);
+            // What was typed before is in the other language: no undo.
+            e.buffer = TextBuffer::new(text).joining();
             e.point = None;
         }
         self.formula_locale = locale;
@@ -1595,7 +1675,87 @@ impl GridState {
     /// invariant form, whatever language it was typed in.
     pub(super) fn entry_input(&self) -> Option<String> {
         let e = self.editor.as_ref()?;
-        Some(self.typed_input(e.buffer.text()))
+        Some(self.typed_input(e.buffer.text(), e.home.1))
+    }
+
+    /// The entry being typed as the input it puts in the cell: text in a
+    /// cell formatted as Text, a formula when a sign or `@` begins one
+    /// (`+A1`), and else what it reads as.
+    pub(super) fn entered_input(&self) -> Option<String> {
+        let (sheet, at) = self.editor.as_ref()?.home;
+        Some(self.entered_on(sheet, at, self.entry_input()?))
+    }
+
+    /// Whether the entry in progress begins with an apostrophe the user
+    /// typed, rather than one [`GridState::entered_input`] put there to say
+    /// that a cell formatted as Text keeps it as text.
+    pub(super) fn apostrophe_typed(&self) -> bool {
+        self.entry_input().is_some_and(|t| t.starts_with('\''))
+    }
+
+    /// Whether the cell holds the entry `text` already, its apostrophe
+    /// typed or not (see [`entered`]).
+    pub(super) fn holds_typed(
+        &self,
+        sheet: SheetId,
+        at: CellRef,
+        text: &str,
+        quoted: bool,
+    ) -> bool {
+        let bare = text.strip_prefix('\'').filter(|_| !quoted);
+        self.book.holds_entry(sheet, at, bare.unwrap_or(text))
+    }
+
+    /// What `typed`, an entry as [`GridState::entry_input`] gives it, puts
+    /// in the cell `at` of `sheet`: text in a cell formatted as Text begins
+    /// with an apostrophe, typed or not.
+    fn entered_on(&self, sheet: SheetId, at: CellRef, typed: String) -> String {
+        if self.book.keeps_text(sheet, at) {
+            return match typed.starts_with('\'') || typed.is_empty() {
+                true => typed,
+                false => format!("'{typed}"),
+            };
+        }
+        // `-1/8%` is a number where percentages are shown.
+        let fraction = self.percent_fraction(sheet, at, &typed);
+        if fraction != typed {
+            return fraction;
+        }
+        self.signed_input(&typed, at).unwrap_or(typed)
+    }
+
+    /// What the entry in progress, `text` on its own sheet, is on each
+    /// sheet grouped with it: as in Excel each reads it by the format of
+    /// its own active cell, where one is Text and another is not.
+    pub(super) fn entered_on_others(&self, text: &str) -> Vec<(SheetId, String)> {
+        let (sheet, at) = (self.sheet, self.active);
+        let is_text = self.book.keeps_text(sheet, at);
+        (self.group_others().into_iter())
+            .map(|other| match self.entry_input() {
+                Some(typed) if self.book.keeps_text(other, at) != is_text => {
+                    (other, self.entered_on(other, at, typed))
+                }
+                _ => (other, text.to_owned()),
+            })
+            .collect()
+    }
+
+    /// The formula `typed`, begun with a sign or `@`, makes in the
+    /// language formulas are typed in (see [`Book::signed_formula`]).
+    fn signed_input(&self, typed: &str, at: CellRef) -> Option<String> {
+        let is_text = matches!(CellValue::parse_input(typed), Some(CellValue::Text(_)));
+        if !is_text || !typed.starts_with(['+', '-', '@']) {
+            return None;
+        }
+        let invariant = self.typed_input(&format!("={typed}"), at);
+        let typed = invariant.strip_prefix('=')?;
+        self.book.signed_formula(typed).or_else(|| {
+            // `+SUM(A1` lacks what `=SUM(A1` may lack too.
+            match self.book.mend_formula(typed)? {
+                Mended::Closed(whole) => self.book.signed_formula(&whole),
+                Mended::Offered(_) => None,
+            }
+        })
     }
 
     /// Whether `at` is in a block a Ctrl+Shift+Enter formula fills whose
@@ -1646,14 +1806,18 @@ impl GridState {
     pub fn confirm_array(&mut self) {
         self.go_home_to_edit();
         self.correct_entry();
-        let Some(text) = self.entry_input() else {
+        let Some(text) = self.entered_input() else {
             self.confirm(true);
             return;
         };
-        if !text.starts_with('=') {
+        if !text.starts_with('=') || text == "=" {
             self.confirm(true);
             return;
         }
+        let Some(text) = self.mended_entry(text) else {
+            self.refused(Resume::Array);
+            return;
+        };
         let (sheet, range) = (self.sheet, self.selection());
         if range.start != self.active {
             self.error = Some("Select the block from its top-left cell to enter an array".into());
@@ -2280,9 +2444,62 @@ impl GridState {
             return;
         }
         self.book.set_row_height(self.sheet, row, setting);
+        self.measure_rows_again([row]);
         self.revision += 1;
         self.origin = self.clamp_origin(self.origin);
         self.record_size(SizeStep::Row(row, before));
+    }
+
+    /// The user asked to fit these rows of the current sheet: they are
+    /// measured, though nothing in them changed.
+    pub(super) fn measure_rows_again(&mut self, rows: impl IntoIterator<Item = u32>) {
+        let settled = self.settled.entry(self.sheet).or_default();
+        settled.asked.extend(rows);
+    }
+
+    /// What of a cell its row was fitted to, at any zoom: `tall` when it is
+    /// turned text. Filling a cell, giving it borders or unlocking it fits
+    /// no row in Excel, and the width of its column matters to lines that
+    /// break at it.
+    fn row_holds(
+        &self,
+        at: CellRef,
+        value: &CellValue,
+        style: &CellStyle,
+        tall: Option<&Tall>,
+    ) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        at.col.hash(&mut hasher);
+        match (value, tall) {
+            (_, Some(tall)) => tall.now.text.hash(&mut hasher),
+            (CellValue::Text(text), None) => text.hash(&mut hasher),
+            _ => {}
+        }
+        if let Some(runs) = self.book.rich_text(self.sheet, at) {
+            format!("{:?}", runs.runs).hash(&mut hasher);
+        }
+        let plain = CellStyle::default();
+        CellStyle {
+            fill: plain.fill,
+            fill_pattern: plain.fill_pattern,
+            fill_background: plain.fill_background,
+            gradient: plain.gradient,
+            unlocked: plain.unlocked,
+            formula_hidden: plain.formula_hidden,
+            borders: plain.borders,
+            named_style: plain.named_style,
+            ..*style
+        }
+        .hash(&mut hasher);
+        if style.wraps() {
+            let width = self.book.col_width(self.sheet, at.col);
+            let width = width.or(self.book.default_col_width(self.sheet).width);
+            width.map(f32::to_bits).hash(&mut hasher);
+        }
+        let default = self.book.default_row_height(self.sheet);
+        default.to_bits().hash(&mut hasher);
+        hasher.finish()
     }
 
     /// The height a cell's contents need, if they need more than a line of
@@ -2314,7 +2531,8 @@ impl GridState {
     /// and to text in a font size of its own, unless someone set their
     /// height. `measure` gives the height in pixels that a cell's text
     /// takes wrapped in a cell of the given style and width. Rows fitted
-    /// earlier that no longer need it go back to the default height.
+    /// earlier that no longer need it go back to the default height. A
+    /// height the file has fitted stays until something in its row changes.
     /// Nothing happens when the sheet has not changed since the last fit,
     /// so this is cheap to call every frame. Fitting does not change the
     /// document as far as undo and saving are concerned: it is how the
@@ -2353,15 +2571,13 @@ impl GridState {
         if self.fitted.get(&self.sheet).is_some_and(|f| f.key == key) {
             return;
         }
-        let previous = self.fitted.remove(&self.sheet);
-        let first = previous.is_none();
-        let previous = previous.unwrap_or_default();
+        let previous = self.fitted.remove(&self.sheet).unwrap_or_default();
         let mut measured: HashMap<CellRef, Measured> = HashMap::new();
         let mut needed: HashMap<u32, Need> = HashMap::new();
+        let mut holds: HashMap<u32, u64> = HashMap::new();
         let mut turned_rows: HashSet<u32> = HashSet::new();
-        // The cells of rows with turned text, whose heights may be kept.
-        let mut together: HashMap<u32, Vec<(CellRef, Measured, Tall)>> = HashMap::new();
-        let mut kept: HashMap<u32, Vec<(CellRef, Measured)>> = HashMap::new();
+        // Turned text is measured last, and only where its row is fitted.
+        let mut talls: HashMap<u32, Vec<Tall>> = HashMap::new();
         // Only cells whose style wraps text or sets a font size can need
         // more than a line, and the book knows where those are without
         // reading every cell.
@@ -2394,9 +2610,13 @@ impl GridState {
                 if self.row_height_setting(at.row).is_some_and(|h| h.custom) {
                     continue;
                 }
-                if fits_turned(value, &style) {
-                    let (now, tall) = self.turned_cell(at, &style);
-                    together.entry(at.row).or_default().push((at, now, tall));
+                let tall = fits_turned(value, &style).then(|| self.turned_cell(at, &style));
+                // Added up, as the cells come in no order of their own.
+                let row = holds.entry(at.row).or_insert(0);
+                *row = row.wrapping_add(self.row_holds(at, value, &style, tall.as_ref()));
+                if let Some(tall) = tall {
+                    needed.entry(at.row).or_default();
+                    talls.entry(at.row).or_default().push(tall);
                     continue;
                 }
                 let col_width = self.col_width(at.col) - CELL_CHROME;
@@ -2435,83 +2655,64 @@ impl GridState {
                 needed.entry(at.row).or_default().pixels(height);
             }
         }
-        // Text in those rows that wraps or is large counts as well.
-        let mut beside: HashMap<u32, Vec<(CellRef, Measured)>> = HashMap::new();
-        if !together.is_empty() {
-            for (at, m) in measured
-                .iter()
-                .filter(|(at, _)| together.contains_key(&at.row))
-            {
-                beside.entry(at.row).or_default().push((*at, *m));
-            }
-        }
-        for (row, cells) in together {
-            let mut now = beside.remove(&row).unwrap_or_default();
-            now.extend(cells.iter().map(|(at, m, _)| (*at, *m)));
-            now.sort_unstable_by_key(|(at, _)| at.col);
-            let keeps = if first {
-                self.row_height_setting(row).is_some()
-            } else {
-                previous.kept.get(&row).is_some_and(|before| {
-                    before.len() == now.len()
-                        && before
-                            .iter()
-                            .zip(&now)
-                            .all(|(a, b)| a.0 == b.0 && a.1.same(&b.1))
-                })
-            };
-            if keeps {
-                needed.remove(&row);
-                kept.insert(row, now);
-                continue;
-            }
-            for (at, now, tall) in cells {
-                let height = match previous.measured.get(&at) {
-                    Some(before) if before.same(&now) => before.height,
-                    _ => {
-                        let runs = self.book.rich_text(self.sheet, at);
-                        let runs = runs.filter(|_| !self.show_formulas());
-                        turned(&tall.text, runs, &tall.style, self.col_width(at.col))
-                    }
-                };
-                measured.insert(at, Measured { height, ..now });
-                let pixels = self.points_to_pixels(height);
-                needed.entry(row).or_default().points(height, pixels);
-            }
-        }
         let default = self.default_row_height();
         for row in previous.rows {
-            if !needed.contains_key(&row)
-                && !kept.contains_key(&row)
-                && self.row_height_setting(row).is_some_and(|h| !h.custom)
+            if !needed.contains_key(&row) && self.row_height_setting(row).is_some_and(|h| !h.custom)
             {
                 self.book.set_row_height(self.sheet, row, None);
             }
         }
         let mut rows: Vec<u32> = needed.keys().copied().collect();
         rows.sort_unstable();
+        // A sheet not shown before has the heights of its file.
+        let first = !self.settled.contains_key(&self.sheet);
+        let mut settled = self.settled.remove(&self.sheet).unwrap_or_default();
         for &row in &rows {
-            let setting = match needed.get(&row).copied().unwrap_or_default() {
-                // Turned text says its height in points, as Excel has it.
-                Need {
-                    pixels,
-                    points: Some(points),
-                } => (pixels > default)
-                    .then(|| RowHeight::fitted(points.min(sizes::MAX_FITTED_POINTS))),
-                Need { pixels, .. } => self.fitted_setting(default, Some(pixels)),
+            let (now, holds) = (self.row_height_setting(row), holds[&row]);
+            let known = match settled.asked.contains(&row) {
+                true => None,
+                false if first && now.is_some() => Some(now),
+                false => settled.height(row, holds, now),
             };
-            if self.row_height_setting(row) != setting {
+            let talls = talls.remove(&row).unwrap_or_default();
+            let setting = known.unwrap_or_else(|| {
+                let mut need = needed.get(&row).copied().unwrap_or_default();
+                for tall in talls {
+                    let height = match previous.measured.get(&tall.at) {
+                        Some(before) if before.same(&tall.now) => before.height,
+                        _ => {
+                            let runs = self.book.rich_text(self.sheet, tall.at);
+                            let runs = runs.filter(|_| !self.show_formulas());
+                            let col = self.col_width(tall.at.col);
+                            turned(&tall.text, runs, &tall.style, col)
+                        }
+                    };
+                    measured.insert(tall.at, Measured { height, ..tall.now });
+                    need.points(height, self.points_to_pixels(height));
+                }
+                match need {
+                    // Turned text says its height in points, as Excel has it.
+                    Need {
+                        pixels,
+                        points: Some(points),
+                    } => (pixels > default)
+                        .then(|| RowHeight::fitted(points.min(sizes::MAX_FITTED_POINTS))),
+                    Need { pixels, .. } => self.fitted_setting(default, Some(pixels)),
+                }
+            });
+            if now != setting {
                 self.book.set_row_height(self.sheet, row, setting);
             }
+            settled.settle(row, holds, setting);
         }
-        rows.extend(kept.keys());
+        settled.asked.clear();
+        self.settled.insert(self.sheet, settled);
         self.fitted.insert(
             self.sheet,
             Fitted {
                 key,
                 rows,
                 measured,
-                kept,
                 turned: turned_rows,
             },
         );
@@ -2521,7 +2722,7 @@ impl GridState {
     /// What decides the height of a cell of turned text: what it shows,
     /// or for a formula what was typed, so that a new result does not fit
     /// the row again; and its column's width when its text wraps.
-    fn turned_cell(&self, at: CellRef, style: &CellStyle) -> (Measured, Tall) {
+    fn turned_cell(&self, at: CellRef, style: &CellStyle) -> Tall {
         let typed = || self.input(at).unwrap_or_default().into_owned();
         let text = if self.show_formulas() {
             typed()
@@ -2542,11 +2743,12 @@ impl GridState {
         } else {
             0.
         };
-        let tall = Tall {
+        Tall {
+            at,
             text,
             style: *style,
-        };
-        (Measured::of(&seen, style, width), tall)
+            now: Measured::of(&seen, style, width),
+        }
     }
 
     /// Whether `row` has turned or stacked text, as the rows were last
@@ -2829,6 +3031,7 @@ impl GridState {
         if self.editor.is_none() && !self.selectable(cell) {
             return;
         }
+        let in_style = self.style_writer();
         if let Some(editor) = &mut self.editor
             && (editor.point.is_some() || editor.wants_reference())
         {
@@ -2839,6 +3042,7 @@ impl GridState {
                 && let Some(formula) = self.book.pivot_formula_at(self.sheet, cell, editor.home.0)
             {
                 let formula = self.formula_locale.localize(&formula);
+                let formula = in_style(&formula, editor.home.1);
                 editor.point_with(cell, cell, self.sheet, &formula);
                 return;
             }
@@ -2848,7 +3052,7 @@ impl GridState {
             };
             let away = (editor.home.0 != self.sheet)
                 .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
-            editor.point_at(anchor, cell, away);
+            editor.point_at(anchor, cell, away, in_style);
             return;
         }
         // In Shift+F8's mode a click adds an area, as Ctrl+click does.
@@ -2862,12 +3066,13 @@ impl GridState {
     /// Mouse drag: extend the selection, or the pointed-at reference, to
     /// `cell`. Returns whether anything changed.
     pub fn drag_to(&mut self, cell: CellRef) -> bool {
+        let in_style = self.style_writer();
         if let Some(editor) = &mut self.editor {
             return match editor.point {
                 Some(p) if p.extent != cell && p.sheet == self.sheet => {
                     let away = (editor.home.0 != self.sheet)
                         .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
-                    editor.point_at(p.anchor, cell, away);
+                    editor.point_at(p.anchor, cell, away, in_style);
                     self.scroll_into_view(cell);
                     true
                 }
@@ -2938,6 +3143,7 @@ impl GridState {
             self.nudge_drawing(dc as f32, dr as f32);
             return;
         }
+        let in_style = self.style_writer();
         if let Some(editor) = &mut self.editor {
             if editor.kind == EditKind::Enter
                 && (editor.point.is_some() || editor.wants_reference())
@@ -2962,11 +3168,12 @@ impl GridState {
                             .pivot_formula_at(self.sheet, extent, editor.home.0)
                 {
                     let formula = self.formula_locale.localize(&formula);
+                    let formula = in_style(&formula, editor.home.1);
                     editor.point_with(extent, extent, self.sheet, &formula);
                 } else {
                     let away = (editor.home.0 != self.sheet)
                         .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
-                    editor.point_at(anchor, extent, away);
+                    editor.point_at(anchor, extent, away, in_style);
                 }
                 self.scroll_into_view(extent);
                 return;
@@ -3297,11 +3504,16 @@ impl GridState {
 
     // ---- Editing ---------------------------------------------------------
 
+    /// Whether what is typed next is still being composed by an input
+    /// method: nothing is then corrected, added or completed.
+    pub fn set_composing(&mut self, composing: bool) {
+        self.composing = composing;
+    }
+
     /// Printable input: insert into the edit, or start one replacing the cell.
     pub fn type_text(&mut self, text: &str) {
-        if let Some(next) = text.chars().next() {
-            self.correct_word(Some(next));
-        }
+        let next = text.chars().next().filter(|_| !self.composing);
+        let correction = next.and_then(|next| self.correction(Some(next)));
         match &mut self.editor {
             Some(e) => {
                 if !e.steps_over_percent(text) {
@@ -3313,16 +3525,23 @@ impl GridState {
                 if self.refuse_entry(protection::AfterUnlock::Type(text.to_owned())) {
                     return;
                 }
-                self.editor = Some(Editor::new(
-                    text,
+                let held = self.held_buffer();
+                self.editor = Some(Editor::with_buffer(
+                    TextBuffer::typed_over(held, text),
                     EditKind::Enter,
                     (self.sheet, self.active),
                 ));
                 self.scroll_into_view(self.active);
             }
         }
-        self.enter_percent(text);
-        self.autocomplete_from_column();
+        // After the key, so that undo first takes the correction back.
+        if let (Some((range, to)), Some(e)) = (correction, &mut self.editor) {
+            e.buffer.correct(range, &to);
+        }
+        if !self.composing {
+            self.enter_percent(text);
+            self.autocomplete_from_column();
+        }
     }
 
     /// F2: edit the active cell in place, or toggle Enter/Edit while editing.
@@ -3339,6 +3558,14 @@ impl GridState {
         }
     }
 
+    /// What the active cell holds, as an entry begins with it. A cell of
+    /// rich text is edited in its runs.
+    pub(super) fn held_buffer(&self) -> TextBuffer {
+        let input = self.input(self.active).unwrap_or_default();
+        let text = self.shown_input(&input, self.active).into_owned();
+        self.edit_buffer(&text).joining()
+    }
+
     /// Double-click or formula bar click: edit the cell's existing content.
     pub fn begin_edit(&mut self) {
         match &mut self.editor {
@@ -3350,10 +3577,7 @@ impl GridState {
                 if self.refuse_entry(protection::AfterUnlock::Edit) {
                     return;
                 }
-                let input = self.input(self.active).unwrap_or_default();
-                let text = self.shown_input(&input).into_owned();
-                // A cell of rich text is edited in its runs.
-                let buffer = self.edit_buffer(&text);
+                let buffer = self.held_buffer();
                 self.editor = Some(Editor::with_buffer(
                     buffer,
                     EditKind::Edit,
@@ -3369,18 +3593,12 @@ impl GridState {
     pub fn commit(&mut self) -> bool {
         self.go_home_to_edit();
         self.correct_entry();
-        let Some(text) = self.entry_input() else {
+        let Some(text) = self.entered_input() else {
             return true;
         };
-        if let Some(src) = text.strip_prefix('=')
-            && let Err(e) = self.book.check_formula(src)
-            && let Some(editor) = &mut self.editor
-        {
-            editor.kind = EditKind::Edit;
-            editor.point = None;
-            self.error = Some(e.to_string());
+        let Some(text) = self.mended_entry(text) else {
             return false;
-        }
+        };
         if self.input(self.active).unwrap_or_default() != text
             && let Err(e) = self.type_links(&text)
             && let Some(editor) = &mut self.editor
@@ -3411,7 +3629,8 @@ impl GridState {
         let changes = self.input(self.active).unwrap_or_default() != text;
         if changes
             && !text.starts_with('=')
-            && let Some(renamed) = self.rename_pivot_label(&text)
+            && let Some(typed) = self.entry_input()
+            && let Some(renamed) = self.rename_pivot_label(&typed)
         {
             return match renamed {
                 Ok(()) => {
@@ -3445,22 +3664,25 @@ impl GridState {
         // An entry of text in runs goes in as rich text, and the cell
         // takes its first character's font.
         let rich = self.rich_commit(&text);
+        let (sheet, at) = (self.sheet, self.active);
+        let others = self.entered_on_others(&text);
+        let quoted = self.apostrophe_typed();
         self.editor = None;
         self.error = None;
-        let (sheet, at) = (self.sheet, self.active);
         // An entry the cell already holds still goes to the sheets
         // grouped with this one that do not.
-        let differs = |sheet: SheetId| self.book.input(sheet, at).unwrap_or_default() != text;
-        let typed_changes = differs(sheet) || self.group_others().into_iter().any(differs);
+        let differs = |sheet, text: &str| !self.holds_typed(sheet, at, text, quoted);
+        let typed_changes = differs(sheet, &text) || others.iter().any(|(s, t)| differs(*s, t));
         let now_rich = self.book.rich_text(sheet, at);
         let (input, mut patch, changes) = match rich {
             Some((CellInput::Rich(r), patch)) => {
                 let changes = typed_changes || now_rich != Some(&r);
-                (CellInput::Rich(r), patch, changes)
+                let input = CellInput::Rich(r).marked(quoted);
+                (input, patch, changes)
             }
             Some((input, patch)) => (input, patch, typed_changes || now_rich.is_some()),
             None => (
-                CellInput::Typed(text.clone()),
+                entered(text.clone(), quoted),
                 StylePatch::default(),
                 typed_changes,
             ),
@@ -3486,10 +3708,18 @@ impl GridState {
             let input = if typed == text {
                 input
             } else {
-                CellInput::Typed(typed)
+                entered(typed, quoted)
             };
             // The sheets grouped with this one take the entry too.
-            let inputs = self.for_group(at, &input);
+            let mut inputs = vec![(sheet, at, input.clone())];
+            inputs.extend(others.into_iter().map(|(other, read)| {
+                let input = if read == text {
+                    input.clone()
+                } else {
+                    entered(read, quoted)
+                };
+                (other, at, input)
+            }));
             match formats {
                 Some(_) => self.apply_inputs_with(inputs, formats),
                 None => self.apply_entry(inputs, None),
@@ -3497,9 +3727,6 @@ impl GridState {
             if self.refusal_count() != refusals {
                 return true;
             }
-            // A table beside the cell grows over it.
-            self.after_table_edit(sheet, at);
-            self.extend_formulas(sheet, at);
             self.entered(at, true);
         }
         if !patch.is_empty() {
@@ -3519,6 +3746,11 @@ impl GridState {
             }
         }
         if changes {
+            // A table beside the cell grows over it, and a table's column
+            // follows a formula, as steps of their own.
+            if !self.after_table_edit(sheet, at) {
+                self.extend_formulas(sheet, at);
+            }
             self.link_typed_address(sheet, at, &text);
         }
         true
@@ -3610,6 +3842,30 @@ impl GridState {
         }
         let view = self.view();
         let inverse = self.book.apply_inputs(&edits);
+        self.push_inputs(inverse, formats, view);
+    }
+
+    /// [`GridState::apply_inputs_with`] for cells that come from others as
+    /// they are: precision as displayed does not round them, as in Excel.
+    fn place_inputs_with(
+        &mut self,
+        edits: Vec<(SheetId, CellRef, CellInput)>,
+        formats: Option<FormatLayers>,
+    ) {
+        if edits.is_empty() && formats.is_none() {
+            return;
+        }
+        let view = self.view();
+        let inverse = self.book.restore_inputs(&edits);
+        self.push_inputs(inverse, formats, view);
+    }
+
+    fn push_inputs(
+        &mut self,
+        inverse: Vec<(SheetId, CellRef, CellInput)>,
+        formats: Option<FormatLayers>,
+        view: View,
+    ) {
         self.revision += 1;
         self.push_change(Change {
             edits: inverse,
@@ -3669,6 +3925,9 @@ impl GridState {
         let before = FormatLayers::capture(&self.book, self.sheet);
         for (range, format) in formats {
             self.book.set_format(self.sheet, range, format);
+            // What was typed there; undo has what was there before it.
+            self.book
+                .round_to_formats(self.sheet, &[range], &HashMap::new());
         }
         if let Some(change) = self.undo.last_mut() {
             change.formats.get_or_insert(FormatStep::Layers(before));
@@ -3685,10 +3944,13 @@ impl GridState {
         }
         let previous = FormatLayers::capture(&self.book, self.sheet);
         let areas = self.areas_to_format();
-        self.book.set_format_on(self.sheet, &areas, format);
+        let rounded = self.round_to_formats(areas, |s, areas| {
+            s.book.set_format_on(s.sheet, areas, format);
+        });
         self.revision += 1;
         self.push_change(Change {
             formats: Some(FormatStep::Layers(previous)),
+            rounded,
             ..Change::at(self.view())
         });
     }
@@ -3802,6 +4064,7 @@ impl GridState {
         }
         let view = self.view();
         let frozen = self.frozen();
+        let undo_len = self.undo.len();
         let undo = self.book.edit_lines(self.sheet, edit)?;
         self.revision += 1;
         self.follow_split(frozen);
@@ -3812,6 +4075,14 @@ impl GridState {
             lines: Some(LinesStep::Undo(Box::new(undo))),
             ..Change::at(view)
         });
+        if edit.insert && edit.axis == Axis::Rows {
+            let last = (edit.start + edit.count).min(MAX_ROWS) - 1;
+            let rows = CellRange::new(
+                CellRef::new(edit.start, 0),
+                CellRef::new(last, MAX_COLS - 1),
+            );
+            self.fill_new_rows(rows, undo_len);
+        }
         Ok(())
     }
 
@@ -3825,20 +4096,29 @@ impl GridState {
         self.revision += 1;
     }
 
-    /// Whether there is a change to revert, which the Undo button shows.
+    /// Whether there is a change to revert, which the Undo button shows:
+    /// of the entry while one is made.
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        match &self.editor {
+            Some(e) => e.buffer.can_undo(),
+            None => !self.undo.is_empty(),
+        }
     }
 
     /// Whether there is a reverted change to apply again.
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        match &self.editor {
+            Some(e) => e.buffer.can_redo(),
+            None => !self.redo.is_empty(),
+        }
     }
 
-    /// Reverts the last change, or abandons the edit in progress.
+    /// Reverts the last change: while an entry is made, of its text. With
+    /// all of that taken back the entry stays open, as Excel's does.
     pub fn undo(&mut self) {
-        if self.editor.is_some() {
-            self.cancel();
+        if let Some(e) = &mut self.editor {
+            e.buffer.undo();
+            e.point = None;
             return;
         }
         self.entered.clear();
@@ -3859,7 +4139,9 @@ impl GridState {
     }
 
     pub fn redo(&mut self) {
-        if self.editor.is_some() {
+        if let Some(e) = &mut self.editor {
+            e.buffer.redo();
+            e.point = None;
             return;
         }
         self.entered.clear();
@@ -3942,6 +4224,7 @@ impl GridState {
                 .map(|undo| LinesStep::Undo(Box::new(undo))),
         });
         let data = change.data.and_then(|step| self.revert_data(step));
+        let settings = change.settings.map(|step| self.revert_settings(step));
         // The formulas put back read the links they had.
         let book_links = change.book_links.map(|was| self.book.restore_links(&was));
         // Later name changes are undone first.
@@ -3951,7 +4234,7 @@ impl GridState {
             .rev()
             .map(|step| self.revert_name(step))
             .collect();
-        let edits = self.book.apply_inputs(&change.edits);
+        let edits = self.book.restore_inputs(&change.edits);
         // Read before the layers go back, which hold a sheet's
         // conditional formats too.
         let rules = change.rules.iter();
@@ -3961,6 +4244,7 @@ impl GridState {
         let formats = change
             .formats
             .map(|step| step.restore(&mut self.book, sheet));
+        let rounded = change.rounded.map(|step| self.revert_rounded(step));
         for (sheet, before) in change.rules {
             self.book.set_conditional_rules(sheet, before);
         }
@@ -4054,6 +4338,8 @@ impl GridState {
             custom_views,
             properties,
             book_links,
+            settings,
+            rounded,
             view,
         };
         self.touch_links(&change);
@@ -4640,14 +4926,14 @@ mod tests {
     #[test]
     fn syntax_error_keeps_editor_open() {
         let mut s = state();
-        s.type_text("=SUM(1,");
+        s.type_text("=SUM(");
         s.confirm(true);
         assert_eq!(s.active(), at("A1"));
         assert_eq!(s.mode_label(), "Edit");
         assert!(s.error().is_some());
         s.select(at("C3"), false); // clicking away is refused too
         assert_eq!(s.active(), at("A1"));
-        s.type_text("2)");
+        s.type_text("1,2)");
         s.confirm(true);
         assert_eq!(s.value(at("A1")), Some(&CellValue::Number(3.0)));
         assert_eq!((s.active(), s.error()), (at("A2"), None));
@@ -4738,10 +5024,13 @@ mod tests {
         s.type_text("x");
         s.confirm(true);
         assert!(!s.can_redo());
-        // Undo while typing just abandons the edit.
+        // Undo while typing takes back what was typed and no more.
         s.type_text("y");
         s.undo();
-        assert_eq!(s.input(at("C2")), None);
+        assert_eq!(s.editor().map(|e| e.buffer.text()), Some(""));
+        assert_eq!(s.input(at("C1")).as_deref(), Some("x"));
+        assert!(!s.can_undo() && s.can_redo());
+        s.cancel();
         assert!(s.can_undo());
     }
 
@@ -5138,6 +5427,54 @@ mod tests {
         s.undo();
         s.fit_wrapped_rows(measure);
         assert_eq!(s.row_height(0), 40.);
+    }
+
+    /// Heights Excel fitted, by its own measure of the text, stay a file's
+    /// at any zoom until something in the row changes.
+    #[test]
+    fn fitted_heights_of_a_file_stay_until_their_row_changes() {
+        use zcel_core::StylePatch;
+        for zoom in [1., 1.75] {
+            let mut s = state();
+            for (cell, text) in [("A1", "wrapped"), ("A2", "wrapped"), ("A3", "hidden")] {
+                s.set_cell(at(cell), text).unwrap();
+            }
+            s.select(at("A1"), false);
+            s.select(at("A4"), true);
+            s.set_style(StylePatch {
+                wrap: Some(true),
+                ..StylePatch::default()
+            });
+            let sheet = s.sheet();
+            let file = [29.2, 43.7, 26.2].map(|p| Some(RowHeight::fitted(p)));
+            for (row, height) in (0..).zip(file) {
+                s.book.set_row_height(sheet, row, height);
+            }
+            s.book
+                .set_line_hidden(sheet, zcel_core::Axis::Rows, 2, true);
+            let measure = |text: &str, _: &CellStyle, _: f32| text.len() as f32 * 7. * zoom;
+            let heights = |s: &GridState| [0, 1, 2].map(|row| s.row_height_setting(row));
+            s.set_zoom(zoom);
+            s.fit_wrapped_rows(measure);
+            assert_eq!(heights(&s), file, "shown at {zoom}");
+            s.set_zoom(1.3);
+            s.fit_wrapped_rows(measure);
+            assert_eq!(heights(&s), file, "zoomed from {zoom}");
+            // A change fits its row alone, and undo brings the file's back.
+            let longer = CellInput::text("wrapped over many more lines");
+            s.apply_inputs_with(vec![(sheet, at("A1"), longer)], None);
+            s.fit_wrapped_rows(measure);
+            assert_ne!(heights(&s)[0], file[0]);
+            assert_eq!(heights(&s)[1..], file[1..]);
+            s.undo();
+            s.fit_wrapped_rows(measure);
+            assert_eq!(heights(&s), file, "undone at {zoom}");
+            // Asked to fit a row, zcel does so by its own measure.
+            s.fit_row_height(1, Some(60.));
+            s.fit_wrapped_rows(|_, _, _| 60.);
+            assert_ne!(heights(&s)[1], file[1]);
+            assert_eq!(heights(&s)[0], file[0]);
+        }
     }
 
     #[test]

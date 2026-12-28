@@ -89,6 +89,63 @@ ordinary code changes meet the optimised build before a tag.
   shown, and the choice is kept (`status-bar` in the settings).
 - Long text whose column is scrolled out of sight, or that the freeze line
   cuts, shows where it runs on over the empty cells in view.
+- A save asks before it goes over a file another program has written since
+  zcel read or saved it, with Excel's choices: save a copy, or overwrite
+  the changes. zcel looks as the save begins and again just before the
+  file is replaced, and for changes recovered after a crash it knows which
+  state of the file they were made to. When the file has gone or cannot be
+  read, what only it held comes from the recovery copy, and zcel asks
+  before it saves without that.
+- A workbook somebody else has open is opened read-only, once zcel has said
+  who has it, as in Excel, and saved under another name. Notify tells when
+  the file is free. On Windows zcel keeps the files it has open from being
+  written by others and leaves Excel's owner file (`~$name`) beside them, so
+  Excel and zcel see each other's, on a network drive too. The owner file
+  holds the user name of Options > General, for whoever may read the
+  folder, and goes when the workbook is closed or zcel ends, however it
+  ends. A file whose attribute or rights keep it from being written opens
+  read-only too.
+- Options has Set precision as displayed and Use 1904 date system
+  (Advanced) and R1C1 reference style (Formulas), each kept in the file.
+  Precision as displayed asks first, since it takes digits from the
+  numbers typed. In R1C1 formulas are shown, typed, pointed at and gone
+  round with F4 in that style, the name box and Go To take it, and columns
+  have numbers.
+- On Windows a save keeps the file's own access rights, streams, attributes
+  and the time it was made, as Excel's does. They were lost with each save.
+  A save through a symbolic link replaces the file it leads to and not the
+  link.
+- The AutoFilter list shows a column's dates as Excel does, by year, month,
+  day, hour, minute and second, with groups that open and close (Left and
+  Right on the keyboard) and tick all the dates in them.
+- A formula typed without its last brackets or closing quote is entered
+  with them (`=SUM(A1:A9`), and for other slips (`==1+1`, `=SUM(1,2))`,
+  `=A1=>2`, `=2(3)`, `=1,000+2`, `=$5+1`, `=IF(A1,"yes)`) zcel offers the
+  formula it takes to be meant.
+- Sorting one column of a list no longer tears its rows apart unasked.
+  When data beside the selection would be left out, Sort A to Z, Z to A,
+  the Sort dialog and Remove Duplicates ask first, as Excel does:
+  expand the selection, or go on with it alone. In a table the whole
+  table is sorted, and a selection partly in a table is refused. A list
+  beside a table is sorted without it.
+- A sort takes pictures and shapes in one row along with the row, and
+  arrays in one row too. An array over several rows is no longer broken
+  up: the sort is refused, and so is Remove Duplicates.
+- A copied sheet has its tables, under new names, and its formulas read
+  them. The copy had plain cells before.
+- A formula changed in a calculated column of a table changes the whole
+  column, and one typed or pasted beside a table fills the new column.
+  A column is calculated when a formula was entered down all of it or
+  the file says so: cells that only happen to hold the same formula are
+  left alone. Rows and cells inserted in a table, and rows it gains when
+  resized, get the formula where they are empty. Undo takes back the fill first, then the table's growth, then the
+  entry. A column with a value typed over one of its cells keeps them
+  all, and new rows still get its formula. A new column with no
+  heading is Column1, or the next number free, as in Excel.
+- A table's name alone is its data in formulas and defined names:
+  `=ROWS(Sales)`, `=VLOOKUP(A1,Sales,2)`.
+- The Sort dialog calls the orders of dates Oldest to Newest and Newest
+  to Oldest, going by what most of the column's cells are.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature
@@ -927,6 +984,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Undo and Redo work inside an entry, in the cell and in the formula bar,
+  and in the text fields of the window: they take back a run of typing, a
+  deletion, a paste, a correction or a reference pointed at. Ctrl+Z no
+  longer throws the whole entry away; Escape does that.
 - On a scaled screen columns are as wide as Excel's: at 175% a column
   nobody has resized is 7% wider than before, and amounts that fit in
   Excel no longer show as hashes. The widths in your files are not
@@ -1099,6 +1160,103 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A workbook with precision as displayed gave other totals than Excel once
+  it was calculated again. Its numbers that have more digits than they show
+  keep them when they are moved, copied, filled or put back by Undo; only
+  typing and another number format round, as in Excel.
+- A save is on the disk before it takes the place of the file, so that a
+  computer losing its power leaves the old file or the new one. A save that
+  fails half way leaves the old one under its name, or says where it is, and
+  a program that looks at the file for a moment (a virus scanner) no longer
+  makes a save fail or lose the file's access rights.
+- Save As with a name typed without its extension asks before it replaces
+  the `.xlsx` of that name.
+- Save As to a second name of the workbook's own file (a hard link) writes
+  that one.
+- In a workbook that counts dates from 1904, a date in text used in a
+  calculation, a criterion, a rule for entries or a conditional format was
+  four years off, and a typed date copied after the system was changed
+  became another day. EDATE and EOMONTH before 1904, negative dates and
+  numbers below zero given to date functions are as in Excel.
+- In R1C1, a formula with LAMBDA or LET names `r` and `c` became another
+  formula when it was opened in the formula bar and entered again, and
+  `+RC[-1]` typed without `=` was text or read another cell.
+- A file that was only given another time, as programs that copy files to a
+  server do, is not taken for one that was changed.
+- The name in another person's owner file is shown without characters that
+  hide or turn round the text beside it.
+- Show Formulas shows formulas in the formula language, as the formula bar
+  does.
+- Saving no longer drops, without a word: a filter by groups of dates
+  (2024, or March of it), which came back as a filter that hides nothing;
+  the sort a filter remembers, and any sort by colour, icon or custom
+  list; a filter heading's hidden button; cells that hold an empty text;
+  and the mark that a text was typed after an apostrophe, without which
+  `007` became a number when the cell was next edited in Excel.
+- The apostrophe before a text belongs to the cell, as in Excel: a text
+  has one when it was typed with one or its file says so, and takes it
+  along when it is copied, filled, sorted or moved. `007` that a file or a
+  CSV holds as text without one shows without one, and is saved so.
+- Excel refused to open a file saved with a filter by stars, triangles or
+  boxes, the icons of Excel 2010. Such a filter in Excel's own file was
+  read as another one, which hid other rows. Both are right now, in
+  .xlsx and .xlsb files, as is a sort by no icon.
+- A filter on a sheet without any filled cell is no longer lost when the
+  file is opened, and a filter zcel cannot read is named also in a column
+  without a filter button.
+- Custom views keep whether outline symbols show, and the printer's own
+  settings.
+- Formulas in older files show `@` only where Excel shows it: no longer in
+  every INDEX with MATCH and every ROW() and COLUMN(). They are saved as
+  the file had them; one `@` inside what another stands before was written
+  so that Excel could not read it, and an array formula entered with
+  Ctrl+Shift+Enter that calls a new function such as SEQUENCE became one
+  that spills.
+- A formula a file shows as a plain number stays one: DATE and TODAY in a
+  cell of the General format were shown, and saved, as a date.
+- A LAMBDA whose parameter has a function's name, such as `n`, is saved so
+  that Excel reads it.
+- The height of rows nobody set and the width of columns that only have a
+  format are saved as the file had them, no longer rounded or replaced. The
+  column with the + of a collapsed group no longer disappears in Excel.
+- An array formula that reads a table stays entered over its cells on a
+  copied sheet, when the table or a column of it is renamed, and when the
+  table is converted to a range; and so does one that reads cells which
+  are cut and pasted elsewhere or moved by inserted ones.
+- Rows with wrapped text or larger letters keep the height the file gives
+  them until something in the row changes. Looking at a sheet, or zooming
+  it, gave them zcel's own, which was then saved.
+- Merging cells and filling across sheets keep what is formatted within a
+  text, and all digits of a number.
+- Document properties cut off in the middle of a text are left as they are,
+  as other damaged ones, instead of being made anew from the rest.
+- Row heights fitted to their contents were saved as if set by hand, so
+  Excel no longer fitted them, and heights and column widths were rounded
+  to whole pixels. Both are saved as they are.
+- A PivotTable made of several ranges of its own workbook follows the
+  workbook's name on Save As.
+- A PivotTable's conditional format for an item that is filtered out stays
+  when rows or columns are inserted.
+- A screen reader follows the keyboard through the AutoFilter list.
+- An entry begun with `+` or `-`, or with `@` and a function, is a
+  formula, as in Excel: `+A1*2` is `=+A1*2` and `@SUM(A1)` is `=SUM(A1)`.
+  The arrow keys point at cells after such a sign.
+- `=+A1` shows the text of A1, or TRUE, where it was `#VALUE!` and 1.
+- `=` alone is text, as in Excel.
+- An entry made in several sheets at once is read in each by the format of
+  its cell: `007` stays text where that is Text, and is 7 elsewhere.
+- AutoCorrect puts no `€` or `©` into formulas such as `=2*(e)`.
+- `5%` typed into a cell that shows percentages is 5%, no longer the text
+  `5%%`, and AutoComplete goes on suggesting after the first letter, also
+  for text composed with an input method.
+- Cells formatted as Text keep what is typed into them: `007`, `1-2`,
+  `TRUE`, `=1+1` and long card numbers used to become numbers, dates and
+  formulas and lose digits. The same holds for text pasted from another
+  program, for one entry put in a whole selection with Ctrl+Enter, for
+  Flash Fill and for the items of a drop-down list. A cell
+  made Text afterwards becomes text when it is entered again.
+- Replace gives a cell the format of a date or an amount it makes, as
+  typing one does.
 - A width given to all columns of a sheet, or to 256 or more next to each
   other, is still there when the file is opened again; zcel saved it and
   then read past it, and the next save took it out of the file.

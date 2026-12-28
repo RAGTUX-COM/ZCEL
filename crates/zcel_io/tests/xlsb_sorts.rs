@@ -135,10 +135,13 @@ fn what_does_not_fit_is_named() {
             r#"iconSet="9Moons" iconId"#,
         )
     });
+    // Said when the file is opened: what is saved is what was read.
+    let summary = zcel_io::load(&odd).unwrap().report.summary();
     assert_eq!(
-        save_as(&odd, &made),
-        ["the sorting a table or a sheet remembers"]
+        summary.as_deref(),
+        Some("1 filter condition was not understood and left out.")
     );
+    assert_eq!(save_as(&odd, &made), Vec::<&str>::new());
     assert_eq!(zcel_io::load(&made).unwrap().report.summary(), None);
 
     // A value longer than a scenario of this format may have.

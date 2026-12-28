@@ -37,6 +37,24 @@ impl Book {
             Some((Content::Value(value), None)),
         );
     }
+
+    /// Says whether the entry of a cell was typed after an apostrophe, as a
+    /// file has it of its own. Text typed again has the apostrophe then.
+    pub fn set_quoted(&mut self, sheet: SheetId, at: CellRef, quoted: bool) {
+        self.set_quoted_at(Addr { sheet, at }, quoted);
+    }
+
+    pub(super) fn set_quoted_at(&mut self, addr: Addr, quoted: bool) {
+        let Some(cell) = self.cell_mut(addr) else {
+            return;
+        };
+        let is_text = matches!(cell.value(), CellValue::Text(_))
+            && matches!(cell.content, Content::Value(_) | Content::Rich(_));
+        if quoted && is_text && !cell.text.starts_with('\'') {
+            cell.text = format!("'{}", cell.text).into();
+        }
+        cell.quoted = quoted;
+    }
 }
 
 #[cfg(test)]
