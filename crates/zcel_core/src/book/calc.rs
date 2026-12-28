@@ -777,6 +777,11 @@ impl Book {
         if batch.len() < least || threads < 2 {
             return None;
         }
+        // Cells of a list written are no work, and may be millions.
+        let is_formula = |c: &&Addr| self.cell(**c).and_then(Cell::formula).is_some();
+        if batch.iter().filter(is_formula).take(least).count() < least {
+            return None;
+        }
         let room = formula::Room {
             bytes: BYTES_BESIDE_OTHERS,
             ..self.calc.budget.room()

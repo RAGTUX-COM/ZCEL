@@ -82,6 +82,7 @@ fn probe(name: &str, n: u32, f: impl Fn(u32) -> String) {
 /// must not be written down cell by cell: that was 47 GB.
 fn sorted_list() {
     let (mut book, edits) = workload::sorted_list(200_000, 20_000);
+    println!("an input takes {} bytes", size_of::<zcel_core::CellInput>());
     let mb = |bytes: usize| bytes >> 20;
     let before = LIVE.load(Ordering::Relaxed);
     PEAK.store(before, Ordering::Relaxed);

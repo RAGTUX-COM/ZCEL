@@ -229,10 +229,6 @@ impl Eval<'_> {
                 } else {
                     return Err(CellError::Value);
                 };
-                // It uses all of the area, also when it comes to read none.
-                if let (Area::Range(sheet, range), Some(watch)) = (&area, self.cells.watch()) {
-                    watch.uses(*sheet, *range);
-                }
                 let mut kept = Vec::new();
                 for i in 0..if by_col { area.cols() } else { area.rows() } {
                     let (r, c) = if by_col { (0, i) } else { (i, 0) };

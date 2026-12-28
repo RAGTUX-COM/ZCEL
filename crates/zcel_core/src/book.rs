@@ -1683,11 +1683,10 @@ impl Book {
         &mut self,
         edits: &[(SheetId, CellRef, String)],
     ) -> Vec<(SheetId, CellRef, CellInput)> {
-        let edits: Vec<(SheetId, CellRef, CellInput)> = edits
-            .iter()
-            .map(|(sheet, at, input)| (*sheet, *at, CellInput::Typed(input.clone())))
-            .collect();
-        self.apply_inputs(&edits)
+        // One at a time: a sorted list is millions of them.
+        let typed = |input: &String| Cow::Owned(CellInput::Typed(input.clone()));
+        let edits = edits.iter().map(|(sheet, at, i)| (*sheet, *at, typed(i)));
+        self.apply_each(edits)
     }
 
     /// Like [`Book::apply`], also taking formulas kept from a file, which is
@@ -1696,26 +1695,31 @@ impl Book {
         &mut self,
         edits: &[(SheetId, CellRef, CellInput)],
     ) -> Vec<(SheetId, CellRef, CellInput)> {
+        let edits = edits.iter();
+        self.apply_each(edits.map(|(sheet, at, i)| (*sheet, *at, Cow::Borrowed(i))))
+    }
+
+    fn apply_each<'a>(
+        &mut self,
+        edits: impl ExactSizeIterator<Item = (SheetId, CellRef, Cow<'a, CellInput>)>,
+    ) -> Vec<(SheetId, CellRef, CellInput)> {
         let mut previous = Vec::with_capacity(edits.len());
         let mut changed = Vec::with_capacity(edits.len());
         let manual = !self.settings.automatic;
         let mut waiting = HashSet::new();
         for (sheet, at, input) in edits {
-            if !self.contains_sheet(*sheet) {
+            if !self.contains_sheet(sheet) {
                 continue;
             }
-            let addr = Addr {
-                sheet: *sheet,
-                at: *at,
-            };
+            let addr = Addr { sheet, at };
             let old = self
                 .cell(addr)
                 .map_or_else(|| CellInput::Typed(String::new()), Cell::to_input);
-            previous.push((*sheet, *at, self.as_shown(addr, old)));
-            self.write_cell_input(addr, input);
+            previous.push((sheet, at, self.as_shown(addr, old)));
+            self.write_cell_input(addr, &input);
             // The last input for a cell is the one that counts.
             if manual {
-                match input {
+                match *input {
                     CellInput::Shown { .. } => waiting.insert(addr),
                     _ => waiting.remove(&addr),
                 };

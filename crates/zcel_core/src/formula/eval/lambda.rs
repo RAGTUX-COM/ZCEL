@@ -9,8 +9,8 @@ use super::{Arg, Eval, Expr, Local, Result, Value, is_out, spend};
 use crate::CellError;
 
 /// Calls inside one another beyond this many are taken for runaway
-/// recursion.
-const MAX_LAMBDA_DEPTH: u32 = 200;
+/// recursion. Excel goes to some 5,000, fewer with more parameters.
+const MAX_LAMBDA_DEPTH: u32 = 5000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Param {

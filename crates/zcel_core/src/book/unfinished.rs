@@ -216,6 +216,22 @@ mod tests {
         Axis, Book, CalcSettings, CellInput, CellRange, CellRef, CellValue, LineEdit, SheetId,
     };
 
+    /// As deep as Excel 365 goes with it, and what goes round is an error
+    /// that is Excel's too, not a formula left out (over COM, 2026-12-27).
+    #[test]
+    fn a_lambda_may_call_itself_thousands_deep() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let deep = "=LAMBDA(n,IF(n=0,0,1+deep(n-1)))";
+        book.define_name("deep", None, deep).unwrap();
+        for (n, shown) in [(4000, "4000"), (6000, "#NUM!")] {
+            let formula = format!("=deep({n})");
+            book.set_input(s, at("A1"), &formula).unwrap();
+            assert_eq!(book.display(s, at("A1")).as_deref(), Some(shown));
+            assert!(!book.is_unfinished(s, at("A1")));
+        }
+    }
+
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
     }
@@ -382,24 +398,52 @@ mod tests {
     /// is not kept for the formulas after.
     #[test]
     fn indexes_made_as_the_room_ends_are_not_kept() {
-        for ask in (200..4000).step_by(200) {
-            let mut book = Book::new();
-            let s = book.first_sheet();
-            let rows = 0..2000u32;
-            let mut edits: Vec<_> = rows
-                .map(|r| (s, CellRef::new(r, 0), r.to_string()))
-                .collect();
-            edits.push((s, at("B1"), "=SUM(ROW(A1:A2000))".to_owned()));
-            book.apply(&edits);
+        let mut filled = Book::new();
+        let s = filled.first_sheet();
+        let rows = 0..2000u32;
+        let numbers = rows.flat_map(|r| [0, 1].map(|c| (s, CellRef::new(r, c), r.to_string())));
+        filled.apply(&numbers.collect::<Vec<_>>());
+        // Whether a search after some work of size `n` is finished, and
+        // what the next formula that searches there finds.
+        let after = |n: u32| {
+            let mut book = filled.clone();
+            // An index is made at the second search of a column.
+            for (cell, column) in [("D1", "A1:A2000"), ("D2", "B1:B2000")] {
+                let search = format!("=MATCH(5,{column},0)");
+                book.set_input(s, at(cell), &search).unwrap();
+            }
             STEPS.set(Some(1 << 10));
-            let slow = format!(
-                "=LET(a,SUM(SEQUENCE({ask}*8)),SUM(XLOOKUP(SEQUENCE(9),A1:A2000,A1:A2000))+a)"
-            );
+            let slow = format!("=SUM(SEQUENCE({n}))+COUNTIFS(A1:A2000,5,B1:B2000,5)");
             book.set_input(s, at("C1"), &slow).unwrap();
             STEPS.set(None);
-            book.set_input(s, at("C2"), "=MATCH(1500,A1:A2000,0)")
-                .unwrap();
-            assert_eq!(show(&book, s, "C2"), "1501", "{ask}");
+            let search = "=MATCH(1500,B1:B2000,0)";
+            book.set_input(s, at("C2"), search).unwrap();
+            (book.is_unfinished(s, at("C1")), show(&book, s, "C2"))
+        };
+        let (mut done, mut not) = (1, 1 << 20);
+        assert!(!after(done).0 && after(not).0);
+        while not - done > 1 {
+            let n = (done + not) / 2;
+            *(if after(n).0 { &mut not } else { &mut done }) = n;
         }
+        // The more work, the earlier in the search the room ends.
+        for n in (not..not + 20_000).step_by(100) {
+            assert_eq!(after(n), (true, "1501".to_owned()), "{n}");
+        }
+    }
+
+    /// A name met too deep to be worked out is not that error where the
+    /// formula uses it less deep.
+    #[test]
+    fn a_name_met_too_deep_is_not_kept() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let down = "=LAMBDA(n,IF(n=0,IFERROR(one,0),down(n-1)))";
+        book.define_name("one", None, "=LAMBDA(x,x)(1)").unwrap();
+        book.define_name("down", None, down).unwrap();
+        book.set_input(s, at("A1"), "=down(4999)*10+one").unwrap();
+        assert_eq!(show(&book, s, "A1"), "1");
+        book.set_input(s, at("A1"), "=down(4000)*10+one").unwrap();
+        assert_eq!(show(&book, s, "A1"), "11");
     }
 }

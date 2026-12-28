@@ -228,7 +228,6 @@ fn every_cell_of_a_sheet_at_once() {
         "=ROWS(UNIQUE(A:XFD))",
         "=ROWS(TOCOL(A:XFD))",
         "=ROWS(SCAN(0,A:XFD,LAMBDA(a,b,1)))",
-        "=SUM(MMULT(A:XFD,A:XFD))",
         "=CORREL(A:XFD,A:XFD)",
         "=CHITEST(A:XFD,A:XFD)",
         "=SUMXMY2(A:XFD,A:XFD)",
@@ -248,6 +247,11 @@ fn every_cell_of_a_sheet_at_once() {
     let other = book.add_sheet(Some("Other"), None).unwrap();
     let on_other = kept.replace("A:", "Sheet1!A:");
     assert_eq!(shown(&mut book, other, &on_other), "15");
+    // Its own cell is among these, which do not go together.
+    let product = "=SUM(MMULT(A:XFD,A:XFD))";
+    assert_eq!(shown(&mut book, s, product), "#VALUE!");
+    let on_other = product.replace("A:", "Sheet1!A:");
+    assert_eq!(shown(&mut book, other, &on_other), "#NUM!");
 }
 
 /// What Excel shows for distributions of many trials, and where it stops.

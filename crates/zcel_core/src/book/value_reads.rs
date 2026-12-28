@@ -571,12 +571,37 @@ mod tests {
             "=COUNTBLANK(A1)",
             "=ROW(A1)+A1",
             "=SUM(OFFSET(A1,0,0,3,1))",
-            "=FILTER(A1:A3,B1:B3>1/0)",
-            "=FILTER(A1:A3,B1:B3>1,7)",
+            "=FILTER(A1:A3,B1:B3>-1,7)",
+            "=MMULT(A1:B2,D1:E2)",
         ] {
             let (book, s) = with(&[("A1", formula)]);
             assert_eq!(book.circular_references(), [(s, at("A1"))], "{formula}");
         }
+    }
+
+    /// As Excel has it: rows none of which are kept are not looked at, nor
+    /// are matrices whose shapes do not go together.
+    #[test]
+    fn an_area_that_is_not_come_to_makes_no_circle() {
+        for (formula, shown) in [
+            ("=FILTER(A1:A3,B1:B3>1/0)", "#DIV/0!"),
+            ("=FILTER(A1:A3,B1:B3>1,7)", "7"),
+            ("=MMULT(A1:B2,D1:D1)", "#VALUE!"),
+        ] {
+            let (book, s) = with(&[("A1", formula)]);
+            assert_eq!(book.circular_references(), [], "{formula}");
+            assert_eq!(
+                book.display(s, at("A1")).as_deref(),
+                Some(shown),
+                "{formula}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_error_in_matrices_goes_before_their_shapes() {
+        let (book, s) = with(&[("A1", "=NA()"), ("E1", "=MMULT(A1:B2,A1:C3)")]);
+        assert_eq!(book.display(s, at("E1")).as_deref(), Some("#N/A"));
     }
 
     /// A column that sums itself by a key, row upon row, has every row

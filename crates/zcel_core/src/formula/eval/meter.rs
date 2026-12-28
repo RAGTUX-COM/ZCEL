@@ -54,11 +54,11 @@ impl Spent {
 
 /// The stack of the threads formulas are worked out on, in bytes. It is
 /// address space until it is used.
-pub(crate) const STACK: usize = 32 << 20;
+pub(crate) const STACK: usize = 128 << 20;
 
 /// How much of it a formula may take. LAMBDAs that call themselves, names
 /// and brackets each have a limit, but not what they make together.
-const MOST_STACK: usize = 24 << 20;
+const MOST_STACK: usize = 112 << 20;
 
 /// How much of the stack a formula may take on a thread that may have
 /// little, as those an application has for work in the background do. One
