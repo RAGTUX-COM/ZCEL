@@ -9107,7 +9107,8 @@ Excel does without saying so.
   Tests: `state/tables.rs`, `book/table_edit.rs`, `zcel_io/tests/tables.rs`.
   `Tab1` of the example above is a cell and can be no table's name. Left:
   the AutoCorrect options turned off were not watched, since a probe may
-  not change them.
+  not change them. That a paste fills the column was seen once, and the
+  script no longer repeats it, as it needs the user's clipboard.
 - **S** A9. CSV without added apostrophes. Excel writes `+49 30 123`,
   `-abc`, `=x` and `@ann` as they are. zcel puts `'` before them against
   formula injection, so other programs get wrong data and nothing says

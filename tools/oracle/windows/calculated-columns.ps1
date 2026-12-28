@@ -11,6 +11,8 @@
 # there is undone in Excel's steps. The script refuses to run elsewhere.
 # AutoCorrect's options are read and said, never set: with "Fill formulas
 # in tables to create calculated columns" off, this says little.
+# Nothing here uses the clipboard, which the private desktop shares with the
+# user's: cells are copied with Range.Copy(destination).
 # PowerShell 7 and a desktop Excel.
 param([string] $Only = '', [string] $Folder = '')
 $ErrorActionPreference = 'Stop'
@@ -69,15 +71,6 @@ try {
         }
         Start-Sleep -Milliseconds 500
         Wait-Ready
-    }
-    # A copy and a paste by the ribbon's own commands, which Undo knows.
-    function Paste-From([string] $from, [string] $to) {
-        [void] $s.Range($from).Copy()
-        [void] $s.Range($to).Select()
-        $x.CommandBars.ExecuteMso('Paste')
-        Start-Sleep -Milliseconds 700
-        Wait-Ready
-        $x.CutCopyMode = 0
     }
     function Show-Column([string] $of) { ($s.Range($of).Cells | ForEach-Object { if ($_.Formula -ne '') { $_.Formula } else { '.' } }) -join ' ' }
     function Show-State([string] $of) { "$(Show-Column $of), table $($s.ListObjects.Item(1).Range.Address(0, 0))" }
@@ -148,9 +141,6 @@ try {
     Case 'copied over two cells' 'C2:C6' { New-Table '=A2*2'; $s.Range('F4').Formula = '=D4*3'; [void] $s.Range('F4').Copy($s.Range('C4:C5')) }
     Case 'two formulas copied over two cells' 'C2:C6' { New-Table '=A2*2'; $s.Range('F4:F5').Formula = '=D4*3'; [void] $s.Range('F4:F5').Copy($s.Range('C4')) }
     Case 'formula copied over another table column too' 'C2:C6' { New-Table '=A2*2'; $s.Range('E4').Value2 = 5; $s.Range('F4').Formula = '=D4*3'; [void] $s.Range('E4:F4').Copy($s.Range('B4')) }
-    Case 'pasted over one cell' 'C2:C6' { New-Table '=A2*2'; Save-Clipboard; $s.Range('F4').Formula = '=D4*3'; Paste-From 'F4' 'C4' }
-    Case 'pasted over two cells' 'C2:C6' { New-Table '=A2*2'; Save-Clipboard; $s.Range('F4').Formula = '=D4*3'; Paste-From 'F4' 'C4:C5' }
-    Case 'pasted beside the table' 'D1:D6' { New-Table '=A2*2'; Save-Clipboard; $s.Range('F4').Formula = '=C4*3'; Paste-From 'F4' 'D4' }
     Case 'column emptied, then a row added' 'C2:C7' { New-Table '=A2*2'; [void] $s.Range('C2:C6').ClearContents(); Type-In 'A7' '7' }
     Case 'column emptied, then a formula' 'C2:C6' { New-Table '=A2*2'; [void] $s.Range('C2:C6').ClearContents(); Type-In 'C4' '=A4*3' }
     Case 'column overwritten in one go, then a row added' 'C2:C7' { New-Table '=A2*2'; Type-In 'C2:C6' '7' -Ctrl; Type-In 'A7' '7' }
