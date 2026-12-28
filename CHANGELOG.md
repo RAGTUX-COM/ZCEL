@@ -1009,10 +1009,6 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
-- Notes, form controls, embedded objects and linked pictures are read from
-  a sheet whose file gives its elements a prefix, as some programs do, and
-  a save no longer deletes them there. A new name, description or
-  visibility of a form control is saved where its text has a `>`.
 - Excel showed the form controls and embedded objects of a copied sheet
   twice when the sheet had notes and had been saved before.
 - Copy, Cut and Duplicate with only form controls, embedded objects or
