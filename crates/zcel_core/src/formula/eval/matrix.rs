@@ -4,7 +4,7 @@
 
 use super::array::{Area, Array};
 use super::{Arg, Eval, Result, Value, goes_on, spend};
-use crate::CellError;
+use crate::{CellError, CellValue};
 
 /// A dense matrix, row-major.
 #[derive(Debug, Clone)]
@@ -331,6 +331,20 @@ impl Eval<'_> {
     pub(super) fn matrix(&self, name: &str, args: &[Arg]) -> Result<Value> {
         match name {
             "MMULT" => {
+                // The error of a cell that is a whole argument comes before
+                // the texts and errors of a matrix, unless an empty cell is
+                // the argument before it (Excel 365, over COM, 2026-12-27).
+                for arg in args {
+                    if let Arg::Range(sheet, range) = arg
+                        && range.start == range.end
+                    {
+                        match self.cells.value(*sheet, range.start) {
+                            Some(CellValue::Error(e)) => return Err(*e),
+                            None => break,
+                            Some(_) => {}
+                        }
+                    }
+                }
                 let (a, b) = (self.matrix_of(&args[0])?, self.matrix_of(&args[1])?);
                 works(a.rows * a.cols * b.cols / 4)?;
                 a.multiply(&b).ok_or(CellError::Value)?.into_value()

@@ -611,6 +611,42 @@ mod tests {
         assert_eq!(book.circular_references(), [(s, at("E1"))]);
     }
 
+    /// As Excel 365 has them (over COM, 2026-12-27): what is wrong with a
+    /// matrix of one cell comes first, of either argument.
+    #[test]
+    fn mmult_gives_the_error_of_a_cell_before_that_of_a_matrix() {
+        let cells = [
+            ("A1", "x"),
+            ("B1", "1"),
+            ("A2", "2"),
+            ("B2", "3"),
+            ("C1", "x"),
+            ("C2", "=NA()"),
+            ("D1", "=\"x\"+1"),
+            ("F1", "=1/0"),
+            ("F2", "1"),
+            ("H1", "=NA()"),
+            ("I1", "=1/0"),
+            ("J1", "5"),
+        ];
+        for (formula, shown) in [
+            ("=MMULT(A1:B2,H1:H1)", "#N/A"),
+            ("=MMULT(H1:H1,A1:B2)", "#N/A"),
+            ("=MMULT(A1:B2,J1:J1)", "#VALUE!"),
+            ("=MMULT(C1:C2,I1)", "#DIV/0!"),
+            ("=MMULT(D1,H1)", "#VALUE!"),
+            ("=MMULT(H1,D1)", "#N/A"),
+            ("=MMULT(A1:B2,F1:F2)", "#VALUE!"),
+            ("=MMULT(B1:B2,H1:I1)", "#N/A"),
+            ("=MMULT(G1,H1)", "#VALUE!"),
+            ("=MMULT({\"a\",1},{#N/A})", "#VALUE!"),
+        ] {
+            let (book, s) = with(&[&cells[..], &[("L1", formula)]].concat());
+            let is = book.display(s, at("L1"));
+            assert_eq!(is.as_deref(), Some(shown), "{formula}");
+        }
+    }
+
     /// A column that sums itself by a key, row upon row, has every row
     /// waiting on every other by its references. Each is run about once.
     #[test]
