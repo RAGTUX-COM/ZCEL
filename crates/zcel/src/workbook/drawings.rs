@@ -83,6 +83,8 @@ pub(super) struct DrawingUi {
     pub(super) chart_parts: HashMap<DrawingId, super::chart_parts::PartsLaidOut>,
     /// Where the selected chart is in the window, as last drawn.
     pub(super) chart_at: Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
+    /// And the selected diagram.
+    pub(super) diagram_at: Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
     /// How large a chart sheet's chart was last laid out, in pixels at
     /// 100%, and how many times that it was drawn.
     pub(super) chart_sheet_at: Option<((f32, f32), f32)>,
@@ -553,6 +555,9 @@ impl Workbook {
         let members = match &drawing.kind {
             DrawingKind::Control(_) => self.control_options(id, rect, cx),
             DrawingKind::Shape(object) => members_told(object, (rect.w, rect.h)),
+            DrawingKind::Diagram(diagram) if selected && alone => {
+                self.diagram_shape_layer(diagram, (rect.w, rect.h), cx)
+            }
             DrawingKind::Diagram(diagram) => members_told(&diagram.object, (rect.w, rect.h)),
             _ => Vec::new(),
         };
@@ -804,6 +809,9 @@ impl Workbook {
         // A press inside the chart selected picks a part of it, and only
         // one on its area goes on to move it.
         let moves = handle.is_some() || self.press_chart_part(id, was_selected, event, window, cx);
+        if handle.is_none() {
+            self.press_diagram(id, was_selected, event, cx);
+        }
         // A double click selects the chart's or the picture's first tab
         // of the ribbon, as Excel does.
         if handle.is_none() && event.click_count == 2 {

@@ -149,10 +149,10 @@ impl GridState {
         }
     }
 
-    /// Esc: steps out of the part of a chart that is selected, or ends
-    /// what is going on ([`Self::cancel`]).
+    /// Esc: steps out of the part of a chart or the shape of a diagram that
+    /// is selected, or ends what is going on ([`Self::cancel`]).
     pub fn escape(&mut self) {
-        if !self.leave_chart_part() {
+        if !self.leave_chart_part() && !self.leave_diagram_node() {
             self.cancel();
         }
     }

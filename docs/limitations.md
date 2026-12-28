@@ -1784,11 +1784,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a dialog and not in the shapes: a line's formatting is kept but cannot
   be changed, and Tab goes to the next control, Alt+Shift+Right setting a
   line in. The menu of a diagram gives it another layout, other colours,
-  another style and the other way (Excel has them on a SmartArt Design tab, which zcel has
-  not): 14 sets of the theme's colours and four styles of zcel's own,
-  under its own names and not Excel's. The layouts to choose from are
+  another style and the other way, and so does the SmartArt Design tab: 14
+  sets of the theme's colours and four styles of zcel's own, under its own
+  names and not Excel's. Reset Graphic gives a diagram zcel's own first
+  colours and first style where it has neither of Excel's usual ones. On the
+  tab, Layout, Add Assistant, Convert to Shapes and the recolouring of
+  pictures are missing, and Text Pane opens the dialog of Edit Text. The layouts to choose from are
   zcel's five, so a diagram of Excel's given one can go back to its own
-  only by Undo or in Excel. A single shape of a diagram cannot be changed.
+  only by Undo or in Excel. A single shape of a diagram can be selected,
+  added, taken out and given another place or level, but not moved by hand,
+  sized or formatted, and Excel's Format tab for it is missing; a line that
+  is written in the shape of another is reached in the dialog only, or right
+  after it was made.
   zcel lays a changed diagram out by the rules
   in the file, and a few of Excel's layouts come out some hundredths from
   where Excel has them, or more; Excel lays them out its own way at its

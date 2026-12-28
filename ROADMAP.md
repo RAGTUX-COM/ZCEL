@@ -8913,9 +8913,15 @@ under "Not planned" with its reason.
     size stay, and what was moved, sized or turned by hand and the way
     from right to left go, all as Excel does it. Excel opened the saves
     and read each back with what it had
-    (`tools/oracle/windows/read-smartart.ps1`). Left: the SmartArt Design
-    tab itself, with its KeyTips and folding measured; one laid out anew
-    when columns or rows under it are sized.
+    (`tools/oracle/windows/read-smartart.ps1`). The SmartArt Design tab is
+    there since the same day, with Excel's groups, KeyTips and folding
+    (docs/design-ribbon.md), and a shape of a diagram is selected with a
+    click or Enter for its commands. Decided: the galleries are as wide as
+    Excel's though zcel has fewer to show in them, so that the tab folds
+    where Excel's does; Text Pane opens the dialog of Edit Text; Excel's
+    Format tab for a diagram is left out, since zcel formats no single
+    shape. Left: one laid out anew when columns or rows under it are
+    sized; Layout, Add Assistant and Convert to Shapes.
 - **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on
   recalculation belongs to the withdrawn data platform; if not, both
   behind a setting that is off, IMAGE drawing into a cell as pictures in

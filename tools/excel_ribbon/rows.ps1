@@ -1,8 +1,8 @@
-param([string]$Out = (Join-Path $env:TEMP "excel-ribbon\rows"), [int]$Step = 10, [string]$Only = "", [int]$From = 1500, [int]$To = 330)
+param([string]$Out = (Join-Path $env:TEMP "excel-ribbon\rows"), [int]$Step = 10, [string]$Only = "", [int]$From = 1500, [int]$To = 330, [switch]$PrivateDesktop)
 # Like fold2.ps1, with each control's position: starts its own Excel and,
 # for each tab (the contextual ones provoked by selecting a table, a
 # PivotTable, a PivotChart, a chart, a picture, a shape, a slicer, a
-# timeline, a sparkline and a new equation), narrows the window
+# timeline, a sparkline, a new equation and a diagram), narrows the window
 # $Step points at a time; at every width where anything in the tab moves
 # or resizes it records each group and each control with its place in its
 # group (x and y from the group's top-left corner) and its size, in
@@ -12,7 +12,8 @@ param([string]$Out = (Join-Path $env:TEMP "excel-ribbon\rows"), [int]$Step = 10,
 # and -To are the window's widths in points (1640 is a screen 3840 px
 # wide at 175%; under about 225 Excel takes its ribbon away). Closes only
 # that Excel, by the process id of its own window, and puts its window
-# back where it was first. Sends no keys.
+# back where it was first. Sends no keys. -PrivateDesktop is for a run
+# through tools/excel_equation/rundesk.ps1, where nobody sees that Excel.
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $ErrorActionPreference = "Stop"
@@ -31,7 +32,7 @@ function Row($k, $g) {
 }
 
 . "$PSScriptRoot\..\oracle\windows\own-excel.ps1"
-$xl = Start-OwnExcel -Seconds 3600
+$xl = Start-OwnExcel -Seconds 3600 -PrivateDesktop:$PrivateDesktop
 "excel pid=$OwnExcelPid" | Out-File "$Out\pid.txt"
 try {
   Show-OwnExcel $xl
@@ -49,6 +50,9 @@ try {
   $bmp = New-Object System.Drawing.Bitmap 40,40; $bmp.Save($png); $bmp.Dispose()
   $pic = $ws.Shapes.AddPicture($png, 0, 1, 400, 340, 40, 40)
   $box = $ws.Shapes.AddShape(1, 500, 340, 80, 40)
+  $ws3 = $wb.Worksheets.Add()
+  $art = $xl.SmartArtLayouts | Where-Object { $_.Id -like '*/default' } | Select-Object -First 1
+  $diagram = $ws3.Shapes.AddSmartArt($art, 100, 40, 360, 216)
   $ws2 = $wb.Worksheets.Add()
   $pc = $wb.PivotCaches().Create(1, $lo.Range)
   $pt = $pc.CreatePivotTable($ws2.Range("A3"), "PT1")
@@ -67,7 +71,7 @@ try {
     @("Table Design", "table"), @("PivotTable Analyze", "pivot"), @("Design", "pivot"),
     @("Chart Design", "chart"), @("Format", "chart"), @("Picture Format", "picture"), @("Sparkline", "spark"),
     @("Shape Format", "shape"), @("PivotChart Analyze", "pivotchart"), @("Slicer", "slicer"), @("Timeline", "timeline"),
-    @("Equation", "equation")
+    @("Equation", "equation"), @("SmartArt Design", "smartart"), @("Format", "smartart")
   )
   $ct = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
   foreach ($p in $plan) {
@@ -85,6 +89,7 @@ try {
       "pivotchart" { $ws2.Activate(); $pchart.Select() }
       "slicer" { $ws2.Activate(); $slicer.Shape.Select() }
       "equation" { $ws.Activate(); $ws.Range("E30").Select(); $xl.CommandBars.ExecuteMso("EquationInsertNew") }
+      "smartart" { $ws3.Activate(); $diagram.Select() }
       "timeline" { $ws2.Activate(); $timeline.Shape.Select() }
     }
     Start-Sleep 1.5

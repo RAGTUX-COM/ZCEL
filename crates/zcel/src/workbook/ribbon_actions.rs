@@ -41,7 +41,7 @@ pub use super::consolidate::ConsolidateDialog;
 pub use super::copy_picture::{CopyAsPicture, PasteAsLinkedPicture, PasteAsPicture};
 pub use super::create_names::CreateFromSelection;
 pub use super::custom_views::OpenCustomViews;
-pub use super::diagrams::InsertSmartArt;
+pub use super::diagrams::{DesignSmartArt, EditSmartArt, InsertSmartArt};
 pub use super::direction::ToggleRightToLeft;
 pub use super::drawings::{
     BringToFront, ClearSparklines, ColumnSparklines, LineSparklines, SendToBack, WinLossSparklines,
@@ -128,6 +128,10 @@ pub use super::slicers::{
     FilterConnections, InsertSlicer, ReportConnections, SlicerSettingsDialog, SlicerStyles,
     TypeInSlicerBox,
 };
+pub use super::smartart_design::{
+    AddSmartArtBullet, AddSmartArtShape, EditSmartArtShape, SmartArtLayouts, SmartArtStyles,
+    add_shape_menu, smartart_colors_menu,
+};
 pub use super::solver::OpenSolver;
 pub use super::sort::SortDialog;
 pub use super::sparkline_dialog::SparklineOptions;
@@ -171,6 +175,7 @@ pub use super::windows::NewWindowOnBook;
 pub use super::workbook_links::WorkbookLinks;
 pub use super::zoom_dialog::{OpenZoom, ZoomToSelection};
 pub use crate::state::format_object::FormatPage;
+pub use zcel_io::diagrams::Design;
 
 /// The items of the submenu called `name` among `items`.
 fn submenu(items: Vec<MenuItem>, name: &str) -> Vec<MenuItem> {

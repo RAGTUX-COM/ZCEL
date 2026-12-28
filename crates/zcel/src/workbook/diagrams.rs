@@ -195,12 +195,8 @@ impl Workbook {
             this.edit_diagram_dialog(cx, |d| d.lines.select_all());
         }))
         .on_action(cx.listener(|this, action: &DesignSmartArt, _, cx| {
-            let mut done = Ok(());
-            this.apply(cx, |s| done = s.design_diagram(action.design));
-            if let Err(why) = done {
-                this.notice = Some(Notice::error(why));
-                cx.notify();
-            }
+            let design = action.design;
+            this.on_smartart(cx, |s| s.design_diagram(design));
         }))
         .on_action(cx.listener(|this, _: &EditSmartArt, window, cx| {
             if let Some((id, _)) = this.state.selected_diagram() {

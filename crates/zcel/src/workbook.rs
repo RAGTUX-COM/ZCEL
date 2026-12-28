@@ -487,6 +487,7 @@ mod shortcut_docs;
 mod sizes;
 mod slicer_dialogs;
 mod slicers;
+mod smartart_design;
 mod solver;
 mod sort;
 mod sparkline_dialog;
@@ -991,6 +992,7 @@ pub struct Workbook {
     scroll_seen: Option<(CellRef, f32)>,
     insert_chart_ui: insert_chart::InsertChartUi,
     chart_styles: chart_styles::ChartStylesUi,
+    smartart_samples: smartart_design::SmartArtSamples,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
     /// The Allow Edit Ranges dialog.
@@ -1169,6 +1171,7 @@ impl Workbook {
             scroll_seen: None,
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             chart_styles: chart_styles::ChartStylesUi::default(),
+            smartart_samples: Default::default(),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
         }
@@ -3737,6 +3740,7 @@ impl Render for Workbook {
         self.settle_links(window, cx);
         self.settle_shell();
         self.sync_chart_styles(window);
+        self.sync_smartart_samples(window, cx);
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
         self.menu.bar_top = self.title_bar_height();
@@ -4000,6 +4004,7 @@ impl Workbook {
         let root = Self::picture_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::chart_design_actions(root, cx);
+        let root = Self::on_smartart_design_actions(root, cx);
         let root = Self::on_chart_styles_actions(root, cx);
         let root = Self::pivot_chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);

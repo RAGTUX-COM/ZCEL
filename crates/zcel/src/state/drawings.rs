@@ -132,6 +132,7 @@ impl GridState {
         });
         if id != self.drawing {
             self.chart_part = None;
+            self.diagram_node = None;
         }
         self.drawing = id;
         self.also_drawings.1.clear();

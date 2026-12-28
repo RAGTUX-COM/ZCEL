@@ -278,6 +278,12 @@ ordinary code changes meet the optimised build before a tag.
   SmartArt, which Excel opens and edits. The menu of a diagram has Change
   Layout, Change Colors, SmartArt Styles and Right to Left, and one that is
   sized is laid out anew in its size.
+- The SmartArt Design tab, while a diagram is selected: galleries of
+  layouts and styles, Change Colors, Reset Graphic, Text Pane, and the
+  commands for a single shape. A click on the selected diagram, or Enter,
+  selects a shape; the arrows go to the next, Esc back to the whole, Delete
+  takes the shape out, and Add Shape, Add Bullet, Promote, Demote and Move
+  Before and After do to it what they do in Excel.
 - A sheet's background is shown, repeated behind the cells and not printed,
   and Page Layout > Background sets or deletes it. Pictures that are linked
   to a file rather than kept in the workbook are shown when the file is on

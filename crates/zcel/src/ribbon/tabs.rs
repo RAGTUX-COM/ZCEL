@@ -33,6 +33,7 @@ pub struct Objects {
     pub pivot_charts: usize,
     pub pictures: usize,
     pub shapes: usize,
+    pub diagrams: usize,
     pub slicers: usize,
     pub timelines: usize,
     pub sparklines: usize,
@@ -47,6 +48,7 @@ impl Objects {
             Context::PivotChart => self.pivot_charts,
             Context::Picture => self.pictures,
             Context::Shape => self.shapes,
+            Context::Diagram => self.diagrams,
             Context::Slicer => self.slicers,
             Context::Timeline => self.timelines,
             Context::Sparkline => self.sparklines,
@@ -56,13 +58,14 @@ impl Objects {
     }
 }
 
-const CONTEXTS: [Context; 9] = [
+const CONTEXTS: [Context; 10] = [
     Context::Table,
     Context::PivotTable,
     Context::PivotChart,
     Context::Chart,
     Context::Picture,
     Context::Shape,
+    Context::Diagram,
     Context::Slicer,
     Context::Timeline,
     Context::Sparkline,
@@ -167,6 +170,7 @@ mod tests {
         pivot_charts: 0,
         pictures: 0,
         shapes: 0,
+        diagrams: 0,
         slicers: 0,
         timelines: 0,
         sparklines: 0,
@@ -263,6 +267,12 @@ mod tests {
         let chart = Objects { charts: 1, ..pivot };
         tabs.sync(&[Context::Chart], chart);
         assert_eq!(tabs.selected(), "chart_design");
+        let diagram = Objects {
+            diagrams: 1,
+            ..chart
+        };
+        tabs.sync(&[Context::Diagram], diagram);
+        assert_eq!(tabs.selected(), "smartart_design");
     }
 
     #[test]

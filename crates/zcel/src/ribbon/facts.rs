@@ -7,7 +7,9 @@ use zcel_core::chart::{
     AxisPart, Chart, ChartElement, DataTable, ErrorChoice, FieldButtons, LabelChoice, LabelPos,
     LegendPos, PlotKind, PlotLine, TitlePlace, TrendChoice,
 };
+use zcel_core::diagram::NodeEdit;
 use zcel_core::{DrawingKind, HAlign, NumberFormat, Rotation, SparklineKind, Underline, VAlign};
+use zcel_io::diagrams::DesignNow;
 
 use super::model::{Context, ControlState};
 use super::tabs::Objects;
@@ -74,6 +76,8 @@ pub struct Facts {
     pub chart: Option<ChartFacts>,
     /// It is a PivotChart with more than one field on its axis.
     pub chart_levels: bool,
+    /// The selected diagram, if one is.
+    pub diagram: Option<DiagramFacts>,
     /// The selected slicer, if one is.
     pub slicer: Option<SlicerFacts>,
     /// The selected timeline, if one is.
@@ -186,6 +190,29 @@ pub struct Facts {
     pub all_notes_shown: bool,
     /// Whether sheets are grouped, which Fill > Across Worksheets needs.
     pub grouped: bool,
+}
+
+/// What the SmartArt Design tab shows of the selected diagram.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DiagramFacts {
+    pub design: DesignNow,
+    /// Its layout is one of who is under whom.
+    pub is_hierarchy: bool,
+    /// One of its shapes is selected, and what can be done with that.
+    pub on_shape: bool,
+    pub edits: Vec<NodeEdit>,
+}
+
+impl DiagramFacts {
+    pub fn read(state: &GridState) -> Option<Self> {
+        let (_, _, read) = state.read_diagram()?;
+        Some(Self {
+            design: read.design,
+            is_hierarchy: read.shown.is_hierarchy,
+            on_shape: state.diagram_node().is_some(),
+            edits: state.diagram_node_edits(),
+        })
+    }
 }
 
 /// What the Slicer tab shows of the selected slicer, its lengths in
@@ -618,14 +645,10 @@ impl Facts {
             }
             Some(DrawingKind::Picture(_)) => contexts.push(Context::Picture),
             Some(DrawingKind::Shape(_)) => contexts.push(Context::Shape),
+            Some(DrawingKind::Diagram(_)) => contexts.push(Context::Diagram),
             Some(DrawingKind::Slicer(_)) => contexts.push(Context::Slicer),
             Some(DrawingKind::Timeline(_)) => contexts.push(Context::Timeline),
-            Some(
-                DrawingKind::Control(_)
-                | DrawingKind::Diagram(_)
-                | DrawingKind::Embedded(_)
-                | DrawingKind::Other(_),
-            ) => {}
+            Some(DrawingKind::Control(_) | DrawingKind::Embedded(_) | DrawingKind::Other(_)) => {}
             None => {
                 if table.is_some() {
                     contexts.push(Context::Table);
@@ -639,7 +662,7 @@ impl Facts {
             }
         }
 
-        let (mut charts, mut pictures, mut shapes) = (0, 0, 0);
+        let (mut charts, mut pictures, mut shapes, mut diagrams) = (0, 0, 0, 0);
         let (mut slicers, mut timelines) = (0, 0);
         let mut pivot_charts = 0;
         for d in state.drawings() {
@@ -650,12 +673,10 @@ impl Facts {
                 }
                 DrawingKind::Picture(_) => pictures += 1,
                 DrawingKind::Shape(_) => shapes += 1,
+                DrawingKind::Diagram(_) => diagrams += 1,
                 DrawingKind::Slicer(_) => slicers += 1,
                 DrawingKind::Timeline(_) => timelines += 1,
-                DrawingKind::Control(_)
-                | DrawingKind::Diagram(_)
-                | DrawingKind::Embedded(_)
-                | DrawingKind::Other(_) => {}
+                DrawingKind::Control(_) | DrawingKind::Embedded(_) | DrawingKind::Other(_) => {}
             }
         }
         let objects = Objects {
@@ -666,6 +687,7 @@ impl Facts {
             pivot_charts,
             pictures,
             shapes,
+            diagrams,
             slicers,
             timelines,
             sparklines: state
@@ -726,6 +748,7 @@ impl Facts {
             chart_levels: state
                 .chart_pivot()
                 .is_some_and(|i| state.book.pivot_tables()[i].rows.len() > 1),
+            diagram: DiagramFacts::read(state),
             slicer: SlicerFacts::read(state),
             timeline: TimelineFacts::read(state),
             table,
@@ -1468,6 +1491,36 @@ pub fn navigation(f: &Facts) -> ControlState {
 /// A command on the selected chart.
 pub fn chart(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle() && f.has(Context::Chart))
+}
+
+/// A command on the selected diagram.
+pub fn diagram(f: &Facts) -> ControlState {
+    ControlState::enabled(f.idle() && f.has(Context::Diagram))
+}
+
+/// Add Shape: to the whole diagram, or beside the shape selected where
+/// there is room for one.
+pub fn diagram_adds(f: &Facts) -> ControlState {
+    let adds = |d: &DiagramFacts| !d.on_shape || d.edits.contains(&NodeEdit::AddAfter);
+    ControlState::enabled(diagram(f).enabled && f.diagram.as_ref().is_some_and(adds))
+}
+
+/// Add Bullet: in a shape of a layout that writes the lower levels in the
+/// shapes of the first.
+pub fn diagram_bullet(f: &Facts) -> ControlState {
+    let takes = |d: &DiagramFacts| d.on_shape && !d.is_hierarchy;
+    ControlState::enabled(diagram(f).enabled && f.diagram.as_ref().is_some_and(takes))
+}
+
+/// What is done to the shape of the diagram that is selected.
+pub fn diagram_edit(f: &Facts, edit: NodeEdit) -> ControlState {
+    let can = |d: &DiagramFacts| d.edits.contains(&edit);
+    ControlState::enabled(diagram(f).enabled && f.diagram.as_ref().is_some_and(can))
+}
+
+pub fn diagram_right_to_left(f: &Facts) -> ControlState {
+    let is_back = f.diagram.as_ref().is_some_and(|d| d.design.right_to_left);
+    diagram(f).toggled(is_back)
 }
 
 /// The Chart Elements box: the part of the chart that is selected.
