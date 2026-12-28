@@ -13,6 +13,7 @@ use zcel_core::{
     validation::{ValidationKind, formula_from_entry},
 };
 
+use super::areas::without;
 use super::{Change, Clip, GridState};
 
 /// What Excel says when an alert has no message of its own.
@@ -270,6 +271,30 @@ impl GridState {
         self.book
             .validation_at(self.sheet, self.active)
             .map(|rule| rule.validation_for(self.active))
+    }
+
+    /// Selects every cell of the sheet with the settings the active cell
+    /// has, beside those selected: what "Apply these changes to all other
+    /// cells with the same settings" changes. Settings are the same when
+    /// everything is, the messages too, with the references of formulas
+    /// moving with the cells.
+    pub fn select_same_validation(&mut self) {
+        let Some(settings) = self.active_validation() else {
+            return;
+        };
+        let rules = self.book.validations(self.sheet).iter();
+        let same = rules.filter(|r| r.validation_for(self.active) == settings);
+        let same = same.flat_map(|r| r.ranges().to_vec());
+        // What is selected stays, and the rest of the cells goes with it.
+        let selected = self.areas();
+        let rest = same.flat_map(|area| {
+            selected.iter().fold(vec![area], |left, s| {
+                left.into_iter().flat_map(|a| without(a, *s)).collect()
+            })
+        });
+        let mut areas: Vec<CellRange> = rest.collect();
+        areas.extend(selected);
+        self.select_areas(areas, self.active);
     }
 
     /// Sets `validation` on the selection, its formulas written for the
@@ -799,5 +824,39 @@ mod tests {
         assert!(s.circled_cells(all).is_empty());
         s.show_circles(true);
         assert_eq!(s.circled_cells(all), [at("A2")]);
+    }
+
+    /// A rule over every other cell of a long column, as a file may have:
+    /// what "Apply these changes to all other cells" does with it is done
+    /// in a moment.
+    #[test]
+    fn a_rule_over_thousands_of_ranges_is_changed_in_time() {
+        let mut s = GridState::new(zcel_core::Book::new());
+        let sheet = s.sheet();
+        let cell = |row: u32| CellRange::single(CellRef::new(row, 2));
+        let ranges: Vec<CellRange> = (0..20_000).map(|i| cell(i * 2)).collect();
+        let mut rule = DataValidation::new(ValidationKind::WholeNumber);
+        (rule.formula1, rule.formula2) = ("1".into(), "5".into());
+        s.book
+            .set_validation(sheet, &ranges, ranges[0].start, rule.clone())
+            .unwrap();
+        // With the whole column selected, and with one cell of it.
+        for all in [true, false] {
+            let began = std::time::Instant::now();
+            s.select(ranges[0].start, false);
+            if all {
+                s.select_columns(2, false);
+            }
+            s.select_same_validation();
+            assert_eq!(s.areas().len(), if all { 1 } else { ranges.len() });
+            rule.formula2.push('0');
+            s.set_validation(rule.clone()).unwrap();
+            let rules = s.book.validations(sheet);
+            assert_eq!(rules.len(), 1);
+            assert_eq!(rules[0].validation().formula2, rule.formula2);
+            println!("{} in {:?}", rules[0].ranges().len(), began.elapsed());
+            s.undo();
+            rule.formula2.pop();
+        }
     }
 }

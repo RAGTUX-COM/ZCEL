@@ -1680,6 +1680,13 @@ impl Book {
         self.cell(Addr { sheet, at }).is_some()
     }
 
+    /// The column of the nearest cell that holds something in the row of
+    /// `at`, before it or `after` it. Takes time in the logarithm of what
+    /// the row holds.
+    pub fn next_in_row(&self, sheet: SheetId, at: CellRef, after: bool) -> Option<u32> {
+        self.grid(sheet)?.cells.next_in_row(at.row, at.col, after)
+    }
+
     /// Whether the cell holds a formula zcel evaluates. A kept formula
     /// (see [`Book::kept_formula`]) is not one.
     pub fn is_formula(&self, sheet: SheetId, at: CellRef) -> bool {

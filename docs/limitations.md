@@ -519,10 +519,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Excel's Save As > General Options are not offered. A CSV or TSV file
   cannot be encrypted, nor can a PDF: saving or exporting an encrypted
   workbook as one says so and writes it readable. Printing goes through a
-  PDF too, in a folder of zcel's in your temporary folder (on Linux beside
-  the recovery copies); it is deleted at the next print or start ten
-  minutes or more later, as zcel is not told when the program that prints
-  it is done.
+  PDF too (on Windows only where there is no printer), in a folder of
+  zcel's in your temporary folder (on Linux beside the recovery copies);
+  it is deleted at the next print or start ten minutes or more later, as
+  zcel is not told when the program that prints it is done. A page sent to
+  a printer on Windows lies readable in Windows' own print queue until it
+  is printed, as with any program.
 - **Recovery copies of encrypted workbooks** are encrypted with the
   workbook's password, so they hold nothing of the workbook unprotected,
   and recovering one asks for that password. Cancelling the question
@@ -657,9 +659,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is a window that floats or docks at any side. It lists the watches
   of its own workbook, not those of every open one. One row is chosen
   at a time; the columns have fixed shares of the pane and are not
-  sorted by their heads. Add Watch takes a reference or a name typed
-  in its box, not cells picked on the sheet while it is open, and at
-  most 1,000 cells at once. Adding and deleting a watch are steps to
+  sorted by their heads. Add Watch takes at most 1,000 cells at once. Adding and deleting a watch are steps to
   undo, which they are not in Excel.
 - **Precision as displayed.** Excel cannot undo it; zcel can, until the
   workbook is closed. Formats pasted or painted onto a number do not round
@@ -678,16 +678,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   always is one.
 - **R1C1 reference style** is each workbook's own. Excel has one style for
   all that are open, the first one's, and writes it into every file it
-  saves. The formula bar, the cells, the name box, Go To, the Name Manager
-  and the headings, printed ones too, are in R1C1; the other dialogs
-  (Function Arguments, conditional formats, validation, tracing, what-if)
-  and the names of columns in Sort and Filter are in A1. An A1 reference
+  saves. The formula bar, the cells, the name box, Go To, the Name
+  Manager, the boxes of the dialogs that take a reference and the
+  headings, printed ones too, are in R1C1; the names of columns in Sort
+  and Filter are in A1. An A1 reference
   typed in R1C1 is understood, which Excel takes for a name. The letters
   are R and C in every formula language, where a German Excel has Z and S.
   An .ods file has no place for the style. A LAMBDA or LET name called `r`
   or `c` stays that name where it is known; the formula's own row beside it
   is written `R[0]`. Excel writes `R` for both, and refuses such a formula
   when it is typed in R1C1.
+- **Ranges picked for a dialog.** While a box that takes a reference has
+  the keyboard, the sheet under the dialog can be used: a press, a drag,
+  Shift, Ctrl for one more area, a header and the arrows write into the
+  box, as in Excel. A press on another sheet's tab folds the dialog away
+  to that box, which Excel's does not until its button is pressed; Enter
+  comes back with the reference and Escape without it. The button in the
+  box folds it on the same sheet. It is not a stop of the Tab key. What is
+  picked takes the place of all that a box for a plain reference holds,
+  where Excel puts it at the caret; in a box for a formula it goes in at
+  the caret, after a `+` when the formula was complete. Go To's Reference,
+  the text of a "Specific Text" rule and a chart's title are typed. Page
+  Setup opened from the Print page has no sheet to pick on. Subtotal asks
+  for no reference, in Excel as here.
 - **1904 dates.** EDATE, NETWORKDAYS and the other functions that Excel had
   from its Analysis ToolPak read a date given to them as text
   (`EDATE("3/4/2024",1)`) four years off in Excel when the workbook counts
@@ -950,8 +963,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Iterative calculation** offers fixed choices of iteration limits rather
   than typed values. Saved results of iterative workbooks can differ from
   Excel's, which depend on how many recalculations ran before saving.
-- **Relative names** are shown in the Name Manager as stored, where Excel
-  shows them relative to the active cell.
 - **Accounting `_x` padding** is a plain space rather than the width of the
   character.
 
@@ -992,16 +1003,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   other mixtures are in Excel; that one was not asked of Excel.
   Accounting's list offers the dollar and not Excel's other currencies.
 - **Orientation.** Home > Orientation sets the angle, toggles it off
-  when chosen again and writes it to the file, but the grid still draws
-  turned and stacked text level (see Text drawing below).
-- **AutoFit, Default Width, Move or Copy.** AutoFit Column Width
-  measures with zcel's own text shaping, so a column may come out a
-  pixel or two from Excel's. Default Width refuses 0, where Excel hides
+  when chosen again and writes it to the file. Wrapped text standing
+  upright in a fixed-width font can give a row one line less than Excel
+  does, and rows of level text keep their own rule on a screen that is not
+  at 100%, where Excel's differ by a pixel. On a right-to-left sheet Excel
+  365 cuts slanted text to a few letters; zcel draws the whole of it,
+  leaning the other way as the borders do. Where filled cells of different
+  angles stand side by side, which fill lies on top may differ.
+- **AutoFit, Default Width, Move or Copy.** AutoFit Column Width gives a
+  column of level or turned text the width Excel gives it on the same
+  screen, or one a few pixels wider where zcel's letters are wider and a
+  number would not fit; wrapped text at a slant is taken for unwrapped,
+  where Excel's width goes by the row's height too. Default Width refuses 0, where Excel hides
   every column without a width of its own. Move or Copy Sheet moves or
   copies within the book: there is no "To book" list, since a sheet
   cannot yet be carried to another workbook.
 - **Page Layout's lists.** Size lists twelve common papers where Excel
-  lists those of the printer. Margins has Normal, Wide and Narrow and no
+  lists those of the printer; on Windows the Print page says when the
+  printer does not list the one chosen. Margins has Normal, Wide and Narrow and no
   Last Custom Setting; the three presets' inches (0.7/0.75/0.3,
   1/1/0.5, 0.25/0.75/0.3) are Excel's as documented and were not read
   from a running Excel, whose page setup cannot be read without a
@@ -1089,7 +1108,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   end a line, which is not always where Excel's do, and Excel's fitted rows sometimes keep a
   blank line that zcel's do not. Fitted rows come out up to about 4%
   taller than Excel's.
-- **Text drawing.** Rotated text is kept but drawn level. An underline of
+- **Text drawing.** Turned text follows Excel's to a pixel or two; its
+  letters are drawn as outlines, without the hints that sharpen level text.
+  An underline of
   justified or distributed text stops between the words it spreads, and
   text distributed from the top of a cell to its bottom is drawn as
   centred. A plain double underline is drawn as one thick line under
@@ -1169,9 +1190,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   right to left. Percentile ends of a bar with an automatic axis are drawn
   as zcel works them out; Excel draws them otherwise, unexplained. The
   axis is drawn dashed where Excel dots it. In the New Formatting Rule
-  dialog a value is typed, not picked on the sheet (there is no
-  reference box to collapse the dialog), and an icon of an icon set is
-  chosen by its name from a list where Excel shows a gallery of
+  dialog an icon of an icon set is chosen by its name from a list where Excel shows a gallery of
   pictures. The dialog says what it cannot take in a line of its own,
   in zcel's words, where Excel raises a message box. "Automatic" at the
   top of a scale's or a bar's colour list is the colour Excel's dialog
@@ -1180,8 +1199,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   lights at 33 and 67 percent: those were set from memory of Excel's
   dialog, whose drop-down lists could not be driven to check them (the
   2-colour scale and the rules for ranked, average and duplicate values
-  were checked). Pivot tables' rules are edited as rules of their cells;
-  the dialog has no "Apply Rule To" choices.
+  were checked). A pivot table's rule stays the table's when it is
+  edited, and becomes one of its cells when it is given others in the
+  Rules Manager; the dialog has no "Apply Rule To" choices.
 - **Filters.** A column of stocks or other data types that is filtered or
   sorted by one of their fields is said to be left out when the file
   opens. The Custom Autofilter dialog's values are typed, not
@@ -1350,9 +1370,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   status bar has no resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
   kind only, with no text of its own for each; INDEX and the other
-  functions of several forms show one form, without asking which; its
-  boxes have no button that folds the dialog away (cells can be pressed
-  while it is open); a whole column's value is written from its first 64
+  functions of several forms show one form, without asking which; a
+  whole column's value is written from its first 64
   rows. The search looks for the words in zcel's own names and
   descriptions. The Function Library's menus name the functions in
   English whatever the formula language.
@@ -1391,11 +1410,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   small window the Save As form does not scroll
   sideways and the navigation does not scroll, so part of them can be
   out of reach.
-- **Printing from the backstage.** The Print page leaves copies, the
-  choice of printer, a range of pages, two-sided printing and
-  collation to the system's print dialog and shows them disabled. Its
-  settings are one line each, without Excel's pictures. There is no
-  Show Margins and no Zoom to Page.
+- **Printing from the backstage.** On macOS and Linux the Print page
+  leaves copies, the choice of printer, a range of pages, two-sided
+  printing and collation to the system's print dialog and shows them
+  disabled. On Windows it has them, but not Printer Properties, so
+  what only the driver knows (trays, colour, staples) is as set in
+  Windows. The range of pages counts the pages as the preview does, from
+  1, whatever first page number the sheet has; that Excel does the same
+  was not checked. There is no Ignore Print Area, no Show Margins and no
+  Zoom to Page, and the settings are one line each, without Excel's
+  pictures.
 - **Options.** The dialog has four of Excel's categories and only the
   settings zcel has: the ribbon's display and the Office Theme
   (General), calculation and the formula language (Formulas),
@@ -1492,9 +1516,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     Columns are listed as
     "Name (A)" where Excel shows "Name". The selected level follows the last level
     clicked or changed, not the keyboard's focus.
-  - *Data Validation.* The messages are typed on one line in a tall
-    box. "Apply these changes to all other cells with the same
-    settings" is disabled. The Error Alert page has no picture of the
+  - *Data Validation.* "Apply these changes to all other cells
+    with the same settings" is greyed for a cell without settings, and
+    Cancel selects what was selected before it was ticked; neither was
+    checked in Excel. The Error Alert page has no picture of the
     alert's icon. The labels of the Date, Time and Length fields for
     "equal to" were not measured and are zcel's guess at Excel's.
   - *Page Setup.* Print quality, Options, Comments and notes and, in
@@ -1529,9 +1554,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     how many were left out. Paste Names (F3) is not there. The sides ticked when the dialog opens are those Excel's
     object model picks for the selection, which were not compared with
     the dialog itself.
-  - *Name Manager.* The list has no Value column and no Filter; a
-    name's comment is shown and not edited; what a name refers to is
-    changed in Edit Name, not in the box under the list.
+  - *Name Manager.* A name's comment is shown and not edited, one
+    name is selected at a time, and Delete does not ask first (Undo
+    brings the name back). Formulas that use a name are not rewritten
+    when it is renamed, and show `#NAME?` until they are changed; Excel
+    rewrites them. The names of tables are listed, as in Excel, and can
+    be renamed, with the formulas that use them. A value of many cells is cut after 255
+    characters. New Name does not take a name that is there already;
+    Excel leaves such a name as it was too, and what it says then was
+    not seen, so the words were not checked.
   - *Calculation Options.* A dialog of its own holding the Calculation
     options of Excel's Options. Partial and Recalculate workbook before
     saving are disabled. Maximum Iterations is a field, not a spin box,
@@ -1597,8 +1628,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     what Excel itself has for OLAP sources only (subtotals of filtered
     page items, items with no data on rows and columns, editing values).
     The description under Alt Text is typed on one line.
-    Connection Properties and Enable Selection are disabled too. A range
-    is typed; cells cannot be pointed at while the dialog is open. Grouping's
+    Connection Properties and Enable Selection are disabled too. Grouping's
     units are check boxes, not a list, and a field that is neither dates
     nor numbers opens it with its items to tick. Calculated fields and
     items already there are picked in a box of their own, not from the
@@ -1607,14 +1637,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     names and open the dialog they are changed in; nothing is typed in
     the ribbon. Group Field can be pressed on any field and says when it
     has no dates or numbers, where Excel disables it.
-  - *Conditional formatting.* The Rules Manager lists the rules of the
-    sheet shown; it cannot show another sheet's or the selection's.
-    Apply is disabled: every change is made at once, and Close does not
-    take it back (Undo does). While New Rule or Edit Rule has its dialog
+  - *Conditional formatting.* In the Rules Manager a wrong "Applies to"
+    is said and stays to be mended, where Excel quietly puts the old one
+    back. Move Up and Move Down go past the rules of the sheet that the
+    list leaves out. While New Rule or Edit Rule has its dialog
     open the manager is hidden, where Excel leaves it behind the
     dialog. Duplicate Rule puts the copy just before the rule copied,
-    which was not checked against Excel. The
-    range a rule applies to is shown and not edited. The Stop If True
+    which was not checked against Excel. The Stop If True
     box carries its words in each row.
 - **Screen readers.** The window, its menus, dialogs and the cells on
   screen are read through the platform's accessibility interface,
@@ -2377,7 +2406,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - SVG pictures are left out of printed pages.
 - Rich text prints as one run. There is no complex-script shaping or
   right-to-left text. CFF-outline fonts are passed over for TrueType ones.
-- Rotated text is level in the print preview, though turned in the PDF.
+- The sides and fills of a bordered cell with turned text print upright,
+  where Excel and the sheet on the screen have them lean with the text.
 - A gradient fill prints in strips of one colour, at most 64 across a
   cell.
 - Dates in headers and footers print as `yyyy-mm-dd`.
@@ -2405,8 +2435,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - A theme colour in a header or footer (`&K04+000`) is kept and drawn in
   the text's own colour.
 - Printing to a real printer has not been tested on any platform; zcel
-  hands a PDF to Preview on macOS, `lp` on Linux and the PDF viewer's print
-  command on Windows.
+  hands a PDF to Preview on macOS and to `lp` on Linux, and prints by
+  itself on Windows.
+- On Windows pages go to the printer as bitmaps, at its own resolution up
+  to 600 dots to the inch. A printer that makes a PDF therefore makes one
+  whose text cannot be searched or copied; Export as PDF writes letters. A
+  job takes more room in the queue than Excel's, and what lies outside the
+  part of the paper a printer reaches is cut, as in Excel. A page larger
+  than the paper the printer's driver has is made smaller to fit it; a
+  driver that lists the paper though another lies in the tray leaves that
+  to the printer, where Excel fits A4 and Letter to each other.
+- Signing out of Windows, or shutting it down, while zcel is still handing
+  pages to a printer ends the job without asking.
 
 ## Platform and packaging
 

@@ -396,8 +396,10 @@ impl FontSize {
     /// The largest size files allow, in points.
     pub const MAX_POINTS: f32 = 409.5;
 
-    /// A size in points, rounded to a hundredth, at least one point.
+    /// A size in points, rounded to a hundredth, at least one point, as
+    /// what is no number at all becomes.
     pub fn from_points(points: f32) -> Self {
+        let points = if points.is_nan() { 1. } else { points };
         Self((points.clamp(1., Self::MAX_POINTS) * 100.).round() as u16)
     }
 
@@ -1655,6 +1657,14 @@ mod tests {
         assert_eq!(style.font_size.map(FontSize::points), Some(14.));
         StylePatch::clear().apply(&mut style);
         assert!(style.is_default());
+    }
+
+    #[test]
+    fn a_font_size_is_in_bounds_whatever_a_file_says() {
+        let points = |said: f32| FontSize::from_points(said).points();
+        assert_eq!([f32::NAN, -3., 0., f32::NEG_INFINITY].map(points), [1.; 4]);
+        assert_eq!(points(f32::INFINITY), FontSize::MAX_POINTS);
+        assert_eq!(points(10.5), 10.5);
     }
 
     #[test]

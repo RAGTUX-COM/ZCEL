@@ -9,6 +9,7 @@ use zcel_core::TextBuffer;
 use super::dialog_field::{column, error_line};
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, GoTo, Workbook, controls, dialog, widgets};
+use crate::state::BoxStyle;
 
 /// Excel's Go To is 294 wide, its list of names 145 high.
 const DIALOG_W: f32 = 294.;
@@ -182,12 +183,12 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let label = dialog::label(WATCH_LABEL);
-        let reference = self.dialog_field(
+        let reference = self.dialog_ref_field(
             TextTarget::GoTo,
-            WATCH_LABEL,
+            &WATCH_LABEL.replace('&', ""),
             d.text.text(),
             true,
-            false,
+            BoxStyle::REFERENCE.named(),
             window,
             cx,
             |_, _, _| {},
@@ -332,6 +333,10 @@ mod tests {
             wb.go_to_ui.dialog.as_ref().and_then(|d| d.error.clone())
         });
         assert_eq!(error.as_deref(), Some("Reference isn't valid."));
+        // Said to a screen reader as it appears.
+        let frame = seen::last_frame();
+        let alert = frame.iter().find(|a| a.role == Role::Alert);
+        assert_eq!(alert.unwrap().label, "Reference isn't valid.");
         // Typing takes its place: a reference selects its cells.
         vcx.simulate_input("B2:C5");
         vcx.simulate_keystrokes("enter");

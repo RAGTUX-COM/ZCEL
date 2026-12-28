@@ -9,17 +9,24 @@
 //! dialog that uses it.
 #![allow(dead_code)]
 
+use std::cell::Cell;
 use std::rc::Rc;
 
+use gpui::accesskit::Role;
 use gpui::{
-    Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div, prelude::*, px,
+    Context, Div, MouseButton, MouseDownEvent, ScrollHandle, SharedString, Stateful, Window, div,
+    point, prelude::*, px,
 };
 
-use super::a11y_shell::Press;
+use super::a11y_shell::{Access, Press};
 use super::dialog_keys::Kind;
 use super::text_input::{Surface, TextTarget};
 use super::{LINE_H, Workbook, colors, controls, dialog, widgets};
 use crate::workbook::tokens::TokenStyle;
+
+/// The lines of a text drawn whole in a box of a few: two fit in Insert
+/// Function's, as in Excel's.
+pub(super) const WHOLE_LINE_H: f32 = 16.;
 
 /// A group of a dialog as Excel frames one: its caption over a frame
 /// round `content`.
@@ -34,13 +41,16 @@ pub(super) fn framed(caption: impl IntoElement, content: impl IntoElement) -> Di
     )
 }
 
-/// The line under a dialog's body that says why OK was refused.
+/// The line under a dialog's body that says why OK was refused. Read out
+/// as it appears.
 pub(super) fn error_line(error: Option<&str>) -> Option<Div> {
     error.map(|e| {
+        let error = SharedString::from(e.to_owned());
+        let said = Access::new(Role::Alert, error.clone()).apply(div().id("dialog-error"));
         div()
             .mt_1()
             .text_color(colors::danger_fg())
-            .child(SharedString::from(e.to_owned()))
+            .child(said.child(error))
     })
 }
 
@@ -61,7 +71,29 @@ impl Workbook {
         cx: &mut Context<Self>,
         enter: Press,
     ) -> Div {
-        let content = if active {
+        // A text of one line that is selected whole is drawn as it is when
+        // nobody types in it, on as many lines as it needs: typing takes
+        // its place.
+        let whole = tall
+            && active
+            && !text.contains('\n')
+            && self.text_of(target).is_some_and(|b| {
+                let (all, is) = (0..b.text().len(), b.selection());
+                !all.is_empty() && is == Some(all)
+            });
+        let content = if whole {
+            div()
+                .w_full()
+                .relative()
+                .line_height(px(WHOLE_LINE_H))
+                .child(
+                    div()
+                        .bg(colors::text_selection())
+                        .debug_selector(|| "whole-text".to_owned())
+                        .child(SharedString::from(text.to_owned())),
+                )
+                .child(self.text_layer(Surface::Field(target), cx))
+        } else if active {
             self.text_view(Surface::Field(target), LINE_H, window, cx)
         } else {
             let shown = if secret {
@@ -188,11 +220,8 @@ impl Workbook {
             .pt_0p5()
     }
 
-    /// The text box of several lines of the editing dialog open
-    /// (`forms.rs`), `height` high: Enter breaks the line and Up and Down
-    /// go from line to line while it is the current field
-    /// ([`super::forms::FormsUi::lines_active`]). It scrolls to the line
-    /// with the caret.
+    /// [`Self::dialog_lines`] of the editing dialog open (`forms.rs`),
+    /// where [`super::forms::FormsUi::lines_active`] says so.
     #[track_caller]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn form_lines(
@@ -205,7 +234,38 @@ impl Workbook {
         cx: &mut Context<Self>,
         enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
     ) -> Stateful<Div> {
-        let target = TextTarget::Form;
+        let lines = &self.forms.lines;
+        self.dialog_lines(
+            TextTarget::Form,
+            lines,
+            name,
+            buffer,
+            current,
+            height,
+            window,
+            cx,
+            enter,
+        )
+    }
+
+    /// A text box of several lines of the dialog that holds `target`,
+    /// `height` high: Enter breaks the line and Up and Down go from line
+    /// to line while it is the current field, for which the dialog's
+    /// panel sees. It scrolls to the line with the caret.
+    #[track_caller]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn dialog_lines(
+        &self,
+        target: TextTarget,
+        scroll: &LinesScroll,
+        name: &str,
+        buffer: &zcel_core::TextBuffer,
+        current: bool,
+        height: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+        enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+    ) -> Stateful<Div> {
         let enter = self.entering(target, enter);
         let active = current && self.focus_of(target).is_focused(window);
         let text = buffer.text();
@@ -214,7 +274,7 @@ impl Workbook {
             .dialog_field_text(target, text, false, active, true, window, cx, enter.clone())
             .min_h(px(lines as f32 * LINE_H));
         let line = text[..buffer.cursor()].matches('\n').count();
-        self.forms.show_line(line, (height / LINE_H) as usize);
+        scroll.show(line, (height / LINE_H) as usize);
         let el = dialog::field_of(
             Kind::Lines,
             div().child(content),
@@ -230,7 +290,7 @@ impl Workbook {
             .items_start()
             .pt_0p5()
             .overflow_y_scroll()
-            .track_scroll(&self.forms.scroll)
+            .track_scroll(&scroll.handle)
     }
 
     /// A spin box of the dialog that holds `target` (see
@@ -272,6 +332,30 @@ impl Workbook {
             move |this, w, cx| enter(this, w, cx),
             step,
         )
+    }
+}
+
+/// How far a text box of several lines is scrolled, and the line its
+/// caret was on when it last moved.
+#[derive(Default)]
+pub(super) struct LinesScroll {
+    pub(super) handle: ScrollHandle,
+    caret: Cell<usize>,
+}
+
+impl LinesScroll {
+    /// Scrolls the box, `shown` lines of which fit, to `line`, when the
+    /// caret has come to it since the last frame.
+    fn show(&self, line: usize, shown: usize) {
+        if self.caret.replace(line) == line {
+            return;
+        }
+        let top = (-f32::from(self.handle.offset().y) / LINE_H).ceil() as usize;
+        let first = top.clamp((line + 1).saturating_sub(shown), line);
+        if first != top {
+            self.handle
+                .set_offset(point(px(0.), px(-(first as f32) * LINE_H)));
+        }
     }
 }
 

@@ -57,14 +57,10 @@ fn scenarios_are_added_shown_edited_and_summarised_by_keyboard(cx: &mut TestAppC
     press(vcx, "enter");
     wb.update(vcx, |wb, _| {
         assert!(wb.scenario_form().unwrap().error.is_some());
-        assert!(!wb.data_takes_cells(), "the name takes none");
+        assert!(!wb.range_pick.takes_cells(), "the name takes none");
     });
     press(vcx, "b e s t alt-c");
-    wb.update_in(vcx, |wb, window, cx| {
-        assert!(wb.data_takes_cells());
-        wb.point_data_dialog(at("B1"), false, window, cx);
-        wb.point_data_dialog(at("B2"), true, window, cx);
-    });
+    crate::workbook::range_pick::pick(&wb, vcx, "B1:B2");
     press(vcx, "enter");
     let boxes = names(Role::TextInput, false);
     assert!(

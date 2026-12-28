@@ -354,7 +354,8 @@ pub fn quit(cx: &mut App) {
         let Some(handle) = handle.downcast::<Workbook>() else {
             continue;
         };
-        if handle.read(cx).is_ok_and(|wb| wb.is_dirty()) {
+        let keeps_open = |wb: &Workbook| wb.is_dirty() || wb.print_ui.is_printing();
+        if handle.read(cx).is_ok_and(keeps_open) {
             // The question is asked of a window that can be seen.
             bring_forward(handle, cx);
             let _ = handle.update(cx, |wb, window, cx| {
@@ -1320,6 +1321,9 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.waits_for_printing(window, cx) {
+            return false;
+        }
         // Closing one of several windows on a book leaves the others
         // open with its changes. Quitting asks here, once, for them all.
         if then == AfterClose::Nothing && self.leave_siblings(cx) {

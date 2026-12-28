@@ -466,10 +466,10 @@ impl GridState {
 
     /// Format > AutoFit Column Width: each column the selection has
     /// cells in becomes as wide as the widest of those cells needs
-    /// (`measure` says how wide a cell's contents are, in pixels, cell
-    /// padding included), as one undoable step. As in Excel, the cells
-    /// selected decide, not the whole column, and a column with nothing
-    /// in them keeps its width.
+    /// (`measure` says how wide a column a cell needs, in the pixels
+    /// [`GridState::fit_col_width`] counts in), as one undoable step. As
+    /// in Excel, the cells selected decide, not the whole column, and a
+    /// column with nothing in them keeps its width.
     pub fn fit_selected_cols(&mut self, mut measure: impl FnMut(&Self, CellRef) -> Option<f32>) {
         self.fit_cols_with(&mut measure);
     }
@@ -486,9 +486,7 @@ impl GridState {
         for area in self.areas() {
             let cells: Vec<CellRef> = self.values_in(area).map(|(at, _)| at).collect();
             for at in cells {
-                if self.is_row_hidden(at.row) {
-                    continue;
-                }
+                // Those of hidden rows count too, as in Excel.
                 if let Some(width) = measure(self, at) {
                     let widest = widths.entry(at.col).or_insert(width);
                     *widest = widest.max(width);
@@ -499,10 +497,7 @@ impl GridState {
         let mut before = Vec::new();
         for (col, width) in widths {
             let was = self.col_width_setting(col);
-            self.set_col_width(col, width);
-            let fitted = self.book.col_width(self.sheet, col);
-            self.book
-                .put_col_width(self.sheet, col, fitted.map(ColWidth::fitted));
+            self.put_fitted_width(col, width);
             if self.col_width_setting(col) != was {
                 before.push((col, was));
             }

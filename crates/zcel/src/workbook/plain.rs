@@ -27,7 +27,7 @@ use crate::state::CELL_CHROME;
 
 /// A cell the canvas paints, placed relative to the cell area.
 pub(super) struct PlainCell {
-    left: f32,
+    pub left: f32,
     top: f32,
     width: f32,
     height: f32,
@@ -42,7 +42,9 @@ pub(super) struct PlainCell {
     far_left: bool,
     /// The shading of a selected range over the cell, and how far it
     /// stops short of the cell's left, top, right and bottom edges.
-    shade: Option<(Hsla, [f32; 4])>,
+    pub shade: Option<(Hsla, [f32; 4])>,
+    /// An edge of the cell leans with turned text.
+    pub lean: Option<super::turned::Lean>,
     text: Option<PlainText>,
 }
 
@@ -206,6 +208,7 @@ impl Workbook {
             right_border: !layout.covered,
             far_left: self.state.right_to_left(),
             shade: shade.map(|insets| (colors::grid_selection_fill().into(), insets)),
+            lean: None,
             text: None,
         }
     }
@@ -243,6 +246,8 @@ impl Workbook {
         let text = match self.shown_value(cell) {
             // Drawn by the row over its neighbours.
             _ if layout.spill.is_some() => None,
+            // Drawn with the row's turned text (see `turned.rs`).
+            _ if style.turn() != zcel_core::Rotation::None => None,
             None => None,
             Some(value) => {
                 let value = &*value;
@@ -356,9 +361,11 @@ impl Workbook {
 /// headers' height) from its corner.
 ///
 /// `between` paints what lies over the cells' grounds and under their
-/// text: the page numbers of Page Break Preview.
+/// text: the page numbers of Page Break Preview. `turned` is the turned
+/// text of the cells, which runs on over its neighbours.
 pub(super) fn plain_layer(
     cells: Vec<PlainCell>,
+    turned: Vec<super::turned::TurnedOnGrid>,
     header: (f32, f32),
     between: impl Fn(gpui::Point<Pixels>, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
@@ -378,10 +385,16 @@ pub(super) fn plain_layer(
                 for cell in &cells {
                     paint_ground(cell, origin, window);
                 }
+                // A leaning cell's fill lies under the shading of the
+                // cells it leans over.
+                for cell in &cells {
+                    paint_shade(cell, origin, window);
+                }
                 between(origin, window, cx);
                 for cell in &cells {
                     paint_text(cell, origin, window, cx);
                 }
+                super::turned::paint_cells(&turned, origin, window, cx);
             });
         },
     )
@@ -412,6 +425,10 @@ fn paint_ground(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Wind
     let hairline = px(1. / window.scale_factor());
     let bounds = cell_bounds(cell, origin, window);
     let (at, end) = (bounds.origin, bounds.bottom_right());
+    if let Some(lean) = cell.lean {
+        paint_leaning_ground(cell, lean, bounds, origin, window);
+        return;
+    }
     if let Some(background) = cell.background {
         window.paint_quad(fill(bounds, background));
     }
@@ -430,7 +447,57 @@ fn paint_ground(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Wind
             window.paint_quad(fill(line, border));
         }
     }
+}
+
+/// The ground of a cell with a leaning edge: its fill follows it, a gradient
+/// as its middle colour, and only the gridline under it shows, and the one
+/// after it where nothing hides it.
+fn paint_leaning_ground(
+    cell: &PlainCell,
+    lean: super::turned::Lean,
+    bounds: Bounds<Pixels>,
+    origin: gpui::Point<Pixels>,
+    window: &mut Window,
+) {
+    let (at, end) = (bounds.origin, bounds.bottom_right());
+    let clip = Bounds::from_corners(
+        point(origin.x + px(lean.clip.0), at.y),
+        point(origin.x + px(lean.clip.1), end.y),
+    );
+    let ground = match cell.gradient {
+        Some(gradient) => Some(styling::color(gradient.color_at(0.5)).into()),
+        None => cell.background,
+    };
+    window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
+        if let Some(ground) = ground {
+            let corners = [
+                point(at.x + px(lean.fill.0), at.y),
+                point(end.x + px(lean.fill.1), at.y),
+                end,
+                point(at.x, end.y),
+            ];
+            super::turned::paint_corners(&corners, ground, window);
+        } else if let Some(border) = cell.border {
+            let hairline = px(1. / window.scale_factor());
+            let line = point(at.x, end.y - hairline);
+            window.paint_quad(fill(Bounds::from_corners(line, end), border));
+            if cell.right_border {
+                let (left, right) = if cell.far_left {
+                    (at.x, at.x + hairline)
+                } else {
+                    (end.x - hairline, end.x)
+                };
+                let line = Bounds::from_corners(point(left, at.y), point(right, end.y));
+                window.paint_quad(fill(line, border));
+            }
+        }
+    });
+}
+
+fn paint_shade(cell: &PlainCell, origin: gpui::Point<Pixels>, window: &mut Window) {
     if let Some((shade, [left, top, right, bottom])) = cell.shade {
+        let bounds = cell_bounds(cell, origin, window);
+        let (at, end) = (bounds.origin, bounds.bottom_right());
         let shaded = Bounds::from_corners(
             point(at.x + px(left), at.y + px(top)),
             point(end.x - px(right), end.y - px(bottom)),

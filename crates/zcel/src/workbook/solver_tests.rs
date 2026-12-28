@@ -45,12 +45,7 @@ fn press(vcx: &mut VisualTestContext, keys: &str) {
 }
 
 fn point(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, from: &str, to: &str) {
-    wb.update_in(vcx, |wb, window, cx| {
-        assert!(wb.data_takes_cells());
-        wb.point_data_dialog(from.parse().unwrap(), false, window, cx);
-        wb.point_data_dialog(to.parse().unwrap(), true, window, cx);
-    });
-    vcx.run_until_parked();
+    crate::workbook::range_pick::pick(wb, vcx, &format!("{from}:{to}"));
 }
 
 fn shown(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, at: &str) -> String {

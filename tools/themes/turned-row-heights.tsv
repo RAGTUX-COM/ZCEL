@@ -1,0 +1,707 @@
+# Heights in device pixels Excel 365 gives rows of turned text at 175 %
+# (168 dpi, Calibri or Aptos Narrow 11 as the default font), measured on
+# 2026-12-28 over COM. letter: font, letter, advance in 2048ths of the em.
+# line: font, points, height of a line. row: font, points, angle, text,
+# height.
+letter	Courier New	 	1229
+letter	Courier New	.	1229
+letter	Courier New	0	1229
+letter	Courier New	1	1229
+letter	Courier New	2	1229
+letter	Courier New	3	1229
+letter	Courier New	4	1229
+letter	Courier New	5	1229
+letter	Courier New	L	1229
+letter	Courier New	Q	1229
+letter	Courier New	a	1229
+letter	Courier New	d	1229
+letter	Courier New	e	1229
+letter	Courier New	g	1229
+letter	Courier New	h	1229
+letter	Courier New	i	1229
+letter	Courier New	n	1229
+letter	Courier New	o	1229
+letter	Courier New	r	1229
+letter	Courier New	t	1229
+letter	Courier New	u	1229
+letter	Courier New	x	1229
+letter	Calibri	 	463
+letter	Calibri	.	517
+letter	Calibri	0	1038
+letter	Calibri	1	1038
+letter	Calibri	2	1038
+letter	Calibri	3	1038
+letter	Calibri	4	1038
+letter	Calibri	5	1038
+letter	Calibri	L	861
+letter	Calibri	Q	1378
+letter	Calibri	a	981
+letter	Calibri	d	1076
+letter	Calibri	e	1019
+letter	Calibri	g	964
+letter	Calibri	h	1076
+letter	Calibri	i	470
+letter	Calibri	n	1076
+letter	Calibri	o	1080
+letter	Calibri	r	714
+letter	Calibri	t	686
+letter	Calibri	u	1076
+letter	Calibri	x	887
+letter	Segoe UI	 	561
+letter	Segoe UI	.	444
+letter	Segoe UI	0	1104
+letter	Segoe UI	1	1104
+letter	Segoe UI	2	1104
+letter	Segoe UI	3	1104
+letter	Segoe UI	4	1104
+letter	Segoe UI	5	1104
+letter	Segoe UI	L	964
+letter	Segoe UI	Q	1544
+letter	Segoe UI	a	1042
+letter	Segoe UI	d	1206
+letter	Segoe UI	e	1071
+letter	Segoe UI	g	1206
+letter	Segoe UI	h	1159
+letter	Segoe UI	i	496
+letter	Segoe UI	n	1159
+letter	Segoe UI	o	1200
+letter	Segoe UI	r	712
+letter	Segoe UI	t	694
+letter	Segoe UI	u	1159
+letter	Segoe UI	x	940
+line	Courier New	8	25
+line	Courier New	11	34
+line	Courier New	14	43
+line	Courier New	20	61
+line	Calibri	8	25
+line	Calibri	11	34
+line	Calibri	14	43
+line	Calibri	20	61
+line	Segoe UI	8	27
+line	Segoe UI	11	40
+line	Segoe UI	14	49
+line	Segoe UI	20	66
+row	Courier New	8	1	a	34
+row	Courier New	8	15	a	34
+row	Courier New	8	30	a	34
+row	Courier New	8	45	a	34
+row	Courier New	8	60	a	34
+row	Courier New	8	75	a	34
+row	Courier New	8	89	a	34
+row	Courier New	8	90	a	34
+row	Courier New	8	-15	a	34
+row	Courier New	8	-45	a	34
+row	Courier New	8	-60	a	34
+row	Courier New	8	-90	a	34
+row	Courier New	8	stacked	a	34
+row	Courier New	8	1	Quarter	34
+row	Courier New	8	15	Quarter	47
+row	Courier New	8	30	Quarter	65
+row	Courier New	8	45	Quarter	77
+row	Courier New	8	60	Quarter	86
+row	Courier New	8	75	Quarter	88
+row	Courier New	8	89	Quarter	84
+row	Courier New	8	90	Quarter	86
+row	Courier New	8	-15	Quarter	47
+row	Courier New	8	-45	Quarter	77
+row	Courier New	8	-60	Quarter	86
+row	Courier New	8	-90	Quarter	86
+row	Courier New	8	stacked	Quarter	177
+row	Courier New	8	1	Long heading text 2024	34
+row	Courier New	8	15	Long heading text 2024	90
+row	Courier New	8	30	Long heading text 2024	148
+row	Courier New	8	45	Long heading text 2024	194
+row	Courier New	8	60	Long heading text 2024	229
+row	Courier New	8	75	Long heading text 2024	247
+row	Courier New	8	89	Long heading text 2024	249
+row	Courier New	8	90	Long heading text 2024	253
+row	Courier New	8	-15	Long heading text 2024	90
+row	Courier New	8	-45	Long heading text 2024	194
+row	Courier New	8	-60	Long heading text 2024	229
+row	Courier New	8	-90	Long heading text 2024	253
+row	Courier New	8	stacked	Long heading text 2024	552
+row	Courier New	8	1	1234.5	34
+row	Courier New	8	15	1234.5	44
+row	Courier New	8	30	1234.5	60
+row	Courier New	8	45	1234.5	69
+row	Courier New	8	60	1234.5	77
+row	Courier New	8	75	1234.5	77
+row	Courier New	8	89	1234.5	73
+row	Courier New	8	90	1234.5	75
+row	Courier New	8	-15	1234.5	44
+row	Courier New	8	-45	1234.5	69
+row	Courier New	8	-60	1234.5	77
+row	Courier New	8	-90	1234.5	75
+row	Courier New	8	stacked	1234.5	152
+row	Courier New	11	1	a	35
+row	Courier New	11	15	a	40
+row	Courier New	11	30	a	42
+row	Courier New	11	45	a	42
+row	Courier New	11	60	a	38
+row	Courier New	11	75	a	34
+row	Courier New	11	89	a	34
+row	Courier New	11	90	a	34
+row	Courier New	11	-15	a	40
+row	Courier New	11	-45	a	42
+row	Courier New	11	-60	a	38
+row	Courier New	11	-90	a	34
+row	Courier New	11	stacked	a	36
+row	Courier New	11	1	Quarter	37
+row	Courier New	11	15	Quarter	65
+row	Courier New	11	30	Quarter	90
+row	Courier New	11	45	Quarter	110
+row	Courier New	11	60	Quarter	121
+row	Courier New	11	75	Quarter	126
+row	Courier New	11	89	Quarter	122
+row	Courier New	11	90	Quarter	123
+row	Courier New	11	-15	Quarter	65
+row	Courier New	11	-45	Quarter	110
+row	Courier New	11	-60	Quarter	121
+row	Courier New	11	-90	Quarter	123
+row	Courier New	11	stacked	Quarter	240
+row	Courier New	11	1	Long heading text 2024	41
+row	Courier New	11	15	Long heading text 2024	127
+row	Courier New	11	30	Long heading text 2024	210
+row	Courier New	11	45	Long heading text 2024	280
+row	Courier New	11	60	Long heading text 2024	329
+row	Courier New	11	75	Long heading text 2024	358
+row	Courier New	11	89	Long heading text 2024	362
+row	Courier New	11	90	Long heading text 2024	367
+row	Courier New	11	-15	Long heading text 2024	127
+row	Courier New	11	-45	Long heading text 2024	280
+row	Courier New	11	-60	Long heading text 2024	329
+row	Courier New	11	-90	Long heading text 2024	367
+row	Courier New	11	stacked	Long heading text 2024	750
+row	Courier New	11	1	1234.5	37
+row	Courier New	11	15	1234.5	61
+row	Courier New	11	30	1234.5	82
+row	Courier New	11	45	1234.5	99
+row	Courier New	11	60	1234.5	107
+row	Courier New	11	75	1234.5	111
+row	Courier New	11	89	1234.5	106
+row	Courier New	11	90	1234.5	107
+row	Courier New	11	-15	1234.5	61
+row	Courier New	11	-45	1234.5	99
+row	Courier New	11	-60	1234.5	107
+row	Courier New	11	-90	1234.5	107
+row	Courier New	11	stacked	1234.5	206
+row	Courier New	14	1	a	44
+row	Courier New	14	15	a	50
+row	Courier New	14	30	a	54
+row	Courier New	14	45	a	54
+row	Courier New	14	60	a	48
+row	Courier New	14	75	a	41
+row	Courier New	14	89	a	34
+row	Courier New	14	90	a	34
+row	Courier New	14	-15	a	50
+row	Courier New	14	-45	a	54
+row	Courier New	14	-60	a	48
+row	Courier New	14	-90	a	34
+row	Courier New	14	stacked	a	45
+row	Courier New	14	1	Quarter	46
+row	Courier New	14	15	Quarter	81
+row	Courier New	14	30	Quarter	114
+row	Courier New	14	45	Quarter	138
+row	Courier New	14	60	Quarter	152
+row	Courier New	14	75	Quarter	157
+row	Courier New	14	89	Quarter	152
+row	Courier New	14	90	Quarter	153
+row	Courier New	14	-15	Quarter	81
+row	Courier New	14	-45	Quarter	138
+row	Courier New	14	-60	Quarter	152
+row	Courier New	14	-90	Quarter	153
+row	Courier New	14	stacked	Quarter	303
+row	Courier New	14	1	Long heading text 2024	52
+row	Courier New	14	15	Long heading text 2024	158
+row	Courier New	14	30	Long heading text 2024	264
+row	Courier New	14	45	Long heading text 2024	351
+row	Courier New	14	60	Long heading text 2024	412
+row	Courier New	14	75	Long heading text 2024	447
+row	Courier New	14	89	Long heading text 2024	452
+row	Courier New	14	90	Long heading text 2024	459
+row	Courier New	14	-15	Long heading text 2024	158
+row	Courier New	14	-45	Long heading text 2024	351
+row	Courier New	14	-60	Long heading text 2024	412
+row	Courier New	14	-90	Long heading text 2024	459
+row	Courier New	14	stacked	Long heading text 2024	948
+row	Courier New	14	1	1234.5	46
+row	Courier New	14	15	1234.5	76
+row	Courier New	14	30	1234.5	104
+row	Courier New	14	45	1234.5	124
+row	Courier New	14	60	1234.5	134
+row	Courier New	14	75	1234.5	138
+row	Courier New	14	89	1234.5	132
+row	Courier New	14	90	1234.5	133
+row	Courier New	14	-15	1234.5	76
+row	Courier New	14	-45	1234.5	124
+row	Courier New	14	-60	1234.5	134
+row	Courier New	14	-90	1234.5	133
+row	Courier New	14	stacked	1234.5	260
+row	Courier New	20	1	a	62
+row	Courier New	20	15	a	71
+row	Courier New	20	30	a	76
+row	Courier New	20	45	a	74
+row	Courier New	20	60	a	68
+row	Courier New	20	75	a	58
+row	Courier New	20	89	a	44
+row	Courier New	20	90	a	45
+row	Courier New	20	-15	a	71
+row	Courier New	20	-45	a	74
+row	Courier New	20	-60	a	68
+row	Courier New	20	-90	a	45
+row	Courier New	20	stacked	a	63
+row	Courier New	20	1	Quarter	65
+row	Courier New	20	15	Quarter	115
+row	Courier New	20	30	Quarter	160
+row	Courier New	20	45	Quarter	193
+row	Courier New	20	60	Quarter	213
+row	Courier New	20	75	Quarter	220
+row	Courier New	20	89	Quarter	212
+row	Courier New	20	90	Quarter	214
+row	Courier New	20	-15	Quarter	115
+row	Courier New	20	-45	Quarter	193
+row	Courier New	20	-60	Quarter	213
+row	Courier New	20	-90	Quarter	214
+row	Courier New	20	stacked	Quarter	429
+row	Courier New	20	1	Long heading text 2024	73
+row	Courier New	20	15	Long heading text 2024	223
+row	Courier New	20	30	Long heading text 2024	370
+row	Courier New	20	45	Long heading text 2024	490
+row	Courier New	20	60	Long heading text 2024	577
+row	Courier New	20	75	Long heading text 2024	626
+row	Courier New	20	89	Long heading text 2024	632
+row	Courier New	20	90	Long heading text 2024	642
+row	Courier New	20	-15	Long heading text 2024	223
+row	Courier New	20	-45	Long heading text 2024	490
+row	Courier New	20	-60	Long heading text 2024	577
+row	Courier New	20	-90	Long heading text 2024	642
+row	Courier New	20	stacked	Long heading text 2024	956
+row	Courier New	20	1	1234.5	65
+row	Courier New	20	15	1234.5	107
+row	Courier New	20	30	1234.5	146
+row	Courier New	20	45	1234.5	173
+row	Courier New	20	60	1234.5	189
+row	Courier New	20	75	1234.5	193
+row	Courier New	20	89	1234.5	184
+row	Courier New	20	90	1234.5	186
+row	Courier New	20	-15	1234.5	107
+row	Courier New	20	-45	1234.5	173
+row	Courier New	20	-60	1234.5	189
+row	Courier New	20	-90	1234.5	186
+row	Courier New	20	stacked	1234.5	368
+row	Calibri	8	1	a	34
+row	Calibri	8	15	a	34
+row	Calibri	8	30	a	34
+row	Calibri	8	45	a	34
+row	Calibri	8	60	a	34
+row	Calibri	8	75	a	34
+row	Calibri	8	89	a	34
+row	Calibri	8	90	a	34
+row	Calibri	8	-15	a	34
+row	Calibri	8	-45	a	34
+row	Calibri	8	-60	a	34
+row	Calibri	8	-90	a	34
+row	Calibri	8	stacked	a	34
+row	Calibri	8	1	Quarter	34
+row	Calibri	8	15	Quarter	43
+row	Calibri	8	30	Quarter	57
+row	Calibri	8	45	Quarter	66
+row	Calibri	8	60	Quarter	72
+row	Calibri	8	75	Quarter	72
+row	Calibri	8	89	Quarter	68
+row	Calibri	8	90	Quarter	70
+row	Calibri	8	-15	Quarter	43
+row	Calibri	8	-45	Quarter	66
+row	Calibri	8	-60	Quarter	72
+row	Calibri	8	-90	Quarter	70
+row	Calibri	8	stacked	Quarter	177
+row	Calibri	8	1	Long heading text 2024	34
+row	Calibri	8	15	Long heading text 2024	73
+row	Calibri	8	30	Long heading text 2024	116
+row	Calibri	8	45	Long heading text 2024	149
+row	Calibri	8	60	Long heading text 2024	175
+row	Calibri	8	75	Long heading text 2024	186
+row	Calibri	8	89	Long heading text 2024	186
+row	Calibri	8	90	Long heading text 2024	189
+row	Calibri	8	-15	Long heading text 2024	73
+row	Calibri	8	-45	Long heading text 2024	149
+row	Calibri	8	-60	Long heading text 2024	175
+row	Calibri	8	-90	Long heading text 2024	189
+row	Calibri	8	stacked	Long heading text 2024	552
+row	Calibri	8	1	1234.5	34
+row	Calibri	8	15	1234.5	41
+row	Calibri	8	30	1234.5	54
+row	Calibri	8	45	1234.5	62
+row	Calibri	8	60	1234.5	67
+row	Calibri	8	75	1234.5	67
+row	Calibri	8	89	1234.5	62
+row	Calibri	8	90	1234.5	64
+row	Calibri	8	-15	1234.5	41
+row	Calibri	8	-45	1234.5	62
+row	Calibri	8	-60	1234.5	67
+row	Calibri	8	-90	1234.5	64
+row	Calibri	8	stacked	1234.5	152
+row	Calibri	11	1	a	35
+row	Calibri	11	15	a	39
+row	Calibri	11	30	a	40
+row	Calibri	11	45	a	40
+row	Calibri	11	60	a	34
+row	Calibri	11	75	a	34
+row	Calibri	11	89	a	34
+row	Calibri	11	90	a	34
+row	Calibri	11	-15	a	39
+row	Calibri	11	-45	a	40
+row	Calibri	11	-60	a	34
+row	Calibri	11	-90	a	34
+row	Calibri	11	stacked	a	36
+row	Calibri	11	1	Quarter	36
+row	Calibri	11	15	Quarter	58
+row	Calibri	11	30	Quarter	76
+row	Calibri	11	45	Quarter	90
+row	Calibri	11	60	Quarter	97
+row	Calibri	11	75	Quarter	99
+row	Calibri	11	89	Quarter	94
+row	Calibri	11	90	Quarter	95
+row	Calibri	11	-15	Quarter	58
+row	Calibri	11	-45	Quarter	90
+row	Calibri	11	-60	Quarter	97
+row	Calibri	11	-90	Quarter	95
+row	Calibri	11	stacked	Quarter	240
+row	Calibri	11	1	Long heading text 2024	39
+row	Calibri	11	15	Long heading text 2024	100
+row	Calibri	11	30	Long heading text 2024	158
+row	Calibri	11	45	Long heading text 2024	206
+row	Calibri	11	60	Long heading text 2024	239
+row	Calibri	11	75	Long heading text 2024	257
+row	Calibri	11	89	Long heading text 2024	258
+row	Calibri	11	90	Long heading text 2024	261
+row	Calibri	11	-15	Long heading text 2024	100
+row	Calibri	11	-45	Long heading text 2024	206
+row	Calibri	11	-60	Long heading text 2024	239
+row	Calibri	11	-90	Long heading text 2024	261
+row	Calibri	11	stacked	Long heading text 2024	750
+row	Calibri	11	1	1234.5	36
+row	Calibri	11	15	1234.5	54
+row	Calibri	11	30	1234.5	70
+row	Calibri	11	45	1234.5	82
+row	Calibri	11	60	1234.5	86
+row	Calibri	11	75	1234.5	87
+row	Calibri	11	89	1234.5	82
+row	Calibri	11	90	1234.5	83
+row	Calibri	11	-15	1234.5	54
+row	Calibri	11	-45	1234.5	82
+row	Calibri	11	-60	1234.5	86
+row	Calibri	11	-90	1234.5	83
+row	Calibri	11	stacked	1234.5	206
+row	Calibri	14	1	a	44
+row	Calibri	14	15	a	49
+row	Calibri	14	30	a	52
+row	Calibri	14	45	a	51
+row	Calibri	14	60	a	44
+row	Calibri	14	75	a	38
+row	Calibri	14	89	a	34
+row	Calibri	14	90	a	34
+row	Calibri	14	-15	a	49
+row	Calibri	14	-45	a	51
+row	Calibri	14	-60	a	44
+row	Calibri	14	-90	a	34
+row	Calibri	14	stacked	a	45
+row	Calibri	14	1	Quarter	46
+row	Calibri	14	15	Quarter	72
+row	Calibri	14	30	Quarter	97
+row	Calibri	14	45	Quarter	114
+row	Calibri	14	60	Quarter	122
+row	Calibri	14	75	Quarter	125
+row	Calibri	14	89	Quarter	118
+row	Calibri	14	90	Quarter	119
+row	Calibri	14	-15	Quarter	72
+row	Calibri	14	-45	Quarter	114
+row	Calibri	14	-60	Quarter	122
+row	Calibri	14	-90	Quarter	119
+row	Calibri	14	stacked	Quarter	303
+row	Calibri	14	1	Long heading text 2024	49
+row	Calibri	14	15	Long heading text 2024	125
+row	Calibri	14	30	Long heading text 2024	200
+row	Calibri	14	45	Long heading text 2024	260
+row	Calibri	14	60	Long heading text 2024	301
+row	Calibri	14	75	Long heading text 2024	323
+row	Calibri	14	89	Long heading text 2024	324
+row	Calibri	14	90	Long heading text 2024	329
+row	Calibri	14	-15	Long heading text 2024	125
+row	Calibri	14	-45	Long heading text 2024	260
+row	Calibri	14	-60	Long heading text 2024	301
+row	Calibri	14	-90	Long heading text 2024	329
+row	Calibri	14	stacked	Long heading text 2024	948
+row	Calibri	14	1	1234.5	46
+row	Calibri	14	15	1234.5	69
+row	Calibri	14	30	1234.5	91
+row	Calibri	14	45	1234.5	105
+row	Calibri	14	60	1234.5	111
+row	Calibri	14	75	1234.5	112
+row	Calibri	14	89	1234.5	105
+row	Calibri	14	90	1234.5	106
+row	Calibri	14	-15	1234.5	69
+row	Calibri	14	-45	1234.5	105
+row	Calibri	14	-60	1234.5	111
+row	Calibri	14	-90	1234.5	106
+row	Calibri	14	stacked	1234.5	260
+row	Calibri	20	1	a	62
+row	Calibri	20	15	a	70
+row	Calibri	20	30	a	71
+row	Calibri	20	45	a	68
+row	Calibri	20	60	a	61
+row	Calibri	20	75	a	51
+row	Calibri	20	89	a	37
+row	Calibri	20	90	a	38
+row	Calibri	20	-15	a	70
+row	Calibri	20	-45	a	68
+row	Calibri	20	-60	a	61
+row	Calibri	20	-90	a	38
+row	Calibri	20	stacked	a	63
+row	Calibri	20	1	Quarter	65
+row	Calibri	20	15	Quarter	103
+row	Calibri	20	30	Quarter	135
+row	Calibri	20	45	Quarter	159
+row	Calibri	20	60	Quarter	172
+row	Calibri	20	75	Quarter	175
+row	Calibri	20	89	Quarter	165
+row	Calibri	20	90	Quarter	166
+row	Calibri	20	-15	Quarter	103
+row	Calibri	20	-45	Quarter	159
+row	Calibri	20	-60	Quarter	172
+row	Calibri	20	-90	Quarter	166
+row	Calibri	20	stacked	Quarter	429
+row	Calibri	20	1	Long heading text 2024	70
+row	Calibri	20	15	Long heading text 2024	180
+row	Calibri	20	30	Long heading text 2024	285
+row	Calibri	20	45	Long heading text 2024	370
+row	Calibri	20	60	Long heading text 2024	431
+row	Calibri	20	75	Long heading text 2024	463
+row	Calibri	20	89	Long heading text 2024	464
+row	Calibri	20	90	Long heading text 2024	471
+row	Calibri	20	-15	Long heading text 2024	180
+row	Calibri	20	-45	Long heading text 2024	370
+row	Calibri	20	-60	Long heading text 2024	431
+row	Calibri	20	-90	Long heading text 2024	471
+row	Calibri	20	stacked	Long heading text 2024	956
+row	Calibri	20	1	1234.5	64
+row	Calibri	20	15	1234.5	98
+row	Calibri	20	30	1234.5	126
+row	Calibri	20	45	1234.5	145
+row	Calibri	20	60	1234.5	156
+row	Calibri	20	75	1234.5	156
+row	Calibri	20	89	1234.5	146
+row	Calibri	20	90	1234.5	147
+row	Calibri	20	-15	1234.5	98
+row	Calibri	20	-45	1234.5	145
+row	Calibri	20	-60	1234.5	156
+row	Calibri	20	-90	1234.5	147
+row	Calibri	20	stacked	1234.5	368
+row	Segoe UI	8	1	a	34
+row	Segoe UI	8	15	a	34
+row	Segoe UI	8	30	a	34
+row	Segoe UI	8	45	a	34
+row	Segoe UI	8	60	a	34
+row	Segoe UI	8	75	a	34
+row	Segoe UI	8	89	a	34
+row	Segoe UI	8	90	a	34
+row	Segoe UI	8	-15	a	34
+row	Segoe UI	8	-45	a	34
+row	Segoe UI	8	-60	a	34
+row	Segoe UI	8	-90	a	34
+row	Segoe UI	8	stacked	a	34
+row	Segoe UI	8	1	Quarter	34
+row	Segoe UI	8	15	Quarter	46
+row	Segoe UI	8	30	Quarter	61
+row	Segoe UI	8	45	Quarter	70
+row	Segoe UI	8	60	Quarter	77
+row	Segoe UI	8	75	Quarter	77
+row	Segoe UI	8	89	Quarter	72
+row	Segoe UI	8	90	Quarter	74
+row	Segoe UI	8	-15	Quarter	46
+row	Segoe UI	8	-45	Quarter	70
+row	Segoe UI	8	-60	Quarter	77
+row	Segoe UI	8	-90	Quarter	74
+row	Segoe UI	8	stacked	Quarter	191
+row	Segoe UI	8	1	Long heading text 2024	34
+row	Segoe UI	8	15	Long heading text 2024	80
+row	Segoe UI	8	30	Long heading text 2024	127
+row	Segoe UI	8	45	Long heading text 2024	163
+row	Segoe UI	8	60	Long heading text 2024	191
+row	Segoe UI	8	75	Long heading text 2024	204
+row	Segoe UI	8	89	Long heading text 2024	204
+row	Segoe UI	8	90	Long heading text 2024	207
+row	Segoe UI	8	-15	Long heading text 2024	80
+row	Segoe UI	8	-45	Long heading text 2024	163
+row	Segoe UI	8	-60	Long heading text 2024	191
+row	Segoe UI	8	-90	Long heading text 2024	207
+row	Segoe UI	8	stacked	Long heading text 2024	596
+row	Segoe UI	8	1	1234.5	34
+row	Segoe UI	8	15	1234.5	43
+row	Segoe UI	8	30	1234.5	55
+row	Segoe UI	8	45	1234.5	62
+row	Segoe UI	8	60	1234.5	67
+row	Segoe UI	8	75	1234.5	66
+row	Segoe UI	8	89	1234.5	61
+row	Segoe UI	8	90	1234.5	63
+row	Segoe UI	8	-15	1234.5	43
+row	Segoe UI	8	-45	1234.5	62
+row	Segoe UI	8	-60	1234.5	67
+row	Segoe UI	8	-90	1234.5	63
+row	Segoe UI	8	stacked	1234.5	164
+row	Segoe UI	11	1	a	41
+row	Segoe UI	11	15	a	45
+row	Segoe UI	11	30	a	46
+row	Segoe UI	11	45	a	44
+row	Segoe UI	11	60	a	38
+row	Segoe UI	11	75	a	34
+row	Segoe UI	11	89	a	34
+row	Segoe UI	11	90	a	34
+row	Segoe UI	11	-15	a	45
+row	Segoe UI	11	-45	a	44
+row	Segoe UI	11	-60	a	38
+row	Segoe UI	11	-90	a	34
+row	Segoe UI	11	stacked	a	42
+row	Segoe UI	11	1	Quarter	43
+row	Segoe UI	11	15	Quarter	65
+row	Segoe UI	11	30	Quarter	84
+row	Segoe UI	11	45	Quarter	98
+row	Segoe UI	11	60	Quarter	104
+row	Segoe UI	11	75	Quarter	105
+row	Segoe UI	11	89	Quarter	99
+row	Segoe UI	11	90	Quarter	100
+row	Segoe UI	11	-15	Quarter	65
+row	Segoe UI	11	-45	Quarter	98
+row	Segoe UI	11	-60	Quarter	104
+row	Segoe UI	11	-90	Quarter	100
+row	Segoe UI	11	stacked	Quarter	282
+row	Segoe UI	11	1	Long heading text 2024	46
+row	Segoe UI	11	15	Long heading text 2024	112
+row	Segoe UI	11	30	Long heading text 2024	175
+row	Segoe UI	11	45	Long heading text 2024	227
+row	Segoe UI	11	60	Long heading text 2024	262
+row	Segoe UI	11	75	Long heading text 2024	281
+row	Segoe UI	11	89	Long heading text 2024	281
+row	Segoe UI	11	90	Long heading text 2024	285
+row	Segoe UI	11	-15	Long heading text 2024	112
+row	Segoe UI	11	-45	Long heading text 2024	227
+row	Segoe UI	11	-60	Long heading text 2024	262
+row	Segoe UI	11	-90	Long heading text 2024	285
+row	Segoe UI	11	stacked	Long heading text 2024	882
+row	Segoe UI	11	1	1234.5	42
+row	Segoe UI	11	15	1234.5	61
+row	Segoe UI	11	30	1234.5	78
+row	Segoe UI	11	45	1234.5	89
+row	Segoe UI	11	60	1234.5	93
+row	Segoe UI	11	75	1234.5	93
+row	Segoe UI	11	89	1234.5	86
+row	Segoe UI	11	90	1234.5	87
+row	Segoe UI	11	-15	1234.5	61
+row	Segoe UI	11	-45	1234.5	89
+row	Segoe UI	11	-60	1234.5	93
+row	Segoe UI	11	-90	1234.5	87
+row	Segoe UI	11	stacked	1234.5	242
+row	Segoe UI	14	1	a	50
+row	Segoe UI	14	15	a	55
+row	Segoe UI	14	30	a	58
+row	Segoe UI	14	45	a	56
+row	Segoe UI	14	60	a	48
+row	Segoe UI	14	75	a	40
+row	Segoe UI	14	89	a	34
+row	Segoe UI	14	90	a	34
+row	Segoe UI	14	-15	a	55
+row	Segoe UI	14	-45	a	56
+row	Segoe UI	14	-60	a	48
+row	Segoe UI	14	-90	a	34
+row	Segoe UI	14	stacked	a	51
+row	Segoe UI	14	1	Quarter	52
+row	Segoe UI	14	15	Quarter	79
+row	Segoe UI	14	30	Quarter	105
+row	Segoe UI	14	45	Quarter	122
+row	Segoe UI	14	60	Quarter	130
+row	Segoe UI	14	75	Quarter	131
+row	Segoe UI	14	89	Quarter	123
+row	Segoe UI	14	90	Quarter	124
+row	Segoe UI	14	-15	Quarter	79
+row	Segoe UI	14	-45	Quarter	122
+row	Segoe UI	14	-60	Quarter	130
+row	Segoe UI	14	-90	Quarter	124
+row	Segoe UI	14	stacked	Quarter	345
+row	Segoe UI	14	1	Long heading text 2024	56
+row	Segoe UI	14	15	Long heading text 2024	139
+row	Segoe UI	14	30	Long heading text 2024	221
+row	Segoe UI	14	45	Long heading text 2024	287
+row	Segoe UI	14	60	Long heading text 2024	331
+row	Segoe UI	14	75	Long heading text 2024	356
+row	Segoe UI	14	89	Long heading text 2024	356
+row	Segoe UI	14	90	Long heading text 2024	361
+row	Segoe UI	14	-15	Long heading text 2024	139
+row	Segoe UI	14	-45	Long heading text 2024	287
+row	Segoe UI	14	-60	Long heading text 2024	331
+row	Segoe UI	14	-90	Long heading text 2024	361
+row	Segoe UI	14	stacked	Long heading text 2024	956
+row	Segoe UI	14	1	1234.5	52
+row	Segoe UI	14	15	1234.5	75
+row	Segoe UI	14	30	1234.5	98
+row	Segoe UI	14	45	1234.5	112
+row	Segoe UI	14	60	1234.5	118
+row	Segoe UI	14	75	1234.5	117
+row	Segoe UI	14	89	1234.5	109
+row	Segoe UI	14	90	1234.5	110
+row	Segoe UI	14	-15	1234.5	75
+row	Segoe UI	14	-45	1234.5	112
+row	Segoe UI	14	-60	1234.5	118
+row	Segoe UI	14	-90	1234.5	110
+row	Segoe UI	14	stacked	1234.5	296
+row	Segoe UI	20	1	a	67
+row	Segoe UI	20	15	a	75
+row	Segoe UI	20	30	a	78
+row	Segoe UI	20	45	a	75
+row	Segoe UI	20	60	a	67
+row	Segoe UI	20	75	a	55
+row	Segoe UI	20	89	a	40
+row	Segoe UI	20	90	a	41
+row	Segoe UI	20	-15	a	75
+row	Segoe UI	20	-45	a	75
+row	Segoe UI	20	-60	a	67
+row	Segoe UI	20	-90	a	41
+row	Segoe UI	20	stacked	a	68
+row	Segoe UI	20	1	Quarter	70
+row	Segoe UI	20	15	Quarter	110
+row	Segoe UI	20	30	Quarter	146
+row	Segoe UI	20	45	Quarter	170
+row	Segoe UI	20	60	Quarter	184
+row	Segoe UI	20	75	Quarter	186
+row	Segoe UI	20	89	Quarter	175
+row	Segoe UI	20	90	Quarter	177
+row	Segoe UI	20	-15	Quarter	110
+row	Segoe UI	20	-45	Quarter	170
+row	Segoe UI	20	-60	Quarter	184
+row	Segoe UI	20	-90	Quarter	177
+row	Segoe UI	20	stacked	Quarter	464
+row	Segoe UI	20	1	Long heading text 2024	76
+row	Segoe UI	20	15	Long heading text 2024	196
+row	Segoe UI	20	30	Long heading text 2024	313
+row	Segoe UI	20	45	Long heading text 2024	406
+row	Segoe UI	20	60	Long heading text 2024	473
+row	Segoe UI	20	75	Long heading text 2024	508
+row	Segoe UI	20	89	Long heading text 2024	509
+row	Segoe UI	20	90	Long heading text 2024	517
+row	Segoe UI	20	-15	Long heading text 2024	196
+row	Segoe UI	20	-45	Long heading text 2024	406
+row	Segoe UI	20	-60	Long heading text 2024	473
+row	Segoe UI	20	-90	Long heading text 2024	517
+row	Segoe UI	20	stacked	Long heading text 2024	956
+row	Segoe UI	20	1	1234.5	69
+row	Segoe UI	20	15	1234.5	104
+row	Segoe UI	20	30	1234.5	134
+row	Segoe UI	20	45	1234.5	153
+row	Segoe UI	20	60	1234.5	163
+row	Segoe UI	20	75	1234.5	162
+row	Segoe UI	20	89	1234.5	151
+row	Segoe UI	20	90	1234.5	152
+row	Segoe UI	20	-15	1234.5	104
+row	Segoe UI	20	-45	1234.5	153
+row	Segoe UI	20	-60	1234.5	163
+row	Segoe UI	20	-90	1234.5	152
+row	Segoe UI	20	stacked	1234.5	398

@@ -79,7 +79,6 @@ fn check(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, what: &str) {
         // `keyboard_owner`.
         match modal {
             Some(Part::Question) => assert_eq!(owner, Part::Question, "{what}"),
-            Some(Part::Dialog) if wb.charts.picking() => {}
             Some(Part::Dialog) => assert!(owner == Part::Dialog || menu, "{what}: {owner:?}"),
             Some(Part::Backstage) => assert!(
                 matches!(owner, Part::Backstage | Part::Menu | Part::Search),

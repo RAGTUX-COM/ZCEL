@@ -72,7 +72,7 @@ pub(super) struct Preview {
 }
 
 impl Preview {
-    fn pages(&self) -> usize {
+    pub(super) fn pages(&self) -> usize {
         job_pages(&self.parts)
     }
 }
@@ -237,7 +237,7 @@ impl Workbook {
     pub(super) fn enter_print_page(&mut self) {
         self.state.redraw_all_linked_pictures();
         let sheet = self.state.sheet();
-        let what = PrintWhat::Sheet;
+        let what = self.active_sheets();
         self.print_ui.preview = Some(Preview {
             sheet,
             what: what.clone(),
@@ -335,10 +335,11 @@ impl Workbook {
     }
 
     /// The settings column of the Print page, as Excel's has it: Print
-    /// and Copies, Printer, then Settings. What zcel has not (copies, a
-    /// choice of printer, a range of pages, collation) is shown disabled:
-    /// printing hands the pages to the system, whose dialog has them.
-    fn print_settings(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// and Copies, Printer, then Settings. Where zcel does not print by
+    /// itself (`printers.rs`) the printer, the copies, the range of pages,
+    /// the sides and collation are shown disabled: the system's dialog has
+    /// them.
+    fn print_settings(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let setup = self.state.page_setup().clone();
         let what = self
             .print_ui
@@ -350,10 +351,9 @@ impl Workbook {
             .preview
             .as_ref()
             .is_some_and(|p| p.pages() > 0);
-        let print = if has_pages {
+        let print = if has_pages && self.can_print_now(cx) {
             dialog::default_button("&Print", cx, |this, window, cx| {
-                this.print_pages(window, cx);
-                this.close_backstage(window, cx);
+                this.print_pressed(window, cx);
             })
         } else {
             dialog::disabled_button("&Print")
@@ -365,7 +365,7 @@ impl Workbook {
             .items_center()
             .gap(px(tokens::SPACE_8))
             .child(dialog::label("&Copies:"))
-            .child(widgets::disabled_spin("Copies", "1", SPIN_W));
+            .child(self.copies_spin(SPIN_W, window, cx));
         let section = |text: &'static str| {
             div()
                 .mt(px(tokens::SPACE_16))
@@ -376,7 +376,7 @@ impl Workbook {
                 .child(text)
         };
         let whats = [
-            ("Print Active Sheets", PrintWhat::Sheet),
+            ("Print Active Sheets", self.active_sheets()),
             ("Print Entire Workbook", PrintWhat::Workbook),
             ("Print Selection", PrintWhat::Selection(self.state.areas())),
         ];
@@ -397,16 +397,7 @@ impl Workbook {
                 }
             },
         );
-        let pages = div()
-            .flex()
-            .items_center()
-            .gap(px(tokens::SPACE_6))
-            .text_color(colors::fg_disabled())
-            .child("Pages:")
-            .child(widgets::disabled_spin("Pages from", "", SPIN_W))
-            .child("to")
-            .child(widgets::disabled_spin("Pages to", "", SPIN_W));
-        let collated = widgets::disabled_combo("Collated", "Collated", SETTING_W);
+        let job = self.job_settings((SETTING_W, SPIN_W), window, cx);
         let orientations = [Orientation::Portrait, Orientation::Landscape];
         let orientation = widgets::combo(
             "Orientation",
@@ -448,6 +439,8 @@ impl Workbook {
                 },
             )
         };
+        let paper_said = self.paper_said(setup.paper, SETTING_W, cx);
+        let paper_said = paper_said.map(|said| said.mb(px(tokens::SPACE_6)));
         let preset = MarginPreset::of(&setup.margins);
         let mut margin_labels: Vec<SharedString> =
             MarginPreset::ALL.iter().map(|p| p.label().into()).collect();
@@ -530,17 +523,13 @@ impl Workbook {
                     .child(copies),
             )
             .child(section("Printer"))
-            .child(row(widgets::disabled_combo(
-                "Printer",
-                "Chosen in the system's Print dialog",
-                SETTING_W,
-            )))
+            .child(self.printer_choice(SETTING_W, cx))
             .child(section("Settings"))
             .child(row(what_combo))
-            .child(div().mb(px(tokens::SPACE_6)).child(pages))
-            .child(row(collated))
+            .child(job)
             .child(row(orientation))
             .child(row(paper))
+            .children(paper_said)
             .child(row(margins))
             .child(row(scaling))
             .child(div().mt(px(tokens::SPACE_6)).flex().child(page_setup))
@@ -558,7 +547,7 @@ impl Workbook {
         {
             self.enter_print_page();
         }
-        let settings = self.print_settings(cx);
+        let settings = self.print_settings(window, cx);
         let page = self.shown_page();
         let Some(page) = page else {
             return div().size_full().flex().child(settings).child(
@@ -929,7 +918,7 @@ fn paint_page(
                         Bounds::new(at(clip.x, clip.y), size(px(clip.w * k), px(clip.h * k)));
                     window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
                         // The page counts anticlockwise.
-                        super::drawings::paint_turned(
+                        super::turned::paint_centred(
                             centre,
                             text,
                             &gfont,
