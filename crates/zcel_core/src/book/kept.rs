@@ -302,8 +302,17 @@ impl Book {
     /// formula stays one, with its value, rather than becoming text the
     /// parser rejects, and one entered over a block with Ctrl+Shift+Enter
     /// stays so. Under manual calculation any other formula goes on
-    /// showing its value too, and all else is `input` as typed.
+    /// showing its value too, and all else is `input` as typed. The format
+    /// the formula gave its cell when entered stays.
     pub fn rewritten_input(&self, sheet: SheetId, at: CellRef, input: String) -> CellInput {
+        let format = self.cell(super::Addr { sheet, at });
+        let format = format.filter(|c| c.formula().is_some());
+        let format = format.and_then(|c| c.implicit.clone());
+        let format = format.filter(|_| input.starts_with('='));
+        self.rewritten(sheet, at, input).formatted(format)
+    }
+
+    fn rewritten(&self, sheet: SheetId, at: CellRef, input: String) -> CellInput {
         let kept = self.kept_formula(sheet, at);
         let block = self.fixed_array(sheet, at).filter(|b| b.start == at);
         if let (None, Some(block), true) = (kept, block, input.starts_with('=')) {

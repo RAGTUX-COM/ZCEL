@@ -3,6 +3,7 @@
 //! range pointed at so the arrows and the mouse change it and Enter
 //! takes it, or written at once as one undoable step.
 
+use zcel_core::CellInput;
 use zcel_core::autosum::{AutoSum, AutoSumFunction, auto_sum};
 use zcel_core::{CellRange, CellRef};
 
@@ -119,10 +120,10 @@ impl GridState {
         sheets.push(self.sheet);
         let edits = sheets.into_iter().flat_map(|sheet| {
             let cells = cells.iter();
-            cells.map(move |(at, formula)| (sheet, *at, formula.clone()))
+            cells.map(move |(at, formula)| (sheet, *at, CellInput::Typed(formula.clone())))
         });
         let edits = edits.collect();
-        self.apply(edits);
+        self.apply_entry(edits, None);
     }
 }
 

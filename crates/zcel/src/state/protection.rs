@@ -117,7 +117,7 @@ impl GridState {
             }
         }
         match &change.data {
-            Some(DataStep::UndoSort(undo))
+            Some(DataStep::UndoSort(undo, _))
                 if !p.sort || self.book.first_locked_in(sheet, undo.range()).is_some() =>
             {
                 return Some(SORT);

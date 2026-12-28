@@ -9366,8 +9366,8 @@ Excel does without saying so.
   `workbook/sort_warning.rs`), and as Excel does leaves the headings
   selected with the data where they are, and names the columns by
   headings just over the selection. The tests are in both files, by keys
-  and a click in a window. Left: the command that puts a cell's colour on
-  top, which zcel has only in the Sort dialog.
+  and a click in a window. The commands that put a cell's colour on
+  top came with D8.
 - **L** ~~A6. Printing on Windows. Excel prints to a chosen printer with
   copies, a range of pages, collation and two sides. zcel writes a PDF
   and asks Windows for the verb Print, which the standard handler of
@@ -9470,16 +9470,30 @@ Excel does without saying so.
   watcher looks in the background, and takes the file again when a scanner
   had it after a save; an owner file is not read through a link, and the
   name in it is shown without what turns the writing round.
-- **M** A11. The formats formulas give their cells. 14 of 30 formulas
+- **M** ~~A11. The formats formulas give their cells. 14 of 30 formulas
   differ from Excel, among them TODAY, DATE, times subtracted, PMT and
   IRR (the table is in the survey). Needs: a table of what each function
   gives or passes on, the subtraction of times, and dates in the
   locale's short date rather than `yyyy-mm-dd`. Ctrl+Shift+3 gives
-  `yyyy-mm-dd` too, where Excel documents `d-mmm-yy`.
-  Test: a probe script in `tools/oracle/windows/` over all functions that
-  return dates, times, money or rates, and a corpus as
-  `make-entry-cases` has. Files: `zcel_core/src/formula/` (where a
-  format is guessed), `zcel/src/state.rs`.
+  `yyyy-mm-dd` too, where Excel documents `d-mmm-yy`.~~ Done 2026-12-28
+  (`zcel_core/src/book/formula_format.rs`): some 14,700 formulas were
+  typed into Excel by `tools/oracle/windows/formula-formats.ps1`, over
+  every function, the operators, nesting and cells with a format already,
+  and are the corpus `zcel_core/tests/oracle/formula-formats/`, which
+  tests in the engine and in the grid (`zcel/src/state/formula_formats.rs`)
+  follow; 25 are known to differ. A formula gives a format only when it is
+  entered; undo and moves carry the one it gave (`CellInput::Formatted`).
+  The short date is built-in format 14 in a file, `d-mmm-yy` 15 and the
+  date with a time 22 (`zcel_io/tests/number_formats.rs`). Ctrl+Shift+3
+  gives `d-mmm-yy`, Ctrl+; types the short date, and the menus have Short
+  Date. Left: the 25, other locales than English (United States), and
+  what Excel's own commands give the formulas they write.
+  Read again 2026-12-28: a thousand more entries over cells with a format
+  (`typed-over.txt`) showed that what the operators give is for cells in
+  General alone, and which built-in formats give way; F2 and Enter gives
+  the format too; AutoSum, table columns and Subtotal were watched in
+  Excel. Files of all three Excel kinds were opened in Excel and show the
+  formats.
 - **M** ~~A12. Workbook settings a file carries. Excel follows a file's
   Precision as displayed (`fullPrecision`), R1C1 references (`refMode`)
   and 1904 dates, and Options changes them. zcel calculates 1904 dates,
@@ -9690,13 +9704,19 @@ Exit: hands trained on Excel do not stop.
   the context menu, order, reset). Test: settings saved, read, reset; an
   unknown command in the settings is skipped. Files:
   `zcel/src/ribbon/`, `settings.rs`, `workbook/backstage/`.
-- **M** D8. The AutoFilter list by year, month and day for dates, Sort by
-  Color in it, ~~and "Oldest to Newest" in the Sort dialog, which calls
-  dates "Smallest to Largest"~~ (done 2026-12-27, `workbook/sort.rs`).
-  Excel has all three; zcel's date list is
-  flat. Test: a filter by year saved as `dateGroupItem` and read by
-  Excel. Files: `zcel/src/workbook/filter.rs`, `sort.rs`,
-  `zcel_core/src/book/filter.rs`.
+- **M** ~~D8. The AutoFilter list by year, month and day for dates, Sort by
+  Color in it, and "Oldest to Newest" in the Sort dialog, which calls
+  dates "Smallest to Largest". Excel has all three; zcel's date list is
+  flat.~~ Done 2026-12-28: the dialog's words and the tree of dates
+  (`workbook/filter_dates.rs`) came first, then Sort by Color in the
+  filter's list with Custom Sort after the colours
+  (`workbook/filter.rs`), and Sort in the cell menu with Put Selected
+  Cell Color, Font Color and Formatting Icon On Top, which ask the Sort
+  Warning where Excel does. No Fill, Automatic and No Icon sort too, in
+  the Sort dialog as well, and colours of conditional formats count. The
+  orders are those `tools/oracle/windows/sort-by-color.ps1` read in Excel,
+  tests in `state/data.rs`, by keys in `workbook/filter.rs`. Left: Excel's
+  names for colours and icons.
 - **S** D9. Find and Copy on big sheets. Typing in Find searches the
   whole sheet at every letter to show "3 of 12" (`match_count` in
   `find.rs`), 1.6 s a letter over 2 million cells. Excel searches when

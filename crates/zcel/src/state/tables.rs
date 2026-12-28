@@ -162,7 +162,13 @@ impl GridState {
                 (sheet, at, input)
             })
             .collect();
+        // A formula moved or renamed keeps its format; a new one gives it.
+        let new = edits
+            .iter()
+            .filter(|(s, at, _)| !self.book.is_formula(*s, *at));
+        let new: Vec<_> = new.map(|(sheet, at, _)| (*sheet, *at)).collect();
         let inverse = self.book.apply_inputs(&edits);
+        self.book.imply_formats(&new);
         self.revision += 1;
         self.clip = None;
         self.origin = self.clamp_origin(self.origin);
@@ -697,7 +703,7 @@ impl GridState {
             .book
             .totals_input(&name, index, function)
             .map_err(|e| e.message())?;
-        self.apply(vec![(self.sheet, at, input)]);
+        self.apply_entry(vec![(self.sheet, at, CellInput::Typed(input))], None);
         Ok(())
     }
 
@@ -740,13 +746,13 @@ impl GridState {
             .book
             .tables_on(sheet)
             .flat_map(|t| self.book.plan_new_cells(t, cells))
-            .map(|(at, input)| (sheet, at, input))
+            .map(|(at, input)| (sheet, at, CellInput::Typed(input)))
             .collect();
         if edits.is_empty() {
             return;
         }
         let view = self.view();
-        self.apply(edits);
+        self.apply_entry(edits, None);
         // Kept as parts: the cells are emptied before the rows go.
         self.fold_steps(self.undo.len() - undo_len, view);
     }
@@ -850,10 +856,15 @@ impl GridState {
             .into_iter()
             .map(|(c, i)| (sheet, c, CellInput::made(i)))
             .collect();
+        let cells: Vec<_> = edits.iter().map(|(sheet, at, _)| (*sheet, *at)).collect();
+        let had = self.formats_had(cells.iter().copied());
         let edits = self.book.apply_inputs(&edits);
+        let weak = self.book.imply_formats(&cells);
+        let formats = self.settle_formats(had, &weak);
         self.revision += 1;
         self.push_change(Change {
             edits,
+            formats: formats.map(FormatStep::Layers),
             data: Some(DataStep::Tables(Box::new(before))),
             ..Change::at(self.view())
         });
@@ -1019,6 +1030,64 @@ mod tests {
         s.undo();
         let value = s.value(at("D2")).cloned();
         assert_eq!(value, Some(zcel_core::CellValue::Number(2024.)));
+    }
+
+    /// Each as Excel 365 did it (`tools/oracle/windows/table-headings.ps1`):
+    /// the entry, what the heading then holds as text, and what the step
+    /// back leaves where the entry added the column.
+    #[test]
+    fn a_number_typed_as_a_heading_becomes_text_as_it_shows() {
+        use zcel_core::CellValue;
+        for (typed, shown) in [
+            ("2024", "2024"),
+            ("1/2/2026", "1/2/2026"),
+            ("12%", "12%"),
+            ("$5", "$5 "),
+            ("1.50", "1.5"),
+            ("1e3", "1.00E+03"),
+            ("TRUE", "TRUE"),
+            ("=1+1", "0"),
+            ("9:30", "9:30"),
+            ("#N/A", "#N/A"),
+            ("1 1/2", "1 1/2"),
+            ("0012", "12"),
+        ] {
+            // Beside the table: the column is a step of its own.
+            let mut s = table_with(&[]);
+            enter(&mut s, "D2", typed);
+            let text = CellValue::Text(shown.into());
+            assert_eq!(s.value(at("D2")), Some(&text), "{typed}");
+            let table = s.book.table_named("Table1").unwrap();
+            assert_eq!(table.range, range("B2", "D5"), "{typed}");
+            assert_eq!(table.columns[2].name, shown, "{typed}");
+            s.undo();
+            assert_ne!(s.value(at("D2")), Some(&text), "{typed}");
+            assert_eq!(table_range(&s, "Table1"), range("B2", "C5"), "{typed}");
+            s.redo();
+            assert_eq!(s.value(at("D2")), Some(&text), "{typed}");
+            s.undo();
+            s.undo();
+            assert_eq!(s.value(at("D2")), None, "{typed}");
+            // Over a heading: one step.
+            let mut s = table_with(&[]);
+            let was = s.value(at("C2")).cloned();
+            enter(&mut s, "C2", typed);
+            assert_eq!(s.value(at("C2")), Some(&text), "{typed}");
+            let table = s.book.table_named("Table1").unwrap();
+            assert_eq!(table.columns[1].name, shown, "{typed}");
+            s.undo();
+            assert_eq!(s.value(at("C2")).cloned(), was, "{typed}");
+            s.redo();
+            assert_eq!(s.value(at("C2")), Some(&text), "{typed}");
+        }
+        // In the cell's own format, and in a data row a number stays one.
+        let mut s = table_with(&[]);
+        s.select(at("D2"), false);
+        s.set_number_format(zcel_core::NumberFormat::new("0.00"));
+        enter(&mut s, "D2", "2024");
+        assert_eq!(s.value(at("D2")), Some(&CellValue::Text("2024.00".into())));
+        enter(&mut s, "E3", "2024");
+        assert_eq!(s.value(at("E3")), Some(&CellValue::Number(2024.)));
     }
 
     #[test]

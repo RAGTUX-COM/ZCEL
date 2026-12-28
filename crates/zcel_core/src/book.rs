@@ -7,7 +7,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::entry::EntryLocale;
-use crate::formula::{self, BinaryOp, CellSource, Expr, FormulaError, UnaryOp};
+use crate::formula::{self, CellSource, Expr, FormulaError};
 use crate::panes::Frozen;
 use crate::{
     Axis, CellRange, CellRef, CellValue, DateSystem, Direction, LineEdit, LineRuns, LinesError,
@@ -78,6 +78,7 @@ mod extend;
 mod external;
 mod filter;
 mod forecast_sheet;
+mod formula_format;
 mod goal_seek;
 mod hidden;
 mod insert_cells;
@@ -222,7 +223,7 @@ pub use solver::{
     SolvedVariable, SolverAnswer, SolverComparison, SolverConstraint, SolverModel,
     SolverModelError, SolverRelation, SolverReport, SolverRun,
 };
-pub use sort::{SortError, SortKey, SortUndo, compare_values};
+pub use sort::{LookPart, SortError, SortKey, SortUndo, compare_values};
 pub use sparkline_styles::{SPARKLINE_STYLES, SparklineStyle, StyleColor, theme_palette_tints};
 pub use sparklines::{
     AxisBound, EmptyAs, Sparkline, SparklineColors, SparklineGroup, SparklineKind,
@@ -423,6 +424,13 @@ pub enum CellInput {
         input: Box<CellInput>,
         quoted: bool,
     },
+    /// The formula `input`, and the format the cell took when it was
+    /// entered: what puts a formula back, or moves it, without entering it
+    /// anew (see [`Book::imply_formats`]).
+    Formatted {
+        input: Box<CellInput>,
+        format: NumberFormat,
+    },
 }
 
 impl CellInput {
@@ -445,6 +453,27 @@ impl CellInput {
         Self::Quoted {
             input: Box::new(self),
             quoted,
+        }
+    }
+
+    /// The input without what is said about it: whether it was typed after
+    /// an apostrophe, and the format its formula gave.
+    pub fn plain(&self) -> &Self {
+        match self {
+            Self::Quoted { input, .. } | Self::Formatted { input, .. } => input.plain(),
+            input => input,
+        }
+    }
+
+    /// The same input, a formula that gave its cell `format` when entered.
+    #[must_use]
+    fn formatted(self, format: Option<NumberFormat>) -> Self {
+        match format {
+            Some(format) => Self::Formatted {
+                input: Box::new(self),
+                format,
+            },
+            None => self,
         }
     }
 
@@ -550,6 +579,15 @@ impl Cell {
 
     /// The input that puts this cell back.
     fn to_input(&self) -> CellInput {
+        let input = self.unformatted_input();
+        match self.formula() {
+            Some(_) => input.formatted(self.implicit.clone()),
+            None => input,
+        }
+    }
+
+    /// The same without the format a formula gave the cell.
+    fn unformatted_input(&self) -> CellInput {
         let input = self.content_input();
         if self.quoted == self.text_is_quoted() {
             return input;
@@ -1327,8 +1365,9 @@ impl Book {
         let mut readers: Vec<(Addr, CellInput)> = reader_addrs
             .iter()
             .map(|a| {
-                let input = self.cell(*a).expect("formula cells exist").input();
-                (*a, CellInput::Typed(input.into_owned()))
+                let cell = self.cell(*a).expect("formula cells exist");
+                let input = CellInput::Typed(cell.input().into_owned());
+                (*a, input.formatted(cell.implicit.clone()))
             })
             .collect();
         let at_list: Vec<CellRef> = self.sheets[index].grid.cells.keys().collect();
@@ -1369,7 +1408,9 @@ impl Book {
                 .into_owned();
             let src = input.strip_prefix('=').unwrap_or(&input);
             let rewritten = format!("={}", formula::rename_sheet_references(src, &old, None));
+            let format = self.cell(*addr).and_then(|c| c.implicit.clone());
             self.write_input(*addr, &rewritten);
+            self.set_implied_format(*addr, format);
         }
         if had_names {
             self.names_changed(reader_addrs);
@@ -1894,6 +1935,7 @@ impl Book {
         let mut changed = vec![addr];
         changed.extend(self.follow_table_headers(&[addr]));
         self.recalculate_written(&changed);
+        self.imply_formats(&[(sheet, at)]);
         Ok(())
     }
 
@@ -1944,11 +1986,7 @@ impl Book {
             self.write_cell_input(addr, &input);
             // The last input for a cell is the one that counts.
             if manual {
-                let mut input = &*input;
-                while let CellInput::Quoted { input: inner, .. } = input {
-                    input = inner;
-                }
-                match input {
+                match input.plain() {
                     CellInput::Shown { .. } => waiting.insert(addr),
                     _ => waiting.remove(&addr),
                 };
@@ -1998,6 +2036,9 @@ impl Book {
                 self.copied_input(text, self.cell(addr).map(Cell::value))
             }
             CellInput::Quoted { input, quoted } => self.as_shown(addr, *input).marked(quoted),
+            CellInput::Formatted { input, format } => {
+                self.as_shown(addr, *input).formatted(Some(format))
+            }
             other => other,
         }
     }
@@ -2157,6 +2198,10 @@ impl Book {
                 self.write_cell_input(addr, input);
                 self.set_quoted_at(addr, *quoted);
             }
+            CellInput::Formatted { input, format } => {
+                self.write_cell_input(addr, input);
+                self.set_implied_format(addr, Some(format.clone()));
+            }
             CellInput::Array {
                 formula,
                 rows,
@@ -2186,7 +2231,7 @@ impl Book {
     /// Replaces a cell's content and dependency links, without recalculating.
     fn write(&mut self, addr: Addr, input: &str, content: Option<(Content, Option<NumberFormat>)>) {
         self.remove(addr);
-        let Some((mut content, mut implicit)) = content else {
+        let Some((mut content, implicit)) = content else {
             return;
         };
         match &mut content {
@@ -2195,7 +2240,6 @@ impl Book {
                 f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
                 let deps = f.deps.clone();
                 self.link(addr, &deps);
-                implicit = self.infer_format(addr.sheet, &f.expr);
             }
             Content::Copy(c) => {
                 self.earlier.wrote(addr);
@@ -2210,7 +2254,6 @@ impl Book {
                     });
                     debug_assert_eq!(parsed.as_ref(), Some(&*expr), "a copy parses as its tree");
                 }
-                implicit = self.infer_format(addr.sheet, &expr);
                 drop(expr);
                 let (tree, offset) = (c.tree.clone(), c.offset);
                 self.join_run(addr, &tree, offset);
@@ -2312,19 +2355,47 @@ impl Book {
         }
     }
 
-    /// The format what is in a cell implies: `0%` for `12%`, or that of
-    /// the cells a formula reads.
+    /// The format what is in a cell implies: `0%` for `12%`, or the one a
+    /// formula gave when it was entered.
     pub fn implied_format(&self, sheet: SheetId, at: CellRef) -> Option<&NumberFormat> {
         self.grid(sheet)?.cells.get(&at)?.implicit.as_ref()
     }
 
-    /// Leaves out the format that what is in a cell implies: a file says
-    /// what its formulas are shown in, and one it says nothing of is shown
-    /// as General. Typing the formula again implies it anew.
-    pub fn forget_implied_format(&mut self, sheet: SheetId, at: CellRef) {
-        if let Some(cell) = self.grid_mut(sheet).and_then(|g| g.cells.get_mut(&at)) {
-            cell.implicit = None;
+    fn set_implied_format(&mut self, addr: Addr, format: Option<NumberFormat>) {
+        if let Some(cell) = self.cell_mut(addr) {
+            cell.implicit = format;
         }
+    }
+
+    /// Gives the formulas just entered in `cells` the formats Excel gives
+    /// them, going by what they read and calculate (see
+    /// `formula_format.rs`). Writing a formula otherwise gives it none: a
+    /// file says what its formulas are shown in, a paste and undo bring
+    /// their own, and a calculation changes no format.
+    /// Returns the cells whose formula gives a format to cells in General
+    /// alone: whatever else they had stays.
+    pub fn imply_formats(&mut self, cells: &[(SheetId, CellRef)]) -> HashSet<(SheetId, CellRef)> {
+        let mut given = Vec::new();
+        let mut weak = HashSet::new();
+        for &(sheet, at) in cells {
+            if let Some(entered) = self.entered_format(sheet, at) {
+                let addr = Addr { sheet, at };
+                self.set_implied_format(addr, Some(entered.format));
+                given.push(addr);
+                if entered.weak {
+                    weak.insert((sheet, at));
+                }
+            }
+        }
+        if given.is_empty() {
+            return weak;
+        }
+        if self.precision_as_displayed {
+            self.recalculate(&given);
+        } else {
+            self.appearance_changed();
+        }
+        weak
     }
 
     /// The format applied to a cell, or stored for it, its row or its
@@ -3317,40 +3388,6 @@ impl Book {
         ))
     }
 
-    /// The format a new formula takes from what it computes: a date from
-    /// `=A1+7` when A1 is a date, a currency from `=SUM(B1:B9)` over currency.
-    fn infer_format(&self, sheet: SheetId, expr: &Expr) -> Option<NumberFormat> {
-        match expr {
-            Expr::Ref(at) => self.format_at(sheet, *at).cloned(),
-            Expr::Range(r) => self.format_at(sheet, r.start).cloned(),
-            Expr::SheetRef(other, r) => self.format_at(*other, r.start).cloned(),
-            Expr::Unary(UnaryOp::Neg | UnaryOp::Plus, e) => self.infer_format(sheet, e),
-            Expr::Binary(op @ (BinaryOp::Add | BinaryOp::Sub), l, r) => {
-                let (l, r) = (self.infer_format(sheet, l), self.infer_format(sheet, r));
-                // The difference of two dates is a number of days.
-                let both_dates = l
-                    .as_ref()
-                    .zip(r.as_ref())
-                    .is_some_and(|(l, r)| l.is_date() && r.is_date());
-                if *op == BinaryOp::Sub && both_dates {
-                    None
-                } else {
-                    l.or(r)
-                }
-            }
-            Expr::Call(name, args) => match name.as_str() {
-                "SUM" | "MIN" | "MAX" | "AVERAGE" => self.infer_format(sheet, args.first()?),
-                "DATE" | "TODAY" | "EDATE" | "EOMONTH" | "WORKDAY" => {
-                    Some(NumberFormat::new("yyyy-mm-dd"))
-                }
-                "TIME" => Some(NumberFormat::new("h:mm")),
-                "NOW" => Some(NumberFormat::new("yyyy-mm-dd h:mm")),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
     // ---- Dependency graph ------------------------------------------------
 
     /// Removes a cell and its formula's dependency links, without recalculating.
@@ -3705,7 +3742,7 @@ mod tests {
         assert_eq!(show(&book, "A2"), "11/14/2026");
         assert_eq!(show(&book, "A3"), "7");
         assert_eq!(show(&book, "B1"), "12.50%");
-        assert_eq!(show(&book, "C2"), "2400", "only + - and aggregates inherit");
+        assert_eq!(show(&book, "C2"), "$2,400 ", "money by a number is money");
         assert_eq!(show(&book, "C3"), "$1,200 ");
 
         // Applied formats cover empty cells and beat typed ones, and later
@@ -3755,17 +3792,18 @@ mod tests {
             b.set_input(s, at(cell), input).unwrap();
         }
         let shown = |cell: &str| b.display(s, at(cell)).unwrap();
-        assert_eq!(shown("B4"), "2026-11-07");
+        assert_eq!(shown("B4"), "11/7/2026");
         assert_eq!(b.get(s, at("B4")), Some(&CellValue::Number(44871.)));
         assert_eq!(shown("B5"), "2026");
         assert_eq!(shown("B6"), "2026-11-08");
         assert_eq!(shown("B8"), "7", "a Saturday");
-        assert_eq!(shown("B9"), "2026-12-07");
+        // EDATE and WORKDAY give numbers no format, as in Excel.
+        assert_eq!(shown("B9"), "44901");
         assert_eq!(shown("B10"), "Saturday 7 November 2026");
         assert_eq!(shown("B11"), "30");
         assert_eq!(shown("B12"), "310");
         assert_eq!(shown("B13"), "TRUE");
-        assert_eq!(shown("B14"), "2026-11-09", "the Monday after");
+        assert_eq!(shown("B14"), "44873", "the Monday after");
         assert_eq!(shown("B15"), "2026");
         // Typed dates are stored as 1904 serials too.
         assert_eq!(b.get(s, at("C1")), Some(&CellValue::Number(44871.)));
@@ -3800,17 +3838,19 @@ mod tests {
     }
 
     #[test]
-    fn date_functions_show_dates_and_times() {
+    fn dates_and_times_show_as_such_where_excel_shows_them() {
         let book = book(&[
             ("A1", "2026-01-31"),
             ("A2", "=EDATE(A1, 1)"),
             ("A3", "=EOMONTH(46333, 0)"),
             ("A4", "=TIME(14, 30, 0)"),
             ("A5", "=WEEKDAY(A1)"),
+            ("A6", "=DATE(2026, 2, 28)"),
         ]);
-        assert_eq!(show(&book, "A2"), "2026-02-28");
-        assert_eq!(show(&book, "A3"), "2026-11-30");
-        assert_eq!(show(&book, "A4"), "14:30");
+        assert_eq!(show(&book, "A2"), "46081");
+        assert_eq!(show(&book, "A3"), "46356");
+        assert_eq!(show(&book, "A4"), "2:30 PM");
+        assert_eq!(show(&book, "A6"), "2/28/2026");
         assert_eq!(show(&book, "A5"), "7", "a weekday is a plain number");
     }
 

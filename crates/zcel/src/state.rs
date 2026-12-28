@@ -62,6 +62,8 @@ mod data_tables;
 mod data_tools;
 pub mod direction;
 pub use direction::mirrored;
+#[cfg(test)]
+mod formula_formats;
 mod outline;
 pub use outline::{BarRect, BarShape, OutlineBar};
 
@@ -941,6 +943,14 @@ pub struct GridState {
     link_reads: book_links::LinkReads,
     /// End mode and what other keys leave behind (see `keys.rs`).
     key_modes: keys::KeyModes,
+}
+
+/// The number format a cell had, and whether it was `applied` to it, not
+/// implied by what it held.
+struct HadFormat {
+    at: CellRef,
+    format: NumberFormat,
+    applied: bool,
 }
 
 impl GridState {
@@ -3781,6 +3791,7 @@ impl GridState {
             patch.wrap = Some(true);
         }
         if !changes && patch.is_empty() {
+            self.enter_formula_again(sheet, at, &others);
             self.entered(at, false);
             return true;
         }
@@ -3809,8 +3820,10 @@ impl GridState {
                 (other, at, input)
             }));
             match formats {
-                Some(_) => self.apply_inputs_with(inputs, formats),
-                None => self.apply_entry(inputs, None),
+                // A formula took the list's look and not its number format:
+                // it gives its own.
+                Some(_) if !text.starts_with('=') => self.apply_inputs_with(inputs, formats),
+                formats => self.apply_entry(inputs, formats),
             }
             if self.refusal_count() != refusals {
                 return true;
@@ -3963,6 +3976,24 @@ impl GridState {
         });
     }
 
+    /// [`GridState::apply_inputs_with`] for formulas entered, by the user or
+    /// by a command that enters them: they give their cells the formats
+    /// Excel's do. Returns those that give way to any the cells had (see
+    /// [`Book::imply_formats`]).
+    fn apply_formulas(
+        &mut self,
+        edits: Vec<(SheetId, CellRef, CellInput)>,
+        formats: Option<FormatLayers>,
+    ) -> HashSet<(SheetId, CellRef)> {
+        let cells: Vec<_> = edits.iter().map(|(sheet, at, _)| (*sheet, *at)).collect();
+        let refusals = self.refusal_count();
+        self.apply_inputs_with(edits, formats);
+        if self.refusal_count() != refusals {
+            return HashSet::new();
+        }
+        self.book.imply_formats(&cells)
+    }
+
     /// [`GridState::apply_inputs_with`] for what is typed or cleared: the
     /// cells keep the number formats they show, where Excel's would, and
     /// take those of the entries otherwise. `previous` are layers the
@@ -3972,26 +4003,59 @@ impl GridState {
         edits: Vec<(SheetId, CellRef, CellInput)>,
         previous: Option<FormatLayers>,
     ) {
-        let had: Vec<_> = edits
-            .iter()
-            // A step puts back the formats of its own sheet alone.
-            .filter(|(sheet, _, _)| *sheet == self.sheet)
-            .filter_map(|(sheet, at, _)| {
-                let applied = self.book.applied_format(*sheet, *at);
-                let old = applied.or_else(|| self.book.implied_format(*sheet, *at))?;
-                Some((*sheet, *at, old.clone(), applied.is_some()))
-            })
-            .collect();
+        let had = self.formats_had(edits.iter().map(|(sheet, at, _)| (*sheet, *at)));
         let refusals = self.refusal_count();
-        self.apply_inputs_with(edits, previous);
+        let weak = self.apply_formulas(edits, previous);
         if self.refusal_count() != refusals {
             return;
         }
+        if let Some(before) = self.settle_formats(had, &weak)
+            && let Some(change) = self.undo.last_mut()
+        {
+            change.formats.get_or_insert(FormatStep::Layers(before));
+        }
+    }
+
+    /// The number formats of those of `cells` on the sheet shown that have
+    /// one, before something is entered in them.
+    fn formats_had(&self, cells: impl Iterator<Item = (SheetId, CellRef)>) -> Vec<HadFormat> {
+        cells
+            // A step puts back the formats of its own sheet alone.
+            .filter(|(sheet, _)| *sheet == self.sheet)
+            .filter_map(|(sheet, at)| {
+                let applied = self.book.applied_format(sheet, at);
+                let format = applied.or_else(|| self.book.implied_format(sheet, at))?;
+                Some(HadFormat {
+                    at,
+                    format: format.clone(),
+                    applied: applied.is_some(),
+                })
+            })
+            .collect()
+    }
+
+    /// Gives cells just entered into the formats they `had`, where those
+    /// outlast the entries, and those of the entries otherwise. `weak` are
+    /// the formulas whose formats are for cells in General alone. Returns
+    /// the formats before, if any changed.
+    fn settle_formats(
+        &mut self,
+        had: Vec<HadFormat>,
+        weak: &HashSet<(SheetId, CellRef)>,
+    ) -> Option<FormatLayers> {
+        let sheet = self.sheet;
         // Runs down a column in one format are one range.
         let mut formats: Vec<(CellRange, NumberFormat)> = Vec::new();
-        for (sheet, at, old, chosen) in had {
+        for HadFormat {
+            at,
+            format: old,
+            applied,
+        } in had
+        {
             let typed = self.book.implied_format(sheet, at);
-            let format = match (old.outlasts(typed, chosen), chosen) {
+            let stays =
+                old.outlasts(typed) || (!old.is_plain_general() && weak.contains(&(sheet, at)));
+            let format = match (stays, applied) {
                 (true, false) => old,
                 (false, true) => match typed {
                     Some(typed) => typed.clone(),
@@ -4009,17 +4073,34 @@ impl GridState {
             }
         }
         if formats.is_empty() {
-            return;
+            return None;
         }
-        let before = FormatLayers::capture(&self.book, self.sheet);
+        let before = FormatLayers::capture(&self.book, sheet);
         for (range, format) in formats {
-            self.book.set_format(self.sheet, range, format);
+            self.book.set_format(sheet, range, format);
             // What was typed there; undo has what was there before it.
-            self.book
-                .round_to_formats(self.sheet, &[range], &HashMap::new());
+            self.book.round_to_formats(sheet, &[range], &HashMap::new());
         }
-        if let Some(change) = self.undo.last_mut() {
-            change.formats.get_or_insert(FormatStep::Layers(before));
+        Some(before)
+    }
+
+    /// Ends an entry that left the formula of `at` as it was: it gives its
+    /// format all the same, as one typed does. Excel has it so for a file
+    /// whose formulas are General, or a cell somebody made General again.
+    /// Where the format stays there is no step.
+    fn enter_formula_again(&mut self, sheet: SheetId, at: CellRef, others: &[(SheetId, String)]) {
+        let gives = |sheet: SheetId| {
+            self.book.would_give_format(sheet, at) && self.book.fixed_array(sheet, at).is_none()
+        };
+        let mut sheets = vec![sheet];
+        sheets.extend(others.iter().map(|(other, _)| *other));
+        sheets.retain(|sheet| gives(*sheet));
+        let edits: Vec<_> = sheets
+            .into_iter()
+            .filter_map(|sheet| Some((sheet, at, self.book.input(sheet, at)?.as_ref().into())))
+            .collect();
+        if !edits.is_empty() {
+            self.apply_entry(edits, None);
         }
     }
 

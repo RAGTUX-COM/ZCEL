@@ -175,6 +175,30 @@ ordinary code changes meet the optimised build before a tag.
   and the time it was made, as Excel's does. They were lost with each save.
   A save through a symbolic link replaces the file it leads to and not the
   link.
+- Sort by Color in the AutoFilter list puts the cells of a fill, a font
+  colour or an icon on top, or those with none, and Custom Sort after the
+  colours opens the Sort dialog on the list. The cell menu has Sort, with
+  Put Selected Cell Color, Font Color and Formatting Icon On Top, which ask
+  before they part cells from the data beside them, as in Excel. In the
+  Sort dialog No Cell Color, Automatic and No Cell Icon sort too, and the
+  colours conditional formats paint count wherever a sort goes by colour.
+  Excel reads the font colour a saved filter was sorted by, which it took
+  for black.
+- A formula typed into a cell gives it the format Excel gives it. Money
+  times a number is money, two times subtracted are a time, a date and a
+  time added are both, a percentage or a number with decimals shows those
+  its value has; PMT, PV, NPV and the depreciation functions give currency,
+  IRR and RATE a percentage, TIME `h:mm AM/PM`, and TODAY, DATE and NOW the
+  short date, which was `yyyy-mm-dd`. EDATE, EOMONTH and WORKDAY give none.
+  Only entering a formula does this, F2 and Enter over one that is there
+  too: a paste, undo, a calculation and opening a file leave each cell the
+  format it had. A cell that has a format already keeps it from money
+  times a number and the like, and gives it up for `=TODAY()` or a cell
+  read, where it is one of Excel's own for percentages, dates, times,
+  fractions or money.
+- Ctrl+Shift+3 formats as `d-mmm-yy` and Ctrl+; types the short date
+  (`11/9/2026`), as in Excel; both had `yyyy-mm-dd`. The Number Format box
+  has Short Date for `m/d/yyyy`.
 - The AutoFilter list shows a column's dates as Excel does, by year, month,
   day, hour, minute and second, with groups that open and close (Left and
   Right on the keyboard) and tick all the dates in them.
@@ -1338,6 +1362,11 @@ ordinary code changes meet the optimised build before a tag.
   makes a save fail or lose the file's access rights.
 - Save As with a name typed without its extension asks before it replaces
   the `.xlsx` of that name.
+- A number, a date or a formula in a table's heading becomes the text it
+  shows, as in Excel. It gave the column its name but stayed a number, so
+  that the heading and the name could part when its format changed. Beside a
+  table Undo first takes the new column back, which leaves the number typed,
+  and then the entry.
 - Save As to a second name of the workbook's own file (a hard link) writes
   that one.
 - In a workbook that counts dates from 1904, a date in text used in a

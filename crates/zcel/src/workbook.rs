@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use zcel_core::{
     Axis, Book, CellRange, CellRef, CellStyle, CellValue, ColWidth, DateSystem, Direction, HAlign,
-    MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, format_general,
+    LookPart, MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, format_general,
 };
 
 use crate::state::{GridState, Picked, Reach, ScrollBar};
@@ -818,12 +818,15 @@ actions!(
         FormatAccounting,
         ClearNotes,
         FormatScientific,
-        FormatDate,
+        FormatShortDate,
         FormatTime,
         IncreaseDecimal,
         DecreaseDecimal,
         SortAscending,
         SortDescending,
+        PutCellColorOnTop,
+        PutFontColorOnTop,
+        PutIconOnTop,
         ToggleFilter,
         Undo,
         Redo,
@@ -3710,6 +3713,8 @@ impl Workbook {
                 ],
             }),
             MenuItem::separator(),
+            filter::sort_submenu(&self.state),
+            MenuItem::separator(),
             MenuItem::submenu(Menu {
                 disabled: false,
                 name: "Number Format".into(),
@@ -3718,7 +3723,8 @@ impl Workbook {
                     MenuItem::action("Number", FormatNumber),
                     MenuItem::action("Currency", FormatCurrency),
                     MenuItem::action("Percent", FormatPercent),
-                    MenuItem::action("Date", FormatDate),
+                    MenuItem::action("Short Date", FormatShortDate),
+                    MenuItem::action("Date", excel_keys::DayMonthYearFormat),
                     MenuItem::action("Time", FormatTime),
                 ],
             }),
@@ -4115,7 +4121,7 @@ impl Workbook {
                 let _ = s.clear_notes();
             },
             FormatScientific => |s| s.set_number_format(NumberFormat::new("0.00E+00")),
-            FormatDate => |s| s.set_number_format(NumberFormat::new("yyyy-mm-dd")),
+            FormatShortDate => |s| s.set_number_format(NumberFormat::new("m/d/yyyy")),
             FormatTime => |s| s.set_number_format(NumberFormat::new("h:mm:ss")),
             IncreaseDecimal => |s| s.change_decimals(1),
             DecreaseDecimal => |s| s.change_decimals(-1),
@@ -4360,6 +4366,15 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &SortAscending, window, cx| this.sort(false, window, cx)))
         .on_action(cx.listener(|this, _: &SortDescending, window, cx| this.sort(true, window, cx)))
+        .on_action(cx.listener(|this, _: &PutCellColorOnTop, window, cx| {
+            this.put_on_top(LookPart::Fill, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &PutFontColorOnTop, window, cx| {
+            this.put_on_top(LookPart::Font, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &PutIconOnTop, window, cx| {
+            this.put_on_top(LookPart::Icon, window, cx);
+        }))
         .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
     }
 
@@ -4790,7 +4805,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         ]);
         format_keys!(
             "2", "@" => FormatTime,
-            "3", "#" => FormatDate,
+            "3", "#" => excel_keys::DayMonthYearFormat,
             "4", "$" => FormatCurrency,
         );
     }
@@ -4987,7 +5002,8 @@ fn menus_with(recent: &[std::path::PathBuf]) -> Vec<gpui::Menu> {
                 MenuItem::action("Currency", FormatCurrency),
                 MenuItem::action("Percent", FormatPercent),
                 MenuItem::action("Scientific", FormatScientific),
-                MenuItem::action("Date", FormatDate),
+                MenuItem::action("Short Date", FormatShortDate),
+                MenuItem::action("Date", excel_keys::DayMonthYearFormat),
                 MenuItem::action("Time", FormatTime),
                 MenuItem::separator(),
                 MenuItem::action("Increase Decimal", IncreaseDecimal),

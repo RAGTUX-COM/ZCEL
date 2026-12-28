@@ -663,9 +663,19 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   undo, which they are not in Excel.
 - **Precision as displayed.** Excel cannot undo it; zcel can, until the
   workbook is closed. Formats pasted or painted onto a number do not round
-  it until it is typed again, which was seen in Excel for a paste. A
-  formula typed into a General cell takes its format from the cells it reads by zcel's rules, which are
-  not all of Excel's, so its rounding can differ from Excel's there.
+  it until it is typed again, which was seen in Excel for a paste.
+- **The format a formula gives its cell** when it is typed follows two
+  rules read off Excel, not Excel's own code. Of 14,210 formulas watched, 25
+  get another format, most of them long ones put together at random, with
+  a function's result inside a quotient or beside a sum. The dates and
+  currency are those of English (United States). Formulas that commands
+  write (AutoSum, Fill of a table's column, Consolidate, Subtotal) follow
+  the same rules; Excel was seen to do so for all of these but
+  Consolidate. A formula put off by a calculation that was stopped gives
+  the format it would with a value of 0, where Excel goes by the value
+  calculated from cells that are out of date. F2 and Enter over a formula
+  is a step to undo only where it changes the cell's format; in Excel it
+  always is one.
 - **R1C1 reference style** is each workbook's own. Excel has one style for
   all that are open, the first one's, and writes it into every file it
   saves. The formula bar, the cells, the name box, Go To, the Name
@@ -1496,10 +1506,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     `crates/zcel_core/tests/oracle/sort-keys.txt`. In place of Excel's
     "Custom List…", which opens Custom Lists, the Order box lists every
     custom list, forwards and backwards; a list is made in File >
-    Options. A level set to Cell Color with No Cell Color, Font Color
-    with Automatic or an icon with No Cell Icon is left out of the sort.
-    Cell Color and Font Color go by the cells' own formats, not by what
-    a conditional format paints. An icon is named by its place in its
+    Options. An icon is named by its place in its
     set ("Icon 1 of 3", the lowest values' first) where Excel shows the
     picture alone. Sorting left to right moves each column as a copy and
     paste would, so it is refused on a protected sheet, in a table and
@@ -1584,14 +1591,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     The menus of Insert > Charts name the subtypes and do not picture
     them. Edit Chart is zcel's own arrangement; the chart types in its
     gallery are named, not pictured.
-  - *AutoFilter.* The flyout is Excel's in content and width. Sort by
-    Color and Sheet View are shown disabled; the flyout has no resize
+  - *AutoFilter.* The flyout is Excel's in content and width. Sheet
+    View is shown disabled; the flyout has no resize
     grip, its list is as high as Excel opens it or as the window leaves
     room for. Ticks of dates are written in the form Excel 2007
     introduced, which every Excel reads; today's Excel writes an
     extension of it, and calls its own file damaged where blanks are
-    ticked beside dates. Excel's colour submenus and its Date Filters submenu were not
-    measured: zcel's are its own arrangement of the same choices, and
+    ticked beside dates. The colour submenus hold what Excel's do in
+    its order, but name a colour by its number and not as "RGB(255, 0,
+    0)", nor an icon by Excel's words ("Red Down Arrow"). Their sizes and
+    the Date Filters submenu were not measured: zcel's are its own arrangement of the same choices, and
     the items of a conditions submenu have no access keys. Custom
     AutoFilter's values are plain fields where Excel has combo boxes
     listing the column's values. The first condition has no blank
