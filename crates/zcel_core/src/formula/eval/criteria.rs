@@ -54,6 +54,8 @@ enum Target {
 pub(crate) struct Criterion {
     op: Op,
     target: Target,
+    /// What a date in the text of a cell counts from.
+    dates: DateSystem,
 }
 
 /// The value an equality criterion picks out, for finding the cells it
@@ -119,23 +121,25 @@ impl Criterion {
         Self {
             op: Op::Eq,
             target: Target::Picture(picture),
+            dates: DateSystem::default(),
         }
     }
 
     /// The test a cell of a list's criteria puts on the column its heading
     /// names. Bare text passes text that begins with it, unless it reads as
     /// a number, a truth value or an error.
-    pub fn of_cell(cell: &CellValue) -> Self {
-        match cell {
+    pub fn of_cell(cell: &CellValue, dates: DateSystem) -> Self {
+        let test = match cell {
             CellValue::Number(n) => Self::equal_number(*n),
             CellValue::Bool(b) => Self::equal_bool(*b),
             CellValue::Error(e) => Self {
                 op: Op::Eq,
                 target: Target::Error(*e),
+                dates,
             },
             CellValue::Picture(p) => Self::equal_picture(p.clone()),
             CellValue::Text(t) => {
-                let test = Self::parse(t);
+                let test = Self::parse(t, dates);
                 match test.target {
                     Target::Text(..) | Target::Empty { strict: false }
                         if !t.starts_with(['<', '>', '=']) =>
@@ -145,7 +149,13 @@ impl Criterion {
                     _ => test,
                 }
             }
-        }
+        };
+        test.counting(dates)
+    }
+
+    /// The same, for a book that counts its dates from another day.
+    pub fn counting(self, dates: DateSystem) -> Self {
+        Self { dates, ..self }
     }
 
     /// Text that begins with `text`, which is a pattern if it has a `*` or
@@ -153,7 +163,7 @@ impl Criterion {
     fn beginning(text: &str) -> Self {
         let pattern = format!("{text}*");
         if text.contains(['*', '?']) {
-            return Self::parse(&pattern);
+            return Self::parse(&pattern, DateSystem::default());
         }
         let folded = FoldedText::new(text);
         let literal = folded.as_str().chars().map(Glob::Char);
@@ -161,6 +171,7 @@ impl Criterion {
         Self {
             op: Op::Eq,
             target: Target::Text(FoldedText::new(&pattern), Some(glob)),
+            dates: DateSystem::default(),
         }
     }
 
@@ -168,6 +179,7 @@ impl Criterion {
         Self {
             op: Op::Eq,
             target: Target::Number(n),
+            dates: DateSystem::default(),
         }
     }
 
@@ -175,13 +187,14 @@ impl Criterion {
         Self {
             op: Op::Eq,
             target: Target::Bool(b),
+            dates: DateSystem::default(),
         }
     }
 
     /// A text criterion: an optional comparison (`<`, `<=`, `>`, `>=`, `=`,
     /// `<>`) and a value, read the way typed input is, so `">=50%"` and
-    /// `"<2026-01-01"` compare numbers.
-    pub fn parse(text: &str) -> Self {
+    /// `"<2026-01-01"` compare numbers. A date is a serial in `dates`.
+    pub fn parse(text: &str, dates: DateSystem) -> Self {
         let (op, rest) = [
             ("<=", Op::Le),
             (">=", Op::Ge),
@@ -198,7 +211,7 @@ impl Criterion {
                 strict: op.is_some(),
             }
         } else {
-            let number = text_as_number(rest);
+            let number = text_as_number(rest, dates);
             match number.map_or_else(|| CellValue::parse_input(rest), |n| Some(n.into())) {
                 Some(CellValue::Number(n)) => Target::Number(n),
                 Some(CellValue::Bool(b)) => Target::Bool(b),
@@ -218,6 +231,7 @@ impl Criterion {
         Self {
             op: op.unwrap_or(Op::Eq),
             target,
+            dates,
         }
     }
 
@@ -316,7 +330,8 @@ impl Criterion {
             // never as more or less than it, nor as different from it.
             (Target::Number(n), Some(CellValue::Text(t))) => {
                 return match op {
-                    Op::Eq => text_as_number(t).is_some_and(|x| compare_numbers(x, *n).is_eq()),
+                    Op::Eq => text_as_number(t, self.dates)
+                        .is_some_and(|x| compare_numbers(x, *n).is_eq()),
                     Op::Ne => true,
                     _ => false,
                 };
@@ -344,9 +359,10 @@ impl Criterion {
 }
 
 /// The number a criterion or the text in a cell reads as, which is how
-/// arithmetic reads it: `Jan 49` is 1949 where typing it gives 2049.
-pub(crate) fn text_as_number(text: &str) -> Option<f64> {
-    number_from_text(text, Place::Operand, DateSystem::From1900)
+/// arithmetic reads it: `Jan 49` is 1949 where typing it gives 2049. A
+/// date is a serial in `dates`.
+pub(crate) fn text_as_number(text: &str, dates: DateSystem) -> Option<f64> {
+    number_from_text(text, Place::Operand, dates)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -628,8 +644,9 @@ mod tests {
     fn criteria() {
         let n = |x: f64| Some(CellValue::Number(x));
         let t = |s: &str| Some(CellValue::Text(s.into()));
-        let check =
-            |crit: &str, cell: Option<CellValue>| Criterion::parse(crit).matches(cell.as_ref());
+        let check = |crit: &str, cell: Option<CellValue>| {
+            Criterion::parse(crit, DateSystem::default()).matches(cell.as_ref())
+        };
         assert!(check(">5", n(6.)));
         assert!(!check(">5", n(5.)));
         assert!(check("<=5", n(5.)));

@@ -135,6 +135,7 @@ pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what eac
 pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\owner-file.ps1 -Log C:\scratch\owner.log -ScriptArgs:"-Dir C:\scratch\owner -Hold C:\full\path\hold_file.exe"  # Excel and zcel see that the other has a workbook open
 pwsh tools/oracle/windows/make-signature-lines.ps1 [-Check file]  # signature lines, or what Excel reads of those of a workbook
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
+pwsh tools/oracle/windows/make-dates-1904.ps1           # Excel computes the date functions in a workbook that counts from 1904
 pwsh tools/oracle/windows/measure-row-heights.ps1       # Excel's default row height under each theme's body font, into tools/themes/row-heights.tsv
 pwsh tools/oracle/windows/make-function-cases.ps1 [-Family name]  # Excel computes the cases of function-cases/*.txt
 pwsh tools/oracle/windows/make-format-cases.ps1 [-Family name]    # Excel shows the values of format-cases/*.txt under their number formats

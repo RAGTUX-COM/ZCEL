@@ -573,6 +573,30 @@ fn r1c1_matches_excel() {
 }
 
 #[test]
+fn dates_from_1904_match_excel() {
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    book.set_date_system(zcel_core::DateSystem::From1904);
+    for row in 0..3 {
+        let day = (43_893 + row).to_string();
+        book.set_input(sheet, CellRef::new(row, 0), &day).unwrap();
+    }
+    let at = CellRef::new(0, 2);
+    let (mut read, mut wrong) = (0, Vec::new());
+    for line in oracle("dates-1904.txt").lines().skip(1) {
+        let (formula, excel) = line.split_once('\t').unwrap();
+        book.set_input(sheet, at, formula).unwrap();
+        let zcel = book.get(sheet, at);
+        if !same(&value_of(excel).unwrap(), zcel) {
+            wrong.push(format!("{formula}: Excel {excel}, zcel {zcel:?}"));
+        }
+        read += 1;
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(read >= 125, "{read}");
+}
+
+#[test]
 fn precision_as_displayed_matches_excel() {
     use zcel_core::format::NumberFormat;
     let text = oracle("precision.txt");

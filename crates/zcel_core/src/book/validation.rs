@@ -426,10 +426,10 @@ impl Book {
         let passes = if in_place {
             let previous = self.apply(&[(sheet, at, input.to_owned())]);
             let passes = self.passes(sheet, at, &rule, self.get(sheet, at));
-            self.apply_inputs(&previous);
+            self.restore_inputs(&previous);
             passes
         } else {
-            let value = CellValue::parse_input(input);
+            let value = CellValue::parse_input_in(input, self.date_system).map(|(value, _)| value);
             self.passes(sheet, at, &rule, value.as_ref())
         };
         (!passes).then_some(rule.validation)
@@ -542,8 +542,8 @@ impl Book {
             kind => {
                 let bound = |f: &str| match self.evaluate_for(sheet, at, rule, f) {
                     CellValue::Number(n) => Some(n),
-                    CellValue::Text(t) => match CellValue::parse_input(&t) {
-                        Some(CellValue::Number(n)) => Some(n),
+                    CellValue::Text(t) => match CellValue::parse_input_in(&t, self.date_system) {
+                        Some((CellValue::Number(n), _)) => Some(n),
                         _ => None,
                     },
                     _ => None,
@@ -984,5 +984,38 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().starts_with("The formula is not valid"));
         assert!(book.validations(S).is_empty());
+    }
+
+    /// A date typed or written in a rule is a serial of the book's.
+    #[test]
+    fn dates_are_checked_in_the_book_s_date_system() {
+        let mut book = Book::new();
+        book.set_date_system(crate::DateSystem::From1904);
+        let march = DataValidation {
+            op: ValidationOp::Between,
+            // 1 March 2024, and the end of the month as text.
+            formula1: "43890".into(),
+            formula2: "\"3/31/2024\"".into(),
+            ..DataValidation::new(ValidationKind::Date)
+        };
+        book.set_validation(S, &[range("A1:A3")], at("A1"), march)
+            .unwrap();
+        assert!(book.check_entry(S, at("A1"), "3/4/2024").is_none());
+        assert!(book.check_entry(S, at("A1"), "2/28/2024").is_some());
+        assert!(book.check_entry(S, at("A1"), "4/1/2024").is_some());
+    }
+
+    /// Looking whether an entry may be made changes nothing, not even the
+    /// digits precision as displayed would take.
+    #[test]
+    fn a_check_leaves_the_number_there_whole() {
+        let mut book = Book::new();
+        book.set_input(S, at("A1"), "1.26").unwrap();
+        book.set_format(S, range("A1"), crate::NumberFormat::new("0.0"));
+        book.read_precision_as_displayed();
+        book.set_validation(S, &[range("A1")], at("A1"), whole("1", "9"))
+            .unwrap();
+        assert!(book.check_entry(S, at("A1"), "=5+20").is_some());
+        assert_eq!(book.get(S, at("A1")), Some(&crate::CellValue::Number(1.26)));
     }
 }

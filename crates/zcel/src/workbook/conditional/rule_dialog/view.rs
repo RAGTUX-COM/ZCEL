@@ -123,6 +123,7 @@ impl Workbook {
         self.conditional.panel = managing;
         if free {
             d.held = self.dialog_keys.held();
+            d.dates = self.state.book.date_system();
             self.conditional.pending = None;
             self.conditional.dialog = Some(d);
             window.focus(&self.conditional.dialog_focus, cx);

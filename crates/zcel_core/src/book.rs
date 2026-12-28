@@ -2017,7 +2017,34 @@ impl Book {
         if self.date_system == system {
             return;
         }
+        let gives = |text: &str, n: f64| {
+            matches!(
+                CellValue::parse_input_in(text, system),
+                Some((CellValue::Number(m), _)) if m == n
+            )
+        };
         self.date_system = system;
+        let sheets: Vec<SheetId> = self.sheets.iter().map(|s| s.id).collect();
+        for sheet in sheets {
+            // A date in text is another number now.
+            self.lookups.invalidate_sheet(sheet);
+            // A date typed is what it was typed as no more: read again, as
+            // when it is copied, it would be another day.
+            let Some(grid) = self.grid_mut(sheet) else {
+                continue;
+            };
+            let dates: Vec<(CellRef, f64)> = (grid.cells.iter())
+                .filter_map(|(at, cell)| match cell.content {
+                    Content::Value(CellValue::Number(n)) if !gives(&cell.text, n) => Some((at, n)),
+                    _ => None,
+                })
+                .collect();
+            for (at, n) in dates {
+                if let Some(cell) = grid.cells.get_mut(&at) {
+                    cell.text = n.to_string();
+                }
+            }
+        }
         let formulas: Vec<Addr> = self
             .sheets
             .iter()
@@ -3477,6 +3504,29 @@ mod tests {
         b.set_date_system(DateSystem::From1900);
         assert_eq!(b.display(s, at("B5")).as_deref(), Some("2022"));
         assert_eq!(b.get(s, at("B4")), Some(&CellValue::Number(46333.)));
+    }
+
+    /// What was typed as a date is a serial, whose text would be another
+    /// one in the other system.
+    #[test]
+    fn a_typed_date_is_the_same_number_however_the_system_changes() {
+        let mut b = book(&[("A1", "3/4/2024"), ("A2", "5")]);
+        let serial = |b: &Book, at_: &str| match b.get(S, at(at_)) {
+            Some(CellValue::Number(n)) => *n,
+            other => panic!("{other:?}"),
+        };
+        for system in [DateSystem::From1904, DateSystem::From1900] {
+            b.set_date_system(system);
+            assert_eq!(serial(&b, "A1"), 45355.);
+            // Copied, and put back after something else was typed.
+            let input = b.input(S, at("A1")).unwrap().into_owned();
+            b.set_input(S, at("A3"), &input).unwrap();
+            assert_eq!(serial(&b, "A3"), 45355.);
+            let before = b.apply(&[(S, at("A1"), "1".to_owned())]);
+            b.apply_inputs(&before);
+            assert_eq!(serial(&b, "A1"), 45355.);
+        }
+        assert_eq!(b.display(S, at("A1")).as_deref(), Some("3/4/2024"));
     }
 
     #[test]
