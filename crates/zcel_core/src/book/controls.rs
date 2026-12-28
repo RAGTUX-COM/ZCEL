@@ -435,7 +435,8 @@ impl Book {
             DrawingKind::Shape(object) | DrawingKind::Picture(object) => {
                 Some(self.shape_marks(sheet, object, size, measure))
             }
-            DrawingKind::Diagram(object) => {
+            DrawingKind::Diagram(diagram) => {
+                let object = &diagram.object;
                 let draw = |scene: &Scene<'_>| object.in_box(size, scene).draw(size, scene);
                 Some(self.with_scene(sheet, measure, draw))
             }

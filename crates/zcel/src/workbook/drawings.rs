@@ -552,9 +552,8 @@ impl Workbook {
         };
         let members = match &drawing.kind {
             DrawingKind::Control(_) => self.control_options(id, rect, cx),
-            DrawingKind::Shape(object) | DrawingKind::Diagram(object) => {
-                members_told(object, (rect.w, rect.h))
-            }
+            DrawingKind::Shape(object) => members_told(object, (rect.w, rect.h)),
+            DrawingKind::Diagram(diagram) => members_told(&diagram.object, (rect.w, rect.h)),
             _ => Vec::new(),
         };
         let frame = frame
@@ -625,6 +624,15 @@ impl Workbook {
                 MenuItem::separator(),
             ]
         });
+        let diagram = self.state.selected_diagram().map(|(_, diagram)| {
+            let mut items = vec![MenuItem::action(
+                "Edit Text\u{2026}",
+                super::diagrams::EditSmartArt,
+            )];
+            items.extend(super::diagrams::design_menu(&diagram));
+            items.push(MenuItem::separator());
+            items
+        });
         let format = self.state.is_control(id).then(|| {
             [
                 MenuItem::action(
@@ -680,6 +688,7 @@ impl Workbook {
             edit.into_iter()
                 .chain(format)
                 .flatten()
+                .chain(diagram.into_iter().flatten())
                 .chain(copies.into_iter().flatten())
                 .chain(picture.into_iter().flatten())
                 .chain(text.into_iter().flatten())
@@ -803,6 +812,9 @@ impl Workbook {
         // A double click on a chart opens it for editing.
         if handle.is_none() && event.click_count == 2 && self.state.selected_chart().is_some() {
             self.open_chart_dialog(window, cx);
+            return;
+        }
+        if handle.is_none() && event.click_count == 2 && self.edit_smartart(id, window, cx) {
             return;
         }
         // On a shape that has or takes text, it goes in the text.

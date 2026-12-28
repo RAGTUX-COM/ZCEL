@@ -269,7 +269,15 @@ ordinary code changes meet the optimised build before a tag.
 - A name can stand for several areas (`=Sheet1!$A$1:$A$3,Sheet1!$C$1`),
   which `SUM` and others take and which follow inserted lines.
 - SmartArt is shown and printed as Excel last drew it, and can be moved,
-  sized, copied and deleted. Its text and layout cannot be changed yet.
+  sized, copied and deleted.
+- Insert > SmartArt makes a diagram: a list, a process, a cycle or a
+  hierarchy, chosen and typed in one dialog that shows what comes of it.
+  Edit Text, F2 or a double click opens the lines of any diagram, Excel's
+  too: lines can be retyped, added, removed, and set a level lower or
+  higher, and the diagram is laid out again by its own rules. It stays
+  SmartArt, which Excel opens and edits. The menu of a diagram has Change
+  Colors, SmartArt Styles and Right to Left, and one that is sized is laid
+  out anew in its size.
 - A sheet's background is shown, repeated behind the cells and not printed,
   and Page Layout > Background sets or deletes it. Pictures that are linked
   to a file rather than kept in the workbook are shown when the file is on
@@ -993,6 +1001,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- The SmartArt on a copied sheet is saved with its drawing, one deleted
+  and brought back after a save is saved whole, and the text of a deleted
+  one is no longer left in the file. Text in a turned shape of a diagram
+  is where Excel has it.
 - On a protected sheet a locked form control can no longer be hidden,
   shown or renamed in the Selection Pane, and Move Chart no longer puts a
   chart on a sheet whose objects are protected. The text of a locked shape

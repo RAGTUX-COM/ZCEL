@@ -576,6 +576,14 @@ pub mod shapes {
     pub use crate::package::drawings::edits::*;
 }
 
+/// SmartArt diagrams changed.
+pub mod diagrams {
+    pub use crate::package::drawings::diagrams::{
+        Design, DiagramError, OwnColors, OwnLayout, OwnStyle, follows, is_right_to_left,
+        new_diagram, resized, with_design, with_outline,
+    };
+}
+
 /// Makes the file, into the package `source` gives when the book was
 /// loaded from one.
 fn prepare_over(

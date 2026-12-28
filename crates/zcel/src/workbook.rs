@@ -393,6 +393,7 @@ mod create_names;
 mod custom_lists;
 mod custom_views;
 mod data_tools;
+mod diagrams;
 mod dialog;
 mod dialog_field;
 mod dialog_keys;
@@ -4232,6 +4233,7 @@ impl Workbook {
         let root = Self::on_format_painter_actions(root, cx);
         let root = Self::on_series_actions(root, cx);
         let root = Self::on_custom_list_actions(root, cx);
+        let root = Self::on_diagram_actions(root, cx);
         let root = Self::on_function_actions(root, cx);
         let root = Self::on_special_actions(root, cx);
         let root = Self::on_create_names_actions(root, cx);
@@ -4644,6 +4646,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     bindings.extend(tables::key_bindings());
     bindings.extend(pivots::key_bindings(ctx));
     bindings.extend(outline::key_bindings());
+    bindings.extend(diagrams::key_bindings());
     bindings.push(KeyBinding::new("shift-f11", InsertSheet, ctx));
     bindings.push(KeyBinding::new("f11", charts::InsertChartSheet, ctx));
     bindings.push(KeyBinding::new("f5", GoTo, ctx));
@@ -4922,6 +4925,11 @@ mod tests {
             // grid, and select by word where text is typed: contexts
             // apart (`alt_shift_arrows_group_on_the_grid_alone`).
             if action.ends_with("::PivotGroup") || action.ends_with("::PivotUngroup") {
+                continue;
+            }
+            // So are the lines of SmartArt, where they set a line's level
+            // as in Excel's text pane (`diagrams::key_bindings`).
+            if action.ends_with("::DemoteLine") || action.ends_with("::PromoteLine") {
                 continue;
             }
             if let Some(earlier) = seen.insert(keys.clone(), action) {

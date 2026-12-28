@@ -6,6 +6,7 @@ use zcel_core::Book;
 
 use super::*;
 use crate::ribbon::facts::SparklineFacts;
+use crate::ribbon::model;
 use crate::ribbon::model::Context as Selection;
 use crate::workbook::a11y_shell::{RootFocus, seen};
 use crate::workbook::format_cells::Tab;
@@ -177,10 +178,30 @@ fn the_ribbon_reads_as_tabs_groups_and_controls(cx: &mut TestAppContext) {
     assert_eq!(options.popup, Some(HasPopup::Menu));
 
     // A command zcel lacks is there, disabled, and says why.
-    press(&wb, vcx, Item::Tab("insert"), Half::Main);
-    let lacking = find(Role::Button, "SmartArt");
-    assert!(lacking.disabled);
-    assert_eq!(lacking.description.as_deref(), Some(MISSING));
+    for (tab, control) in lacking() {
+        press(&wb, vcx, Item::Tab(tab.id), Half::Main);
+        let name = control.label.trim_end_matches("...");
+        let found = all(Role::Button).into_iter().find(|b| b.label == name);
+        // One in a folded group is not drawn.
+        if let Some(lacking) = found {
+            assert!(lacking.disabled, "{name}");
+            assert_eq!(lacking.description.as_deref(), Some(MISSING), "{name}");
+        }
+    }
+}
+
+/// The buttons whose command zcel lacks, on tabs that are always there: as
+/// they come to be, fewer and in the end none.
+fn lacking() -> Vec<(&'static model::Tab, &'static model::Control)> {
+    let tabs = crate::ribbon::content::TABS.iter();
+    let tabs = tabs.filter(|t| t.context.is_none());
+    let all = tabs.flat_map(|t| {
+        let controls = t.groups.iter().flat_map(|g| g.controls);
+        controls.map(move |c| (t, c))
+    });
+    all.filter(|(_, c)| matches!(c.run, model::Run::Missing))
+        .filter(|(_, c)| !matches!(c.kind, model::Kind::Split { .. }))
+        .collect()
 }
 
 #[gpui::test]
@@ -777,11 +798,28 @@ fn alt_shows_the_tabs_keytips_and_a_tabs_letter_those_of_its_commands(cx: &mut T
             badges.map(|(k, _, on)| (k, on)).find(|(k, _)| *k == keys)
         })
     };
-    assert_eq!(badge("M1", vcx), Some(("M1", false)));
-    // The keys of a disabled command do nothing.
-    vcx.simulate_keystrokes("m 1");
-    assert_eq!(root(&wb, vcx), RootFocus::Ribbon);
-    vcx.simulate_keystrokes("escape h");
+    vcx.simulate_keystrokes("escape");
+    for (tab, control) in lacking() {
+        let typed = |keys: &str| {
+            let keys = keys.to_lowercase();
+            keys.chars().map(String::from).collect::<Vec<_>>().join(" ")
+        };
+        vcx.simulate_keystrokes(&typed(tab.keytip));
+        // One in a folded group has none yet.
+        if let Some(badge) = badge(control.keytip, vcx) {
+            assert_eq!(badge, (control.keytip, false));
+            // The keys of a disabled command do nothing.
+            vcx.simulate_keystrokes(&typed(control.keytip));
+            assert_eq!(root(&wb, vcx), RootFocus::Ribbon, "{}", control.id);
+            assert_eq!(all(Role::TabPanel)[0].label, tab.label);
+        }
+        // Back to those of the tabs, some of which a command has too.
+        let tabs = ["H", "N", "P", "M", "A", "R", "W"];
+        while !tabs.iter().all(|t| badges(&wb, vcx).contains(t)) {
+            vcx.simulate_keystrokes("escape");
+        }
+    }
+    vcx.simulate_keystrokes("h");
     assert_eq!(all(Role::TabPanel)[0].label, "Home");
     let shown = badges(&wb, vcx);
     for keys in ["V", "X", "1", "FP", "FF", "FS", "FN", "ZR"] {
