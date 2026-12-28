@@ -182,6 +182,49 @@ impl Book {
             && !self.is_filter_cache(name)
     }
 
+    /// Gives `copy`, made from `sheet`, tables of its own like those there,
+    /// each named after the one it is from and its own number as Excel
+    /// names them (`Sales5`), and lets the copy's formulas read them.
+    pub(super) fn copy_tables(&mut self, sheet: SheetId, copy: SheetId) {
+        let mut names: Vec<(String, String)> = Vec::new();
+        for mut table in self.tables_on(sheet).cloned().collect::<Vec<_>>() {
+            let first = crate::free_number(self.tables.iter().map(|t| t.id));
+            let was = table.name.clone();
+            table.name = (first..)
+                .flat_map(|n| [format!("{was}{n}"), format!("{was}_{n}")])
+                .find(|n| valid_table_name(n) && self.table_name_free(n, None))
+                .unwrap_or_else(|| self.fresh_table_name());
+            table.display_name = table.name.clone();
+            table.id = first;
+            table.sheet = copy;
+            names.push((was, table.name.clone()));
+            self.tables.push(table);
+        }
+        if names.is_empty() {
+            return;
+        }
+        let renamed = |src: &str| {
+            names.iter().fold(src.to_owned(), |src, (was, now)| {
+                formula::rename_in_structured(&src, was, false, Some(now), None)
+            })
+        };
+        for table in self.tables.iter_mut().filter(|t| t.sheet == copy) {
+            for c in &mut table.columns {
+                for f in [&mut c.calculated_formula, &mut c.totals_formula] {
+                    *f = f.as_deref().map(renamed);
+                }
+            }
+        }
+        let inputs = self.rewrite_structured(|src, on, _| match on == copy {
+            true => renamed(src),
+            false => src.to_owned(),
+        });
+        for (on, at, input) in inputs {
+            self.write_input(Addr { sheet: on, at }, &input);
+        }
+        self.tables_changed();
+    }
+
     /// The table a range of `sheet` would become, as Insert Table makes
     /// it: headers from its first row (named `Column1` and so on where
     /// blank or repeated) when `has_headers`, else the first row is taken
@@ -1185,6 +1228,36 @@ mod tests {
             TableError::Overlaps
         );
         assert_eq!(book.fresh_table_name(), "Table2");
+    }
+
+    #[test]
+    fn a_copied_sheet_has_tables_of_its_own() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let at = |a: &str| a.parse::<CellRef>().unwrap();
+        for (a, input) in [("A1", "Q"), ("A2", "2"), ("A3", "4")] {
+            book.set_input(s, at(a), input).unwrap();
+        }
+        let column = TableColumn {
+            id: 1,
+            name: "Q".into(),
+            ..TableColumn::default()
+        };
+        let range = CellRange::new(at("A1"), at("A3"));
+        let table = Table::new(s, "Sales", range, vec![column]);
+        book.add_table(table).unwrap();
+        book.set_input(s, at("C1"), "=SUM(Sales[Q])").unwrap();
+        let copy = book.duplicate_sheet(s).unwrap();
+        // Excel names a copy after the table and a number.
+        let own: Vec<_> = book.tables_on(copy).map(|t| t.name.clone()).collect();
+        assert_eq!(own, ["Sales2"]);
+        assert_eq!(
+            book.input(copy, at("C1")).as_deref(),
+            Some("=SUM(Sales2[Q])")
+        );
+        book.set_input(copy, at("A2"), "10").unwrap();
+        assert_eq!(book.get(copy, at("C1")), Some(&CellValue::Number(14.)));
+        assert_eq!(book.get(s, at("C1")), Some(&CellValue::Number(6.)));
     }
 
     #[test]

@@ -520,6 +520,10 @@ fn conditional_after(
     rule: &ConditionalRule,
     on_sheet: &dyn Fn(Option<&str>) -> bool,
 ) -> Option<Vec<ConditionalRule>> {
+    // A pivot table's rule for an item that is hidden has no cells now.
+    if rule.ranges.is_empty() {
+        return None;
+    }
     let formulas: Vec<String> = rule.rule.formulas().into_iter().cloned().collect();
     let parts = s.rule(&rule.ranges, rule.anchor(), &formulas, on_sheet)?;
     let parts = parts.into_iter().map(|(ranges, fs)| {

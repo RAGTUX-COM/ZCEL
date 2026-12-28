@@ -1295,7 +1295,8 @@ impl Book {
     /// number). The copy's formulas read what the original's read, the
     /// original sheet included. Its charts and sparklines read the copy
     /// where the original's read the original, as Excel's copies do; what
-    /// they read on other sheets stays.
+    /// they read on other sheets stays. Its tables are the copy's own,
+    /// under names of their own.
     pub fn duplicate_sheet(&mut self, sheet: SheetId) -> Result<SheetId, SheetError> {
         let index = self.sheet_index(sheet).ok_or(SheetError::NoSuchSheet)?;
         let mut data = self.sheets[index].clone();
@@ -1339,6 +1340,7 @@ impl Book {
             self.put(addr, cell);
             touched.push(addr);
         }
+        self.copy_tables(sheet, id);
         self.recalculate(&touched);
         self.renumber_pivot_charts(id);
         Ok(id)
