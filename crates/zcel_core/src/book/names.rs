@@ -102,7 +102,7 @@ impl From<Vec<DefinedName>> for Names {
 
 impl Names {
     /// Where the name spelt `name` that belongs to exactly `scope` is.
-    fn find(&self, name: &str, scope: Option<SheetId>) -> Option<usize> {
+    pub(super) fn find(&self, name: &str, scope: Option<SheetId>) -> Option<usize> {
         self.places.get(&(scope, name.to_lowercase())).copied()
     }
 
@@ -117,10 +117,54 @@ impl Names {
         &mut self.list[place]
     }
 
+    /// Calls a name something else, where it is.
+    pub(super) fn rename(&mut self, place: usize, name: &str) {
+        self.list[place].name = name.to_owned();
+        *self = std::mem::take(&mut self.list).into();
+    }
+
+    /// Writes a definition anew, `read` parsing it.
+    pub(super) fn rewrite(
+        &mut self,
+        place: usize,
+        text: String,
+        read: &dyn Fn(&str) -> Option<Expr>,
+    ) {
+        let name = &mut self.list[place];
+        if !name.opaque {
+            name.expr = read(&text).unwrap_or(Expr::Error(CellError::Ref));
+        }
+        name.formula = text;
+    }
+
     fn remove(&mut self, place: usize) -> DefinedName {
         let removed = self.list.remove(place);
         *self = std::mem::take(&mut self.list).into();
         removed
+    }
+}
+
+/// A name to add to a book, as [`Book::add_names`] takes it.
+#[derive(Debug, Clone)]
+pub(super) struct NewName {
+    pub name: String,
+    pub scope: Option<SheetId>,
+    pub formula: String,
+    opaque: bool,
+    hidden: bool,
+    comment: Option<String>,
+}
+
+impl NewName {
+    pub fn of(name: &DefinedName) -> Self {
+        Self {
+            name: name.name.clone(),
+            scope: name.scope,
+            formula: name.formula.clone(),
+            opaque: name.opaque,
+            hidden: name.hidden,
+            comment: name.comment.clone(),
+        }
     }
 }
 
@@ -136,6 +180,11 @@ pub enum NameError {
     /// Names cannot read as a cell reference (`A1`, `R1C1`) or a boolean.
     Reserved(String),
     NoSuchSheet,
+    NoSuchName,
+    /// There is a name spelt like it.
+    Taken,
+    /// With it, a formula would be longer than one can be.
+    FormulaTooLong,
     Formula(FormulaError),
 }
 
@@ -148,6 +197,12 @@ impl fmt::Display for NameError {
             Self::InvalidCharacter(c) => write!(f, "A name cannot contain \"{c}\""),
             Self::Reserved(name) => write!(f, "\"{name}\" cannot be a name"),
             Self::NoSuchSheet => f.write_str("That sheet no longer exists"),
+            Self::NoSuchName => f.write_str("That name no longer exists"),
+            Self::Taken => f.write_str("The name you entered already exists. Enter a unique name."),
+            Self::FormulaTooLong => f.write_str(
+                "With this name a formula that uses it would be longer than 8192 characters. \
+                 Enter a shorter name.",
+            ),
             Self::Formula(e) => write!(f, "The definition is not a valid formula: {e}"),
         }
     }
@@ -156,7 +211,7 @@ impl fmt::Display for NameError {
 impl std::error::Error for NameError {}
 
 /// Checks a name against the rules other spreadsheets apply.
-fn check_name(name: &str) -> Result<(), NameError> {
+pub(super) fn check_name(name: &str) -> Result<(), NameError> {
     let first = name.chars().next().ok_or(NameError::EmptyName)?;
     if name.chars().count() > MAX_NAME {
         return Err(NameError::NameTooLong);
@@ -227,7 +282,7 @@ impl Book {
     }
 
     /// [`Book::parse_definition`] for one that was sound once.
-    fn read_definition(&self, src: &str) -> Result<Expr, FormulaError> {
+    pub(super) fn read_definition(&self, src: &str) -> Result<Expr, FormulaError> {
         formula::parse_with(src, &|n| self.worksheet_by_name(n))
             .or_else(|e| self.parse_areas(src).ok_or(e))
     }
@@ -256,6 +311,48 @@ impl Book {
         };
         self.names_changed(Vec::new());
         previous
+    }
+
+    /// Adds names that were sound where they were, but for one the book has
+    /// already. Nothing is worked out again.
+    pub(super) fn add_names(&mut self, names: Vec<NewName>) {
+        for new in names {
+            if self.names.find(&new.name, new.scope).is_some() {
+                continue;
+            }
+            let read = match new.opaque {
+                true => None,
+                false => self.read_definition(&new.formula).ok(),
+            };
+            self.names.push(DefinedName {
+                opaque: read.is_none(),
+                relative: read.is_some() && formula::has_relative_references(&new.formula),
+                expr: read.unwrap_or(Expr::Error(CellError::Ref)),
+                name: new.name,
+                scope: new.scope,
+                formula: new.formula,
+                hidden: new.hidden,
+                comment: new.comment,
+            });
+        }
+    }
+
+    /// Gives names the definitions `f` says, or leaves those it says nothing
+    /// of. Nothing is worked out again.
+    pub(super) fn redefine_names(&mut self, f: &dyn Fn(&DefinedName) -> Option<String>) {
+        for i in 0..self.names.len() {
+            let Some(text) = f(&self.names[i]).filter(|t| *t != self.names[i].formula) else {
+                continue;
+            };
+            let read = match self.names[i].opaque {
+                true => None,
+                false => self.read_definition(&text).ok(),
+            };
+            let name = self.names.at_mut(i);
+            name.formula = text;
+            name.opaque = read.is_none();
+            name.expr = read.unwrap_or(Expr::Error(CellError::Ref));
+        }
     }
 
     /// Defines `name` as text zcel does not read: a reference to another
@@ -461,7 +558,7 @@ impl Book {
 
     /// The name a formula on `sheet` means by `name`: the sheet's own, else
     /// the book's. Returns its index in `names`.
-    fn resolve_name(&self, sheet: SheetId, name: &str) -> Option<usize> {
+    pub(super) fn resolve_name(&self, sheet: SheetId, name: &str) -> Option<usize> {
         self.names
             .find(name, Some(sheet))
             .or_else(|| self.names.find(name, None))

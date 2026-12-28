@@ -30,7 +30,6 @@ use crate::state::{GridState, TraceDirection};
 actions!(
     zcel,
     [
-        QuickAnalysis,
         ShowObjects,
         CopyFormulaFromAbove,
         CopyValueFromAbove,
@@ -60,9 +59,6 @@ actions!(
 const LIST_W: f32 = 260.;
 const LIST_H: f32 = 160.;
 const CELLS_W: f32 = 200.;
-
-/// What Ctrl+Q says until there is a Quick Analysis.
-pub(super) const NO_QUICK_ANALYSIS: &str = "Quick Analysis isn't available in zcel yet";
 
 /// Where Insert or Delete Cells puts the cells beside the selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,7 +117,7 @@ pub(super) fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-shift-f4", FindPrevious, ctx),
         KeyBinding::new("alt-pagedown", PageRight, ctx),
         KeyBinding::new("alt-pageup", PageLeft, ctx),
-        KeyBinding::new("ctrl-q", QuickAnalysis, ctx),
+        KeyBinding::new("ctrl-q", super::quick_analysis::QuickAnalysis, ctx),
         // Selecting.
         KeyBinding::new("ctrl-shift-space", SelectAll, grid),
         KeyBinding::new("shift-backspace", SelectActiveCell, grid),
@@ -269,10 +265,6 @@ impl Workbook {
             this.update(cx, |s| {
                 s.set_number_format(NumberFormat::new("$#,##0.00_);[Red]($#,##0.00)"));
             });
-        }))
-        .on_action(cx.listener(|this, _: &QuickAnalysis, _, cx| {
-            this.notice = Some(Notice::info(NO_QUICK_ANALYSIS));
-            cx.notify();
         }))
         .on_action(cx.listener(|this, _: &InsertCells, window, cx| {
             this.open_cells_dialog(true, window, cx);

@@ -2076,8 +2076,10 @@ mod tests {
         // Refers to holds the selection's address; Tab selects it, and
         // what is typed takes its place. So does Shift+Tab back.
         assert_eq!(after(vcx, "tab"), "Scope");
+        assert_eq!(after(vcx, "tab"), "Comment");
         assert_eq!(after(vcx, "tab"), "Refers to");
         vcx.simulate_input("=Sheet1!B2");
+        assert_eq!(after(vcx, "shift-tab"), "Comment");
         assert_eq!(after(vcx, "shift-tab"), "Scope");
         assert_eq!(after(vcx, "shift-tab"), "Name");
         vcx.simulate_input("Sum");
@@ -2111,9 +2113,11 @@ mod tests {
         // While a name is left Delete stays. Without one Edit and Delete
         // go, and the focus goes on to Filter rather than to nothing.
         vcx.simulate_keystrokes("space");
+        vcx.simulate_prompt_answer("OK");
         vcx.run_until_parked();
         assert_eq!(focused(), ["Delete"]);
         vcx.simulate_keystrokes("space");
+        vcx.simulate_prompt_answer("OK");
         vcx.run_until_parked();
         let names = wb.read_with(vcx, |wb, _| wb.state.book.names().len());
         assert_eq!(names, 0);
@@ -2891,18 +2895,19 @@ mod tests {
             vcx.run_until_parked();
             // A label's key reaches the list it names, not what follows.
             let list_key = match name {
-                "Move or Copy" => Some('b'),
-                "New Formatting Rule" => Some('s'),
+                // After the list of workbooks.
+                "Move or Copy" => Some((1, 'b')),
+                "New Formatting Rule" => Some((0, 's')),
                 _ => None,
             };
-            if let Some(key) = list_key {
-                let first = wb.read_with(vcx, |wb, _| {
+            if let Some((place, key)) = list_key {
+                let has = wb.read_with(vcx, |wb, _| {
                     let dialogs = &wb.dialog_keys.dialogs;
                     let top = dialogs.iter().rev().find(|stops| !stops.is_empty());
-                    top.and_then(|stops| stops[0].access)
+                    top.and_then(|stops| stops[place].access)
                 });
-                if first != Some(key) {
-                    faults.push(format!("{name}: its list has the key {first:?}, not {key}"));
+                if has != Some(key) {
+                    faults.push(format!("{name}: its list has the key {has:?}, not {key}"));
                 }
             }
             // Insert Chart still closes on such a click (the charts' own

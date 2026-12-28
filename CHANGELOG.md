@@ -25,7 +25,8 @@ and their files can rely on.
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
-    `paste-options-button` and `insert-options-button` (`on` or `off`),
+    `paste-options-button`, `insert-options-button` and
+    `quick-analysis-button` (`on` or `off`),
     `status-bar` (the statistics it shows, or `none`),
     `custom-lists` (the lists of the Custom Lists dialog),
     `user-name` (Options > General > User name),
@@ -78,6 +79,24 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Move or Copy Sheet has "To book": the sheets selected go to another open
+  workbook or a new one, moved or copied, with their formats, styles,
+  names, tables, PivotTables, slicers, drawings, notes and rules. Formulas
+  that read a sheet left behind become links, and those of the workbook a
+  sheet left read it where it went. Where both workbooks have a name, zcel
+  asks which to use, and it says what could not come along. Each of the
+  two workbooks can undo it.
+- A copied sheet keeps its PivotTables, slicers, timelines, ActiveX
+  controls, printer settings, queries and the ranges Consolidate remembers,
+  also when the sheet it was copied from is deleted later. Move or Copy and
+  Duplicate Sheet take all sheets selected.
+- Quick Analysis, by Ctrl+Q or the button at the corner of cells selected
+  that hold data: conditional formats, recommended charts, totals under or
+  beside the cells, a table or PivotTable, and sparklines, with the choices
+  Excel gives for numbers, texts and dates. The sheet shows what a choice
+  makes while it is pointed at or the keys are on it; picking it is one step
+  for Undo. The button leaves the corner to Paste, AutoFill and Insert
+  Options. Options > General leaves it off, kept as `quick-analysis-button`.
 - A button comes up at cells just pasted, filled by the handle or inserted,
   as in Excel: Paste Options (Ctrl alone opens it), AutoFill Options and
   Insert Options, each with the other ways to do it. Alt+Shift+F10 opens
@@ -105,6 +124,8 @@ ordinary code changes meet the optimised build before a tag.
   the arrows to the caret, and a button in the box folds the dialog away
   while you pick. Another sheet's cells come with its name. These boxes
   show and take R1C1 in a workbook that uses it.
+- New Name and Edit Name take a comment for the name, and the Name Manager
+  asks before it deletes one.
 - The Name Manager shows each name's value, filters the list by scope,
   errors and tables, lists the tables' names, and changes what a name
   refers to in the box under the list.
@@ -1154,8 +1175,7 @@ ordinary code changes meet the optimised build before a tag.
   they did: Ctrl+G opens Go To (Find Next is Shift+F4), Ctrl+Shift+G opens
   Workbook Statistics (Find Previous is Ctrl+Shift+F4), Ctrl+Shift+-
   removes borders (Zoom Out is Ctrl+Alt+-), and Ctrl+Q no longer quits: it
-  is Excel's Quick Analysis, which zcel does not have yet, and the status
-  bar says so. Ctrl+- and Ctrl+Shift+= with cells selected ask where the
+  is Excel's Quick Analysis. Ctrl+- and Ctrl+Shift+= with cells selected ask where the
   cells beside them go, where they took or added whole rows at once.
   Ctrl+A selects the block of data first and the whole sheet when pressed
   again. Ctrl+Shift+#, @ and $ give Excel's formats (`d-mmm-yy`,
@@ -1337,6 +1357,29 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Renaming a name in the Name Manager renames it in everything that uses
+  it, as in Excel, where the formulas were left with `#NAME?`: cells, arrays,
+  data tables and table columns, other names and print areas, conditional
+  formats, data validation, charts, sparklines, linked shapes and form
+  controls, and the other workbooks open. A sheet's name and the
+  workbook's of the same spelling are told apart; variables of `LET` and
+  `LAMBDA` and text in quotes stay. One Undo takes all of it back.
+- A workbook with `LET` or `LAMBDA` in a conditional format or a validation
+  rule, or with an array constant before a later variable of `LET`
+  (`=LET(x,{1,2},y,3,SUM(x)+y)`), was saved so that Excel refused to open
+  it. `=LET(Tax,Tax+1,Tax)` gave `#NAME?` in Excel after saving.
+- In Excel's files a defined name beside a variable of `LET` or `LAMBDA`
+  spelt alike was taken for the variable, which gave another number. It is
+  shown as `Sheet1!Tax` now. A `LAMBDA` a name holds can be called with a
+  sheet before it, `=Sheet1!AddOne(3)`.
+- A print area that is a name of up to three letters (`=Tax`) is read from a
+  file as that name, not as the column of those letters.
+- Renaming a table, or typing a new heading, is followed by formulas zcel
+  keeps without calculating them and by charts, and a PivotTable made of a
+  renamed table can be refreshed.
+- A filter in an `.ods` file that asks for one of several values in one
+  column and for something else in another keeps both when the file is
+  opened and saved.
 - A formula that gives a function by its name, such as
   `=GROUPBY(A1:A9,B1:B9,SUM)` or `=MAP(A1:A3,SQRT)`, works in Excel after
   saving as `.ods`. It was `#NAME?` or `#VALUE!`.

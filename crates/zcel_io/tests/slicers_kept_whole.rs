@@ -424,6 +424,7 @@ fn table(heads: &[&str], rows: &[&[&str]]) -> (Book, SheetId, CellRange) {
 fn pivot(book: &mut Book, sheet: SheetId, name: &str, row: u32, range: CellRange) -> usize {
     let mut pivot = PivotTable::new(name, sheet, CellRef::new(row, 14));
     pivot.source = PivotSource {
+        book: None,
         sheet: Some(book.sheet_name(sheet).to_owned()),
         range: Some(range),
         name: None,

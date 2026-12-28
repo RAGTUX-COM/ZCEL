@@ -394,7 +394,8 @@ fn a_copied_sheet_has_objects_of_its_own() {
     let was = parts(&fixture());
     assert_eq!(lists(&now, SHEET), lists(&was, SHEET));
     let of_copy = lists(&now, "xl/worksheets/sheet2.xml");
-    for number in 2049..=2052 {
+    // In a block of their own, each where it was in the original's.
+    for number in [2049, 2055] {
         assert!(
             of_copy.contains(&format!("shapeId=\"{number}\"")),
             "{number}"

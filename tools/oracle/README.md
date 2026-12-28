@@ -229,6 +229,7 @@ pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/sort-arrays.p
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/calculated-columns.ps1 -Log tables.log -Seconds 1500  # when a formula fills a table's column, what Undo takes back, and where a table's name can stand alone
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/table-headings.ps1 -Log headings.log -Seconds 1500  # what numbers, dates and formulas typed as a table's heading become, and what Undo takes back
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/formula-formats.ps1 -Log formats.log -Seconds 3500 "-ScriptArgs:-Family operators"  # the formats formulas typed give their cells, for the lists in formula-format-cases (operators, details, nested, passing, functions, entered-over, typed-over; up to an hour each)
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/quick-analysis.ps1 -Log quick.log -Seconds 1800  # what Quick Analysis offers for the cells of quick-analysis-cases.txt, and what its totals write
 pwsh tools/oracle/windows/apply-names.ps1             # what Apply Names makes of apply-names-cases.txt
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)
 pwsh tools/oracle/windows/circular.ps1                    # which formulas of circular-cases.txt Excel calls circular, and what they show

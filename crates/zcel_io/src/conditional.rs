@@ -15,7 +15,7 @@ use rust_xlsxwriter::{ConditionalFormat, ConditionalFormatFormula, Format, Works
 use zcel_core::{
     BarAxis, BarDirection, Book, CellRange, Color, Comparison, ConditionalRule, DataBar, IconSet,
     IconStyle, IconThreshold, KeptFormat, Rule, ScalePoint, SheetId, TextMatch, Threshold,
-    ThresholdKind, TimePeriod, formula,
+    ThresholdKind, TimePeriod,
 };
 
 use crate::archive::Archive;
@@ -42,7 +42,7 @@ pub(crate) fn read_conditional_formats(
         let Some(xml) = archive.read_entry(&entry) else {
             continue;
         };
-        let (rules, skipped) = sheet_rules(&xml, &dxfs, &palette);
+        let (rules, skipped) = sheet_rules(&xml, &dxfs, &palette, &name);
         report.not_understood(NotUnderstood::ConditionalRules, Some(&name), skipped);
         if !rules.is_empty() {
             out.insert(name, rules);
@@ -54,6 +54,8 @@ pub(crate) fn read_conditional_formats(
 /// A `<cfRule>` (or `<x14:cfRule>`) as the file has it.
 #[derive(Debug, Default)]
 struct FileRule {
+    /// The name of the sheet it is on.
+    sheet: String,
     /// The element's attributes, by local name.
     attrs: Attrs,
     formulas: Vec<String>,
@@ -83,7 +85,12 @@ struct FileRule {
 /// The rules of one worksheet part and how many were malformed: the
 /// Excel 2007 ones, then the Excel 2010 extension, which adds options to
 /// data bars (matched by id) and holds whole rules of its own.
-fn sheet_rules(xml: &str, dxfs: &[RuleFormat], palette: &Palette) -> (Vec<ConditionalRule>, usize) {
+fn sheet_rules(
+    xml: &str,
+    dxfs: &[RuleFormat],
+    palette: &Palette,
+    sheet: &str,
+) -> (Vec<ConditionalRule>, usize) {
     let Some(doc) = Doc::parse(xml) else {
         return (Vec::new(), 0);
     };
@@ -111,7 +118,8 @@ fn sheet_rules(xml: &str, dxfs: &[RuleFormat], palette: &Palette) -> (Vec<Condit
             .iter()
             .filter(|c| local(&c.name) == "cfRule")
         {
-            let file = file_rule(&rule.xml, palette);
+            let mut file = file_rule(&rule.xml, palette);
+            sheet.clone_into(&mut file.sheet);
             let id = file.x14_id.clone();
             match convert(file, ranges.clone(), dxfs) {
                 Some(mut rule) => {
@@ -135,7 +143,8 @@ fn sheet_rules(xml: &str, dxfs: &[RuleFormat], palette: &Palette) -> (Vec<Condit
             .map(|s| parse_sqref(&inner_text(&s.xml)))
             .unwrap_or_default();
         for rule in kids.iter().filter(|k| local(&k.name) == "cfRule") {
-            let file = file_rule(&rule.xml, palette);
+            let mut file = file_rule(&rule.xml, palette);
+            sheet.clone_into(&mut file.sheet);
             let is_bar = file.attrs.get("type").is_some_and(|t| t == "dataBar");
             let extends = file.attrs.get("id").and_then(|id| by_id.get(id)).copied();
             if let (true, Some(i)) = (is_bar, extends) {
@@ -263,8 +272,8 @@ fn extend_bar(bar: &mut DataBar, file: &FileRule) {
     }
     // The extension's ends say what the 2007 part cannot: automatic ones.
     if let [min, max] = file.thresholds.as_slice() {
-        bar.min = threshold(min);
-        bar.max = threshold(max);
+        bar.min = threshold(min, &file.sheet);
+        bar.max = threshold(max, &file.sheet);
     }
     bar.gradient = flag(o, "gradient", true);
     bar.direction = o
@@ -324,17 +333,22 @@ fn number<T: std::str::FromStr>(a: &Attrs, key: &str) -> Option<T> {
 }
 
 /// A formula as we keep it: no `=`, no `_xlfn.` or `_xlfn._xlws.` prefixes.
-fn our_formula(text: &str) -> String {
+fn our_formula(text: &str, sheet: &str) -> String {
     let text = text.trim();
-    crate::arrays::strip_prefixes(text.strip_prefix('=').unwrap_or(text))
+    crate::arrays::strip_prefixes(text.strip_prefix('=').unwrap_or(text), &|_| {
+        sheet.to_owned()
+    })
 }
 
-fn threshold(a: &Attrs) -> Threshold {
+fn threshold(a: &Attrs, sheet: &str) -> Threshold {
     let kind = a
         .get("type")
         .and_then(|name| ThresholdKind::from_name(name))
         .unwrap_or(ThresholdKind::Min);
-    let value = a.get("val").map(|v| our_formula(v)).unwrap_or_default();
+    let value = a
+        .get("val")
+        .map(|v| our_formula(v, sheet))
+        .unwrap_or_default();
     if kind.has_value() {
         Threshold::new(kind, value)
     } else {
@@ -350,7 +364,11 @@ fn convert(
     dxfs: &[RuleFormat],
 ) -> Option<(u32, ConditionalRule)> {
     let a = &file.attrs;
-    let formulas: Vec<String> = file.formulas.iter().map(|f| our_formula(f)).collect();
+    let formulas: Vec<String> = file
+        .formulas
+        .iter()
+        .map(|f| our_formula(f, &file.sheet))
+        .collect();
     let kind = a.get("type").map(String::as_str)?;
     let rule = match kind {
         "cellIs" => {
@@ -408,7 +426,7 @@ fn convert(
                 .zip(&file.colors)
                 .map(|(t, c)| {
                     Some(ScalePoint {
-                        threshold: threshold(t),
+                        threshold: threshold(t, &file.sheet),
                         color: (*c)?,
                     })
                 })
@@ -421,8 +439,8 @@ fn convert(
             };
             let color = file.colors.first().copied().flatten()?;
             let mut bar = DataBar::new(color);
-            bar.min = threshold(min);
-            bar.max = threshold(max);
+            bar.min = threshold(min, &file.sheet);
+            bar.max = threshold(max, &file.sheet);
             bar.show_value = flag(&file.options, "showValue", true);
             if let Some(n) = number(&file.options, "minLength") {
                 bar.min_length = n;
@@ -460,7 +478,7 @@ fn convert(
                     .thresholds
                     .iter()
                     .map(|t| IconThreshold {
-                        threshold: threshold(t),
+                        threshold: threshold(t, &file.sheet),
                         inclusive: flag(t, "gte", true),
                     })
                     .collect(),
@@ -625,7 +643,7 @@ fn escape(text: &str) -> String {
 /// A formula as a `<formula>` element holds it: upper-cased, newer
 /// functions prefixed with `_xlfn.` as Excel expects, and escaped.
 fn formula_xml(text: &str) -> String {
-    let src = formula::canonical(text);
+    let src = crate::arrays::rule_to_file(text);
     // The writer knows which functions need the prefix; borrow its work.
     let probe = ConditionalFormatFormula::new().set_rule(src.as_str());
     let xml = ConditionalFormat::rule(&probe, None, 1, "A1", "");
@@ -642,7 +660,7 @@ fn cfvo(t: &Threshold, gte: Option<bool>) -> String {
     if t.kind.has_value() {
         out.push_str(&format!(
             " val=\"{}\"",
-            escape(&formula::canonical(&t.value))
+            escape(&crate::arrays::rule_to_file(&t.value))
         ));
     }
     if gte == Some(false) {
@@ -661,7 +679,7 @@ fn x14_cfvo(t: &Threshold) -> String {
     } else {
         format!(
             "<x14:cfvo type=\"{kind}\"><xm:f>{}</xm:f></x14:cfvo>",
-            escape(&formula::canonical(&t.value))
+            escape(&crate::arrays::rule_to_file(&t.value))
         )
     }
 }
@@ -1012,7 +1030,7 @@ mod tests {
             ..RuleFormat::default()
         });
         let palette = Palette::new("", None);
-        let (rules, skipped) = sheet_rules(SHEET, &formats, &palette);
+        let (rules, skipped) = sheet_rules(SHEET, &formats, &palette, "Sheet1");
         assert_eq!(skipped, 0, "the mystery rule is kept, not skipped");
         let kinds: Vec<String> = rules.iter().map(|r| r.rule.to_string()).collect();
         assert_eq!(
@@ -1229,7 +1247,7 @@ mod tests {
     #[test]
     fn rules_of_whole_columns_and_rows_are_read() {
         let xml = r#"<worksheet><sheetData/><conditionalFormatting sqref="B:C 3:3"><cfRule type="uniqueValues" priority="1"/></conditionalFormatting></worksheet>"#;
-        let (rules, skipped) = sheet_rules(xml, &[], &Palette::new("", None));
+        let (rules, skipped) = sheet_rules(xml, &[], &Palette::new("", None), "Sheet1");
         assert_eq!(skipped, 0);
         assert_eq!(
             rules[0].ranges,

@@ -404,7 +404,7 @@ not what a user waits. They were taken once.
 | 33 | A schedule with conditional formats | run | Works; Rules Manager cannot change where a rule applies | E3 |
 | 34 | Turned column headings in a schedule | run | Drawn level | C2 |
 | 35 | Two people open the same file on a share | read | No warning; one can overwrite the other | A10 |
-| 36 | Look up in another workbook, copy a sheet to it | read | Lookups work; the copy is not possible | E6 |
+| 36 | Look up in another workbook, copy a sheet to it | read | Lookups work; the copy is not possible (since 0.5 it is) | E6 |
 | 37 | Copy a table to Word, mail or a browser and back | read | Text only | D2 |
 | 38 | Work without a mouse | run | 20 or so of Excel's keys do nothing, Ctrl+G and Ctrl+Q do something else, F4 does not repeat (since 0.5 they do) | D1, D3 |
 | 39 | Touch, pen and pinch on a tablet | read | Pinch arrives from GPUI and is not used; no touch or pen events | F2, F3 |
@@ -482,7 +482,8 @@ Excel from memory and `docs/design.md`, not side by side:
 - The Print page has a disabled printer list that says "Chosen in the
   system's Print dialog", which no longer comes up on Windows (A6; since
   2026-12-28 zcel prints by itself there).
-- The context menu of a cell has no Sort, Filter, Quick Analysis, Pick
+- The context menu of a cell has no Sort, Filter, Quick Analysis (which
+  Ctrl+Q and the button at the selection open since D11), Pick
   From Drop-down List or Define Name (D4).
 - The Open page has no search box and no pinned files (D7).
 

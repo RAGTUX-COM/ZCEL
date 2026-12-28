@@ -680,7 +680,10 @@ clipboard, on all three platforms.
   its scope; New defines one for the selection, Edit changes name, scope
   (workbook or a sheet) or definition as one undo step, Delete removes it.
   The ▾ on the name box lists the names to go to. Undo steps now hold a
-  list of name changes, so a rename and redefinition undo together.
+  list of name changes, so a rename and redefinition undo together. Since
+  2026-12-28 what uses a renamed name follows it (`book/renames.rs`,
+  `formula/rename_names.rs`), checked against a workbook Excel renamed
+  the names of (`tests/fixtures/names`), and comments are edited.
 - **M** ~~Multi-key sort dialog with header detection, case option and sort by
   colour; filter menu search box and number, text and date conditions.~~
   Filter menu done 2026-11-09: a search box narrows the value list (Select
@@ -8111,8 +8114,7 @@ Exit: the PivotTable Analyze and Design tabs run in full but for what
   (`state/copy_drawings.rs`, `Book::paste_timeline`, and
   `Book::paste_slicer`). Excel makes
   timelines for PivotTables only. Left: the workbook's own timeline
-  styles, drawn as the first built-in one; copying a timeline with its
-  sheet, which waits for PivotTables that are copied so, and as itself
+  styles, drawn as the first built-in one; copying a timeline as itself
   into another workbook; saving where it is scrolled to; timelines of a
   data model.
 - **M** ~~Recommended PivotTables. Done when the first recommendation for
@@ -9673,7 +9675,7 @@ Exit: hands trained on Excel do not stop.
   keys zcel has nothing for and why. Decided: Linux has the same keys as
   Windows, Ctrl+Q included; Ctrl+= stays Zoom In, which Excel has nothing
   on; Ctrl+- and Ctrl+Shift+= ask before they move cells, since deleting
-  whole rows lost what stood beside them. Left: Quick Analysis (D11),
+  whole rows lost what stood beside them. Quick Analysis came with D11. Left:
   Scroll Lock (GPUI does not report it), and what `docs/limitations.md`
   lists under Keys.
 - **M** D2. HTML on the clipboard. Excel puts a table with its formats on
@@ -9796,10 +9798,19 @@ Exit: hands trained on Excel do not stop.
   with the mouse: areas apart, the whole sheet, columns dragged shut, one
   undo step. The tip's words are Excel's as they are commonly seen; they
   were not read off a running Excel.
-- **M** D11. Quick Analysis (Ctrl+Q and the button at the corner of a
+- **M** ~~D11. Quick Analysis (Ctrl+Q and the button at the corner of a
   selection): formats, charts, totals, tables and sparklines, all of
   which zcel has. After D1. Files: a new
-  `zcel/src/workbook/quick_analysis.rs`.
+  `zcel/src/workbook/quick_analysis.rs`.~~ Done 2026-12-28:
+  `zcel_core/src/quick_analysis.rs` has what is offered and what the totals
+  write, held against Excel 365 by `tests/quick_analysis_oracle.rs`
+  (`tools/oracle/windows/quick-analysis.ps1`); `state/quick_analysis.rs`
+  what a choice does, `state/preview.rs` the sheet shown with a choice and
+  not changed, `workbook/quick_analysis.rs` the button and its callout.
+  Decided: charts and tables are shown on the sheet, where Excel shows a
+  picture of them over the callout; totals replace what is under or beside
+  the cells without asking, as one step. Left: what `docs/limitations.md`
+  lists under Quick Analysis.
 
 ### 0.5-E. Dialogs finished
 
@@ -9862,12 +9873,30 @@ dialog to do what Excel does in one.
   question to answer. Format Cells opens the Custom list on the cell's own
   code, and Insert Function's box wraps its text on two lines. Held by the
   tests of those files. Left: a name's comment is not edited.
-- **L** E6. Sheets moved or copied to another open workbook, and copies
-  that keep PivotTables, slicers and timelines. Excel does both; zcel's
-  dialog has no "To book" and a copied sheet loses them. Needs styles,
-  names, tables and links carried over. Test: Excel's copy of the same
-  sheet, part for part. Files: `zcel/src/workbook/commands.rs`,
-  `zcel_core/src/book/` (a new module).
+- **L** ~~E6. Sheets moved or copied to another open workbook, and copies
+  that keep PivotTables, slicers and timelines.~~ Done 2026-12-28. What a
+  copy takes along and how its formulas change is
+  `zcel_core/src/book/across.rs`, after Excel 365's `Sheet.Copy` and
+  `Sheet.Move` on the same files. What zcel keeps and shows nowhere
+  (printer settings, ActiveX controls, queries, PivotTable records) is
+  copied in the file: before a save each copy gets the parts of its
+  original under names of their own (`zcel_io/src/package/grafts.rs`), so
+  the original may go afterwards. The dialog with "To book" is
+  `zcel/src/workbook/move_copy.rs`, the steps `state/move_copy.rs`.
+  Tests: `book/across_tests.rs`, `zcel_io/tests/sheets_copied.rs` (18
+  workbooks in .xlsx, .xlsb, .xls and .ods, both workbooks saved three
+  times, the original deleted between; Excel opened the copies made
+  within a workbook and in another without a repair), and the dialog's own.
+  Decided: taking sheets to another workbook is one step to undo in each
+  of the two, though Excel cannot undo it; No to the question about a name
+  brings it as `Name_2`, where Excel asks for one; a 3-D reference keeps
+  reading the sheets it read, where Excel's copy has `#REF!`; an ActiveX
+  control is copied as itself, where Excel's automated copy is a picture;
+  a workbook without a file is linked to by the name in its title.
+  Left: a tab dragged to another window; a sheet's own macros; tables
+  mapped to XML; a slicer whose table stays behind, which Excel keeps
+  though it filters nothing. Excel's question about names was not seen, as
+  an automated Excel asks nothing.
 - **M** E7. Printed pages: notes and comments (at the end or as shown), rich text in
   the PDF with its own runs, SVG pictures printed. Test: the text runs of
   the PDF. Files: `zcel/src/workbook/print.rs` and the PDF writer.

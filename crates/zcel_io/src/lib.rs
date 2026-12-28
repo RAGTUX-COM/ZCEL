@@ -491,6 +491,7 @@ pub struct Prepared {
     left_out: Vec<&'static str>,
     damaged: Vec<String>,
     missed: package::drawings::kept::Missed,
+    settled: package::grafts::Settled,
 }
 
 impl Prepared {
@@ -500,7 +501,11 @@ impl Prepared {
     /// file is written; without it copies of deleted sheets lose shapes at
     /// the save after the next, and images change places in formats that do
     /// not number them.
+    ///
+    /// It also says which parts of the file copied sheets have now, that the
+    /// next save goes on with those.
     pub fn remember_in(&self, book: &mut Book) {
+        self.settled.tell(book);
         for sheet in &self.missed.sheets {
             book.forget_file_sheet(*sheet);
         }
@@ -595,6 +600,35 @@ pub fn copied_drawing(
     package::drawings::copies::copied(book, sheet, drawing, package)
 }
 
+/// What `sheet` of `book` has in `package`, the file the book was read from
+/// as [`as_package`] gives it, to go with it to another workbook
+/// ([`zcel_core::Arrival`]). `None` for a sheet the file has not.
+pub fn carried_sheet(
+    book: &Book,
+    sheet: SheetId,
+    package: Option<&std::sync::Arc<[u8]>>,
+) -> Option<std::sync::Arc<zcel_core::CarriedSheet>> {
+    package::grafts::carried(book, sheet, package)
+}
+
+/// The package a workbook's file is read as, opened with `password` if it
+/// is encrypted; `None` for a file that is no workbook.
+pub fn as_package(bytes: Vec<u8>, password: Option<Password>) -> Option<std::sync::Arc<[u8]>> {
+    let options = SaveOptions {
+        source_password: password,
+        ..SaveOptions::default()
+    };
+    let (bytes, _) = open_source(bytes, &options).ok()?;
+    if !package::is_package(&bytes) {
+        return None;
+    }
+    archive::check_bytes(&bytes).ok()?;
+    // What is damaged in it has a stand-in, as for a save into it: none of
+    // it is to damage another workbook.
+    let (bytes, _) = package::damage::Damage::of(bytes).ok()?;
+    Some(bytes.into())
+}
+
 pub mod characters;
 
 /// Excel's built-in themes whole, and the files themes are kept in.
@@ -652,6 +686,7 @@ fn prepare_here(
     let mut left_out = Vec::new();
     let mut damaged = Vec::new();
     let mut missed = Default::default();
+    let mut settled = package::grafts::Settled::default();
     let bytes = match format {
         Format::Csv => {
             let text = write_delimited(book, sheet, delimiter_for(path));
@@ -680,8 +715,9 @@ fn prepare_here(
             }
             // Only a book loaded from a package has one to save into.
             // Of a copy whose original is deleted, the drawings are in it.
-            let from_file =
-                (book.sheet_ids().iter()).any(|&s| book.drawings_file_sheet(s).is_some());
+            let from_file = (book.sheet_ids().iter())
+                .any(|&s| book.drawings_file_sheet(s).is_some())
+                || package::grafts::from_own_file(book);
             let source = if from_file {
                 source()
             } else {
@@ -713,13 +749,15 @@ fn prepare_here(
             // What reading the file had to leave out is gone from it when
             // it is saved over, which only its own kinds are.
             let (original, unread) = original.unzip();
+            // Whether the package was made of a file of another kind.
+            let converted = unread.as_ref().is_some_and(|u| u.converted);
             if matches!(format, Format::Xls | Format::Ods) && package::signature_lines::any(book) {
                 left_out.push("signature lines");
             }
             if matches!(format, Format::Xls | Format::Xlsb | Format::Ods) {
-                let (unread, parts) = unread.unwrap_or_default();
-                left_out.extend(unread);
-                package::damage::add_lost(&parts, &mut damaged);
+                let unread = unread.unwrap_or_default();
+                left_out.extend(unread.lost);
+                package::damage::add_lost(&unread.damaged, &mut damaged);
             }
             // What is damaged in it has a stand-in until the end.
             let (original, damage) = match original {
@@ -734,6 +772,30 @@ fn prepare_here(
                 None => (None, Default::default()),
             };
             let merged = original.is_some();
+            // Copies of sheets start from the parts of their originals.
+            let had_file = original.is_some();
+            let original = match original {
+                None if package::grafts::from_another(book) => Some(package::grafts::empty()?),
+                original => original,
+            };
+            let original = match original {
+                Some(original) => {
+                    let (original, told) = package::grafts::apply(original, book, converted)?;
+                    settled = told;
+                    Some(original)
+                }
+                None => None,
+            };
+            let told;
+            let book = match settled.is_empty() {
+                true => book,
+                false => {
+                    let mut copy = book.clone();
+                    settled.tell(&mut copy);
+                    told = copy;
+                    &told
+                }
+            };
             // What drawings name goes by the file they were read from.
             let bound = (original.as_deref())
                 .and_then(|original| package::drawings::kept::bound(book, original));
@@ -752,7 +814,10 @@ fn prepare_here(
                 .sheet_ids()
                 .iter()
                 .zip(&file_ids)
-                .map(|(&s, id)| merged && id.is_some() && !book.notes_changed(s))
+                .map(|(&s, id)| {
+                    let of_file = merged && id.is_some() && !settled.has_sheet(s);
+                    of_file && !book.notes_changed(s)
+                })
                 .collect();
             let (generated, marks) = write_xlsx(book, &keep_notes)?;
             let package = match &original {
@@ -783,12 +848,13 @@ fn prepare_here(
             let package = package::timelines::apply(package, book)?;
             let package = package::themes::apply(package, book.theme())?;
             let package = package::links::apply(package, book, path)?;
+            let package = package::links::lead_sources(package, book, path)?;
             let package = package::links::follow_own_file(package, from, path)?;
             let package = package::properties::apply(
                 package,
                 book,
                 &package::properties::now(),
-                original.as_deref(),
+                original.as_deref().filter(|_| had_file),
             )?;
             if let Some(original) = &original {
                 let written = !matches!(format, Format::Xls | Format::Ods);
@@ -829,6 +895,7 @@ fn prepare_here(
         left_out,
         damaged,
         missed,
+        settled,
     })
 }
 
@@ -845,9 +912,16 @@ const NOT_READ: &str =
 /// The columns of a sheet that have a width of their own, with it.
 type SheetWidths = Vec<(u32, zcel_core::ColWidth)>;
 
-/// What of a file of another format could not be read, and which of its
-/// parts are damaged.
-type Unread = (Vec<&'static str>, Vec<String>);
+/// What there is to say of a file of another format.
+#[derive(Default)]
+struct Unread {
+    /// Whether it is of another format.
+    converted: bool,
+    /// What of it could not be read.
+    lost: Vec<&'static str>,
+    /// Which of its parts are damaged.
+    damaged: Vec<String>,
+}
 
 /// The package a save goes into, opened with the passwords in `options`
 /// when it is encrypted, and what of a file of another format is not in it.
@@ -855,7 +929,14 @@ fn open_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<(Vec<u8>, Unread
     let bytes = decrypt_source(bytes, options)?;
     // A binary workbook is saved into as the package it was read as.
     Ok(match binary::convert(&bytes)? {
-        Some(package) => (package.bytes, (package.lost, package.damaged)),
+        Some(package) => {
+            let unread = Unread {
+                converted: true,
+                lost: package.lost,
+                damaged: package.damaged,
+            };
+            (package.bytes, unread)
+        }
         None => (package::with_usual_names(bytes)?, Unread::default()),
     })
 }
@@ -1107,6 +1188,26 @@ fn define_names(
     report: &mut LoadReport,
 ) {
     let mut names_skipped = 0;
+    // A definition means the workbook's names, which a sheet with one of its
+    // own spelt alike does not see.
+    let mut own: HashSet<(SheetId, String)> = HashSet::new();
+    for def in &defined {
+        if let Some(sheet) = def.sheet.as_deref().and_then(sheet_named) {
+            own.insert((sheet, def.name.to_lowercase()));
+        }
+    }
+    let sheets = book.sheet_ids();
+    let sheet_names: Vec<String> = sheets
+        .iter()
+        .map(|&s| book.sheet_name(s).to_owned())
+        .collect();
+    let seen_from = |name: &str| {
+        let name = name.to_lowercase();
+        let lone = sheets
+            .iter()
+            .position(|&s| !own.contains(&(s, name.clone())));
+        sheet_names[lone.unwrap_or_default()].clone()
+    };
     for def in defined {
         // Built-in names (print areas, the filter range) are not ours to
         // keep; the writer adds the filter range itself. The ranges of an
@@ -1138,7 +1239,7 @@ fn define_names(
         };
         // Definitions we cannot read, such as references to other files,
         // are kept as text; a name zcel cannot accept at all is left out.
-        let formula = arrays::from_file(&def.formula);
+        let formula = arrays::from_file(&def.formula, &seen_from);
         let defined = match book.define_name(&def.name, scope, &formula) {
             Ok(_) => true,
             Err(zcel_core::NameError::Formula(_)) => book
@@ -1157,9 +1258,9 @@ fn define_names(
 
 /// A formula's text as zcel writes it, from the text in a file:
 /// the function prefixes taken off and other workbooks named rather than
-/// numbered.
-fn formula_source(text: &str, book_name: &dyn Fn(&str) -> Option<String>) -> String {
-    let src = arrays::from_file(text);
+/// numbered. `sheet` is the name of the one it is on.
+fn formula_source(text: &str, sheet: &str, book_name: &dyn Fn(&str) -> Option<String>) -> String {
+    let src = arrays::from_file(text, &|_| sheet.to_owned());
     // Only a reference in brackets can name another book.
     if src.contains('[') {
         formula::map_external_books(&src, book_name)
@@ -1476,7 +1577,7 @@ fn read_package_in(
             };
             let stored = value.map(|v| cells::stored(v, &strings));
             if let Some(text) = &cell.formula {
-                let src = formula_source(text, &book_name);
+                let src = formula_source(text, &file.name, &book_name);
                 if !src.is_empty() {
                     let cached = || {
                         if let Some(picture) = picture {
@@ -1662,7 +1763,7 @@ fn read_package_in(
         }
     }
     let mut read_pivots = 0;
-    match package::pivots::read(&archive, &sheet_named) {
+    match package::pivots::read(&archive, path, &sheet_named) {
         Some(pivots) => {
             read_pivots = pivots.len();
             book.set_pivot_tables(pivots);

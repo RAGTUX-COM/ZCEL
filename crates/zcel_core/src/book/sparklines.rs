@@ -141,6 +141,24 @@ pub struct Sparklines {
 }
 
 impl Sparklines {
+    /// These with what they and their dates read as `rewrite` writes it,
+    /// or `None` when that changes nothing.
+    pub(super) fn with_formulas(&self, rewrite: &dyn Fn(&str) -> Option<String>) -> Option<Self> {
+        let any = std::cell::Cell::new(false);
+        let new = self.map(|group| {
+            let mut group = group.clone();
+            let reads = group.sparklines.iter_mut().map(|s| &mut s.formula);
+            for f in reads.chain(&mut group.date_axis) {
+                if let Some(text) = rewrite(f) {
+                    *f = text;
+                    any.set(true);
+                }
+            }
+            group
+        });
+        any.get().then_some(new)
+    }
+
     /// The groups in the colours a change of theme gives them.
     pub(super) fn rethemed(&self, change: &crate::theme::Retheme<'_>) -> Self {
         let groups = self.groups.iter().map(|group| {
@@ -969,18 +987,24 @@ impl Book {
     }
 }
 
-/// Makes a copied sheet's sparklines read the copy where they read the
-/// sheet it was copied from, named `from`; what they read elsewhere stays.
-pub(super) fn retarget(grid: &mut super::Grid, from: &str, to: &str) {
-    let rename = |f: &str| formula::rename_sheet_references(f, from, Some(to));
-    grid.sparklines = grid.sparklines.map(|g| {
+/// `sparklines` with what they read put through `text`, without those
+/// `goes` says cannot be where they are now.
+pub(super) fn rewritten(
+    sparklines: &Sparklines,
+    text: &dyn Fn(&str) -> String,
+    goes: &mut dyn FnMut(&str) -> bool,
+) -> Sparklines {
+    let goes = std::cell::RefCell::new(goes);
+    sparklines.map(|g| {
         let mut g = g.clone();
-        for sparkline in &mut g.sparklines {
-            sparkline.formula = rename(&sparkline.formula);
-        }
-        g.date_axis = g.date_axis.as_deref().map(rename);
+        g.sparklines.retain_mut(|sparkline| {
+            sparkline.formula = text(&sparkline.formula);
+            !goes.borrow_mut()(&sparkline.formula)
+        });
+        g.date_axis = g.date_axis.as_deref().map(text);
+        g.date_axis.take_if(|dates| goes.borrow_mut()(dates));
         g
-    });
+    })
 }
 
 /// Lays a sparkline out in a cell `w` by `h` pixels. `dates`, for a

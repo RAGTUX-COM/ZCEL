@@ -73,6 +73,11 @@ fn moment(cx: &gpui::App) -> Option<Duration> {
     }
 }
 
+/// What bounds the calculation a command starts, which goes on after it.
+pub(super) fn command_run(cx: &gpui::App) -> Option<CalcRun> {
+    moment(cx).map(CalcRun::lasting)
+}
+
 impl Workbook {
     /// Whether commands wait for a calculation. One stopped with Esc keeps
     /// nothing waiting.
@@ -98,7 +103,7 @@ impl Workbook {
             return;
         }
         self.finish_crop(cx);
-        let run = moment(cx).map(CalcRun::lasting);
+        let run = command_run(cx);
         self.apply(cx, |s| match run {
             Some(run) => run.watch(|| f(s)),
             None => f(s),
@@ -131,7 +136,7 @@ impl Workbook {
             || self.loading.is_some()
             || !self.is_calculating()
             || !self.leads_siblings()
-            || self.state.is_previewing_theme()
+            || self.state.is_previewing()
         {
             return;
         }

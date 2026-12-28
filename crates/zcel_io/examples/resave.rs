@@ -213,6 +213,7 @@ fn main() -> ExitCode {
                         target.parse().map_err(|_| "bad cell")?,
                     );
                     pivot.source = zcel_core::PivotSource {
+                        book: None,
                         sheet: Some(book.sheet_name(source_sheet).to_owned()),
                         range: Some(range),
                         name: None,

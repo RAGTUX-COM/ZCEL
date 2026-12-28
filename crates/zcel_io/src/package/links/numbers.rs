@@ -89,7 +89,7 @@ fn tag_end(xml: &str, at: usize) -> Option<usize> {
 
 /// `xml` with what its formulas call other workbooks changed as `to` says;
 /// `None` when nothing changes.
-pub(super) fn mapped(xml: &str, to: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+pub(in crate::package) fn mapped(xml: &str, to: &dyn Fn(&str) -> Option<String>) -> Option<String> {
     let mut out = String::new();
     let mut copied = 0;
     let mut put = |from: usize, end: usize, new: &str| {
@@ -154,7 +154,7 @@ fn attributes(tag: &str, found: &mut dyn FnMut(&str, usize, usize)) {
 }
 
 /// What the formulas of a part call the workbooks they read.
-pub(super) fn named_in(xml: &str) -> HashSet<String> {
+pub(in crate::package) fn named_in(xml: &str) -> HashSet<String> {
     let out = RefCell::new(HashSet::new());
     let _ = mapped(xml, &|book| {
         out.borrow_mut().insert(book.to_owned());
@@ -164,14 +164,14 @@ pub(super) fn named_in(xml: &str) -> HashSet<String> {
 }
 
 /// The place of the link a formula calls by its number.
-pub(super) fn place(book: &str) -> Option<usize> {
+pub(in crate::package) fn place(book: &str) -> Option<usize> {
     let digits = !book.is_empty() && book.bytes().all(|b| b.is_ascii_digit());
     digits.then(|| book.parse::<usize>().ok()?.checked_sub(1))?
 }
 
 /// Whether a part is XML by its name. Older drawings, which hold the
 /// links of controls, have an ending of their own.
-pub(super) fn is_xml(part: &str) -> bool {
+pub(in crate::package) fn is_xml(part: &str) -> bool {
     let part = part.to_ascii_lowercase();
     part.ends_with(".xml") || part.ends_with(".vml")
 }

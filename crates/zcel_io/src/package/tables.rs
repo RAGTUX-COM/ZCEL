@@ -215,7 +215,7 @@ pub(super) fn render(table: &Table, dxfs: &mut Vec<String>) -> String {
 /// whether the book still holds the table as it was.
 fn canonical(xml: &str) -> Option<String> {
     // The sheet is not part of the part.
-    let table = crate::tables::parse_table(xml, Book::new().first_sheet(), &[])?;
+    let table = crate::tables::parse_table(xml, (Book::new().first_sheet(), "Sheet1"), &[])?;
     Some(render(&table, &mut Vec::new()))
 }
 
@@ -411,7 +411,7 @@ pub(super) fn prepare(
                     entries.push((token, Placement::Keep(rid.clone())));
                 }
                 None => {
-                    let part = if m.taken.contains(&gen_part) {
+                    let part = if super::is_taken(m.taken, &gen_part) {
                         fresh_part(&gen_part, m.taken)
                     } else {
                         gen_part.clone()

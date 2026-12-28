@@ -68,6 +68,9 @@ pub(super) struct LinksUi {
     /// The revision another workbook's change made here, and how many
     /// workbooks it came through.
     handed: Option<(u64, u8)>,
+    /// What links to this workbook call it while it has no file, once
+    /// another has any (`move_copy.rs`).
+    pub(super) called: Option<String>,
 }
 
 /// Whether two paths are written alike. Nothing is asked of the disk.
@@ -103,6 +106,14 @@ impl Workbook {
     pub(super) fn settle_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let here = window.window_handle().window_id();
         let mine = self.path.as_deref().map(link_path);
+        if let (Some(path), Some(_)) = (&mine, &self.links_ui.called)
+            && !self.is_busy()
+            && !self.is_calculating()
+        {
+            let was = self.links_ui.called.take().expect("just looked at");
+            self.lead_readers(was, path.clone(), cx);
+        }
+        let mine = mine.or_else(|| self.links_ui.called.clone());
         let links = self.state.book.external_books().iter();
         let links = links
             .filter(|b| !b.broken && !b.path.is_empty())
@@ -118,6 +129,7 @@ impl Workbook {
             }
         }
         self.state.set_open_books(open);
+        self.state.set_own_file(mine.clone());
         let wanted = self.state.take_wanted_links();
         if !wanted.is_empty() {
             let this = cx.entity().downgrade();
@@ -141,6 +153,7 @@ impl Workbook {
             return;
         }
         self.links_ui.handed_on = Some(revision);
+        let renamed = self.state.take_renamed();
         let through = match self.links_ui.handed {
             Some((at, through)) if at == revision => through,
             _ => 0,
@@ -155,10 +168,33 @@ impl Workbook {
         cx.defer(move |cx| {
             for handle in other_windows(cx).collect::<Vec<_>>() {
                 let _ = handle.update(cx, |wb, _, cx| {
-                    if wb.reads_book(&path) && wb.state.refresh_link(&path, &book) {
+                    if !wb.reads_book(&path) {
+                        return;
+                    }
+                    // Names before what they stand for: the link is read by
+                    // the names the formulas use now.
+                    let followed = wb.state.follow_renamed(&path, &renamed);
+                    if wb.state.refresh_link(&path, &book) || followed {
                         wb.links_ui.handed = Some((wb.state.revision(), through + 1));
                         wb.links_ui.status.insert(path.clone(), Status::Refreshed);
                         cx.notify();
+                    }
+                });
+            }
+        });
+    }
+
+    /// Leads the links of open workbooks to this one, which was saved for
+    /// the first time and was called `was`, to its file, as Excel does.
+    fn lead_readers(&mut self, was: String, path: String, cx: &mut Context<Self>) {
+        let book = self.state.book.clone();
+        cx.defer(move |cx| {
+            for handle in other_windows(cx).collect::<Vec<_>>() {
+                let _ = handle.update(cx, |wb, _, cx| {
+                    let read = wb.state.book.external_index(&was);
+                    // One of several windows on it does it for all.
+                    if let Some(index) = read.filter(|_| wb.leads_siblings()) {
+                        wb.apply(cx, |s| s.change_link_source(index, &path, &book));
                     }
                 });
             }
@@ -820,6 +856,57 @@ mod tests {
         });
         vcx.run_until_parked();
         assert_eq!(shown(&wb, "B1", vcx), "88");
+    }
+
+    /// Excel 16: a workbook that is open follows a name renamed in another,
+    /// and the renaming taken back.
+    #[gpui::test]
+    fn a_name_renamed_in_an_open_source_is_followed(cx: &mut TestAppContext) {
+        let (_dir, source, path) = pair(LinkUpdate::Never);
+        let (from, vcx) = window(cx);
+        open(&from, &source, vcx);
+        from.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                s.define_name("Rate", None, "Sheet1!$A$1").unwrap();
+            });
+        });
+        let (wb, vcx) = window(vcx);
+        open(&wb, &path, vcx);
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                s.select(at("B1"), false);
+                s.type_text("=Source.xlsx!Rate*2");
+                assert!(s.commit(), "{:?}", s.error());
+                s.select(at("B1"), false);
+            });
+        });
+        vcx.run_until_parked();
+        assert_eq!(shown(&wb, "B1", vcx), "10");
+        let formula = |vcx: &mut VisualTestContext| {
+            wb.read_with(vcx, |wb, _| wb.state.formula_text().into_owned())
+        };
+        let change = |vcx: &mut VisualTestContext, f: &dyn Fn(&mut crate::state::GridState)| {
+            from.update(vcx, |wb, cx| wb.apply(cx, |s| f(s)));
+            vcx.run_until_parked();
+        };
+        change(vcx, &|s| {
+            s.edit_name(("Rate", None), "Tax", None, "Sheet1!$A$1")
+                .unwrap();
+        });
+        assert_eq!(formula(vcx), "=Source.xlsx!Tax*2");
+        assert_eq!(shown(&wb, "B1", vcx), "10");
+        change(vcx, &|s| {
+            s.select(at("A1"), false);
+            s.type_text("7");
+            assert!(s.commit());
+        });
+        assert_eq!(shown(&wb, "B1", vcx), "14");
+        change(vcx, &|s| {
+            s.undo();
+            s.undo();
+        });
+        assert_eq!(formula(vcx), "=Source.xlsx!Rate*2");
+        assert_eq!(shown(&wb, "B1", vcx), "10");
     }
 
     /// A workbook at a path of its own whose A1 reads the workbook at

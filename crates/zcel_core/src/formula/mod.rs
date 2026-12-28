@@ -15,6 +15,7 @@ mod parse;
 mod r1c1;
 mod reference_arguments;
 mod relative;
+mod rename_names;
 mod shared;
 mod structured;
 
@@ -29,6 +30,7 @@ pub(crate) use eval::METER_SLICE;
 
 pub use arguments::{ArgumentKind, CallText, call_text, call_to_edit};
 pub use catalog::{Category, FunctionInfo, function_info, functions};
+pub(crate) use external::split_prefix;
 pub use external::{
     ExternalPlace, ExternalRead, book_file_name, external_reads, map_external_books, map_externals,
 };
@@ -51,19 +53,24 @@ pub(crate) use eval::{
     call_function, evaluate_areas, is_out, list_headings, spend, text_as_number, wildcard_span,
     with_stack, within,
 };
+pub(crate) use external::prefix as external_prefix;
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, adjust_series_references, canonical, eta_to_file,
     formula_error, has_relative_references, implicit_from_file, implicit_to_file, move_references,
-    move_references_onto, move_series_references, optional_params_from_file, params_to_file, parse,
-    parse_spanned, parse_with, qualify_references, quote_sheet_name, relative_offsets,
-    rename_sheet_references, shift_cells_references, shift_references, shift_references_checked,
-    shift_references_wrapping, spill_refs_from_file, spill_refs_to_file, transpose_references,
-    without_implicit,
+    move_references_onto, move_series_references, optional_params_from_file, params_from_file,
+    params_to_file, parse, parse_spanned, parse_with, qualify_references, quote_sheet_name,
+    relative_offsets, rename_sheet_references, shift_cells_references, shift_references,
+    shift_references_checked, shift_references_wrapping, spill_refs_from_file, spill_refs_to_file,
+    transpose_references, without_implicit,
 };
-pub(crate) use parse::{follow_lines, looks_like_reference, replace_names};
+pub(crate) use parse::{
+    MAX_FORMULA_CHARS, follow_lines, looks_like_reference, map_names, map_prefixes, replace_names,
+    sheet_prefix,
+};
 pub use r1c1::{A1Text, RefStyle, from_either_style, from_r1c1, to_r1c1};
 pub(crate) use reference_arguments::check_references;
 pub(crate) use relative::RelativeFormula;
+pub(crate) use rename_names::{Renaming, rename_name};
 
 use crate::{CellError, CellRange, CellRef, SheetId};
 

@@ -124,6 +124,7 @@ pub(super) struct OptionsDialog {
     /// The buttons at cells pasted or filled, and at cells inserted.
     pub(super) paste_button: bool,
     pub(super) insert_button: bool,
+    pub(super) quick_button: bool,
     /// "R1C1 reference style", "Set precision as displayed" and "Use
     /// 1904 date system".
     pub(super) book: BookSettings,
@@ -335,6 +336,7 @@ impl Workbook {
             pivot_formulas: self.state.pivot_formulas(),
             paste_button: self.helpers.paste,
             insert_button: self.helpers.insert,
+            quick_button: self.quick.button,
             book: self.state.book_settings(),
             errors: self.state.error_options(),
             reset_ignored: false,
@@ -463,6 +465,10 @@ impl Workbook {
         if buttons != (self.helpers.paste, self.helpers.insert) {
             (self.helpers.paste, self.helpers.insert) = buttons;
             settings::set_helper_buttons(buttons, cx);
+        }
+        if d.quick_button != self.quick.button {
+            self.quick.button = d.quick_button;
+            settings::set_quick_analysis_button(d.quick_button, cx);
         }
         if d.pivot_formulas != self.state.pivot_formulas() {
             self.state.set_pivot_formulas(d.pivot_formulas);
@@ -662,14 +668,20 @@ impl Workbook {
                 }
             },
         );
+        let quick = dialog::checkbox(
+            "Show &Quick Analysis options on selection",
+            d.quick_button,
+            cx,
+            |this, _, cx| this.edit_options(cx, |d| d.quick_button ^= true),
+        );
         div()
             .flex()
             .flex_col()
             .child(dialog::section("User Interface options"))
-            .child(Self::options_section([Self::options_row(
-                "Show the &ribbon:",
-                ribbon,
-            )]))
+            .child(Self::options_section([
+                Self::options_row("Show the &ribbon:", ribbon),
+                div().child(quick),
+            ]))
             .child(dialog::section("Personalize your copy of zcel"))
             .child(Self::options_section([
                 self.options_field(
@@ -1173,6 +1185,7 @@ mod tests {
             pivot_formulas: true,
             paste_button: true,
             insert_button: true,
+            quick_button: true,
             book: crate::state::GridState::new(zcel_core::Book::new()).book_settings(),
             errors: ErrorCheckOptions::default(),
             reset_ignored: false,

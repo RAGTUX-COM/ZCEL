@@ -126,8 +126,18 @@ fn a_save_writes_formulas_as_the_file_had_them() {
                     continue;
                 };
                 compared += 1;
+                let file = path.file_name().unwrap().to_string_lossy();
+                // A name spelt like a variable beside it is written with a
+                // sheet, `Sheet1!Neu`, which Excel reads as the same name.
+                let is = &match &*file {
+                    "variables.xlsx" => is.replace(&format!("Sheet{}!", n + 1), ""),
+                    _ => is.clone(),
+                };
+                let was = &match &*file {
+                    "variables.xlsx" => was.replace(&format!("Sheet{}!", n + 1), ""),
+                    _ => was.clone(),
+                };
                 if plain(is) != plain(was) {
-                    let file = path.file_name().unwrap().to_string_lossy();
                     changed.push(format!("{file} {} {at}\n  {was}\n  {is}", n + 1));
                 }
             }
