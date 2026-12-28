@@ -13,6 +13,7 @@ use zcel_core::{
     validation::{ValidationKind, formula_from_entry},
 };
 
+use super::areas::without;
 use super::{Change, Clip, GridState};
 
 /// What Excel says when an alert has no message of its own.
@@ -270,6 +271,27 @@ impl GridState {
         self.book
             .validation_at(self.sheet, self.active)
             .map(|rule| rule.validation_for(self.active))
+    }
+
+    /// Selects every cell of the sheet with the settings the active cell
+    /// has, beside those selected: what "Apply these changes to all other
+    /// cells with the same settings" changes. Settings are the same when
+    /// everything is, the messages too, with the references of formulas
+    /// moving with the cells.
+    pub fn select_same_validation(&mut self) {
+        let Some(settings) = self.active_validation() else {
+            return;
+        };
+        let rules = self.book.validations(self.sheet).iter();
+        let same = rules.filter(|r| r.validation_for(self.active) == settings);
+        let mut areas: Vec<CellRange> = same.flat_map(|r| r.ranges().to_vec()).collect();
+        let mut selected = self.areas();
+        for area in &areas {
+            let left = selected.into_iter();
+            selected = left.flat_map(|s| without(s, *area)).collect();
+        }
+        areas.extend(selected);
+        self.select_areas(areas, self.active);
     }
 
     /// Sets `validation` on the selection, its formulas written for the

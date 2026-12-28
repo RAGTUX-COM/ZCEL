@@ -91,6 +91,9 @@ ordinary code changes meet the optimised build before a tag.
   selection, of this sheet or of another, changes the cells a rule applies
   to in its row, and keeps every change until OK or Apply. Cancel leaves
   the workbook as it was.
+- The messages of Data Validation take several lines, with Enter between
+  them, and "Apply these changes to all other cells with the same
+  settings" selects those cells and changes them with the one edited.
 - A save asks before it goes over a file another program has written since
   zcel read or saved it, with Excel's choices: save a copy, or overwrite
   the changes. zcel looks as the save begins and again just before the

@@ -9,10 +9,12 @@
 //! dialog that uses it.
 #![allow(dead_code)]
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div, prelude::*, px,
+    Context, Div, MouseButton, MouseDownEvent, ScrollHandle, SharedString, Stateful, Window, div,
+    point, prelude::*, px,
 };
 
 use super::a11y_shell::Press;
@@ -214,11 +216,8 @@ impl Workbook {
             .pt_0p5()
     }
 
-    /// The text box of several lines of the editing dialog open
-    /// (`forms.rs`), `height` high: Enter breaks the line and Up and Down
-    /// go from line to line while it is the current field
-    /// ([`super::forms::FormsUi::lines_active`]). It scrolls to the line
-    /// with the caret.
+    /// [`Self::dialog_lines`] of the editing dialog open (`forms.rs`),
+    /// where [`super::forms::FormsUi::lines_active`] says so.
     #[track_caller]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn form_lines(
@@ -231,7 +230,38 @@ impl Workbook {
         cx: &mut Context<Self>,
         enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
     ) -> Stateful<Div> {
-        let target = TextTarget::Form;
+        let lines = &self.forms.lines;
+        self.dialog_lines(
+            TextTarget::Form,
+            lines,
+            name,
+            buffer,
+            current,
+            height,
+            window,
+            cx,
+            enter,
+        )
+    }
+
+    /// A text box of several lines of the dialog that holds `target`,
+    /// `height` high: Enter breaks the line and Up and Down go from line
+    /// to line while it is the current field, for which the dialog's
+    /// panel sees. It scrolls to the line with the caret.
+    #[track_caller]
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn dialog_lines(
+        &self,
+        target: TextTarget,
+        scroll: &LinesScroll,
+        name: &str,
+        buffer: &zcel_core::TextBuffer,
+        current: bool,
+        height: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+        enter: impl Fn(&mut Workbook, &mut Window, &mut Context<Workbook>) + 'static,
+    ) -> Stateful<Div> {
         let enter = self.entering(target, enter);
         let active = current && self.focus_of(target).is_focused(window);
         let text = buffer.text();
@@ -240,7 +270,7 @@ impl Workbook {
             .dialog_field_text(target, text, false, active, true, window, cx, enter.clone())
             .min_h(px(lines as f32 * LINE_H));
         let line = text[..buffer.cursor()].matches('\n').count();
-        self.forms.show_line(line, (height / LINE_H) as usize);
+        scroll.show(line, (height / LINE_H) as usize);
         let el = dialog::field_of(
             Kind::Lines,
             div().child(content),
@@ -256,7 +286,7 @@ impl Workbook {
             .items_start()
             .pt_0p5()
             .overflow_y_scroll()
-            .track_scroll(&self.forms.scroll)
+            .track_scroll(&scroll.handle)
     }
 
     /// A spin box of the dialog that holds `target` (see
@@ -298,6 +328,30 @@ impl Workbook {
             move |this, w, cx| enter(this, w, cx),
             step,
         )
+    }
+}
+
+/// How far a text box of several lines is scrolled, and the line its
+/// caret was on when it last moved.
+#[derive(Default)]
+pub(super) struct LinesScroll {
+    pub(super) handle: ScrollHandle,
+    caret: Cell<usize>,
+}
+
+impl LinesScroll {
+    /// Scrolls the box, `shown` lines of which fit, to `line`, when the
+    /// caret has come to it since the last frame.
+    fn show(&self, line: usize, shown: usize) {
+        if self.caret.replace(line) == line {
+            return;
+        }
+        let top = (-f32::from(self.handle.offset().y) / LINE_H).ceil() as usize;
+        let first = top.clamp((line + 1).saturating_sub(shown), line);
+        if first != top {
+            self.handle
+                .set_offset(point(px(0.), px(-(first as f32) * LINE_H)));
+        }
     }
 }
 

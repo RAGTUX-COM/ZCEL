@@ -9638,10 +9638,16 @@ dialog to do what Excel does in one.
   rule of plain division, `=3/4/2024`, keeps its `=` in Edit Rule, where
   OK turned it into a date. Held by the tests of both files and by
   `zcel_io/tests/conditional_ranges.rs`, whose files Excel read.
-- **S** E4. Validation messages of several lines, and "Apply these
+- **S** ~~E4. Validation messages of several lines, and "Apply these
   changes to all other cells with the same settings". Test: a message
   with a line break read by Excel. Files:
-  `zcel/src/workbook/validation.rs`.
+  `zcel/src/workbook/validation.rs`.~~
+  Done 2026-12-28, as Excel was seen to do both: Enter breaks the line in
+  either message, and the box ticked selects every cell of the sheet with
+  exactly the same settings, which OK then changes in one step
+  (`GridState::select_same_validation`). Held by the tests of
+  `workbook/validation.rs` and by `zcel_io/tests/excel_validation.rs`;
+  Excel read the line breaks from an .xlsx and an .xlsb.
 - **S** ~~E5. Names and small faults: values and the filter in Name
   Manager, a question before Define Name overwrites a name, the cell's
   own code shown and selected in the Custom list, Insert Function's

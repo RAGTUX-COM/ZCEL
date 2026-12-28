@@ -1026,9 +1026,13 @@ impl Workbook {
         // A line break has no place in a field but a note's; keep it from
         // the grid.
         .on_action(cx.listener(move |this, _: &NewLine, _, cx| {
-            if matches!(target, TextTarget::Note | TextTarget::HeaderFooter)
-                || target == TextTarget::Form && this.forms.lines_active()
-            {
+            let lines = match target {
+                TextTarget::Note | TextTarget::HeaderFooter => true,
+                TextTarget::Form => this.forms.lines_active(),
+                TextTarget::Validation => this.validation.lines_active(),
+                _ => false,
+            };
+            if lines {
                 this.edit_text_of(target, cx, |b| b.insert("\n"));
             }
         }))
@@ -1066,6 +1070,7 @@ impl Workbook {
         let several = match target {
             TextTarget::Note | TextTarget::Shape | TextTarget::HeaderFooter => true,
             TextTarget::Form => self.forms.lines_active(),
+            TextTarget::Validation => self.validation.lines_active(),
             _ => false,
         };
         if several {

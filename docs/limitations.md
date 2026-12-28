@@ -1408,9 +1408,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     Columns are listed as
     "Name (A)" where Excel shows "Name". The selected level follows the last level
     clicked or changed, not the keyboard's focus.
-  - *Data Validation.* The messages are typed on one line in a tall
-    box. "Apply these changes to all other cells with the same
-    settings" is disabled. The Error Alert page has no picture of the
+  - *Data Validation.* "Apply these changes to all other cells
+    with the same settings" is greyed for a cell without settings, and
+    Cancel selects what was selected before it was ticked; neither was
+    checked in Excel. The Error Alert page has no picture of the
     alert's icon. The labels of the Date, Time and Length fields for
     "equal to" were not measured and are zcel's guess at Excel's.
   - *Page Setup.* Print quality, Options, Comments and notes and, in
