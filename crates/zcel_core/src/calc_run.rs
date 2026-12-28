@@ -10,7 +10,7 @@
 //! worked out by then keeps what it shows and is put off (see
 //! `book/put_off.rs`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -34,7 +34,13 @@ struct Run {
 
 thread_local! {
     static RUN: RefCell<Option<CalcRun>> = const { RefCell::new(None) };
+    /// How often this thread asked whether a run's time has passed.
+    static LOOKS: Cell<u32> = const { Cell::new(0) };
 }
+
+/// The clock is read once in so many asks: short formulas ask at every one,
+/// and reading it takes as long as some of them.
+const LOOK_AT_CLOCK: u32 = 16;
 
 impl CalcRun {
     pub fn new() -> Self {
@@ -44,6 +50,7 @@ impl CalcRun {
     /// A run that ends by itself once `time` has passed.
     pub fn lasting(time: Duration) -> Self {
         Self(Arc::new(Run {
+            stopped: AtomicBool::new(time.is_zero()),
             until: Some(Instant::now() + time),
             ..Run::default()
         }))
@@ -77,7 +84,11 @@ impl CalcRun {
         if run.stopped.load(Ordering::Relaxed) {
             return true;
         }
-        let over = run.until.is_some_and(|until| Instant::now() >= until);
+        let Some(until) = run.until else {
+            return false;
+        };
+        let looks = LOOKS.replace(LOOKS.get().wrapping_add(1));
+        let over = looks.is_multiple_of(LOOK_AT_CLOCK) && Instant::now() >= until;
         if over {
             self.stop();
         }
@@ -166,6 +177,9 @@ mod tests {
         assert!(!stopped());
         assert!(CalcRun::lasting(Duration::ZERO).watch(stopped));
         assert!(!CalcRun::lasting(Duration::from_secs(1000)).watch(stopped));
+        let short = CalcRun::lasting(Duration::from_millis(1));
+        std::thread::sleep(Duration::from_millis(2));
+        assert!(short.watch(|| (0..LOOK_AT_CLOCK).any(|_| stopped())));
         let run = CalcRun::asked(3);
         assert_eq!(
             run.watch(|| [stopped(), stopped(), stopped()]),
