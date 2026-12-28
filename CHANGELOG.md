@@ -1134,6 +1134,25 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Pictures in `.xls` and `.ods` files keep their images when the workbook
+  is saved more than once: after a drawing was deleted, others showed its
+  neighbours' pictures from the second save on, and shapes with a picture
+  in them were lost.
+- A copy of a sheet keeps its shapes when the original is deleted and the
+  workbook saved twice, and a sheet deleted and brought back by Undo after
+  a save has all it had. Only pictures and charts were left. A deleted
+  chart brought back so has its looks again.
+- In `.ods` files a sheet that was moved keeps its own shapes and notes at
+  the next save, where it was given those of the sheet in its old place.
+- Shapes with a link to a place in the workbook stay in `.xlsb` files,
+  which lost the link, and at the next save the shape.
+- A protected chart sheet stays protected when it is read from or saved as
+  `.xls`.
+- Saving as `.xls` says that a PivotChart becomes a plain chart with one
+  level of names, and opening one says so too.
+- Workbooks made to be a trap, with thousands of frames that show one large
+  chart or thousands of points that share a long look, no longer fill the
+  memory when they are opened from or saved as `.xls`.
 - A workbook with a copied sheet is saved when a shape of it has a link to
   a place in the workbook, which failed, and the copy keeps its shapes when
   every sheet that was in the file is deleted, where only its pictures and

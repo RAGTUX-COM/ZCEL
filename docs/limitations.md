@@ -124,8 +124,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     at the least value (they cross where Excel chooses), the end of a
     title past 255 letters and points past the 32,000th. A PivotChart
     becomes a chart of the cells, whose names are those of the innermost
-    level; zcel names the PivotTables, not this. Excel 2007 and later show
-    the others with their looks and fonts; an older Excel shows the
+    level. Of charts that take more than 128 MB together, which a file has
+    whose frames share one large chart, the later ones are left out, and
+    of a chart so long the looks and labels of its later points. Excel 2007
+    and later show the others with their looks and fonts; an older Excel shows the
     nearest of 56 colors and no effects, which zcel does not ask about.
   - The theme's color in part of a cell's text is written as the color it
     is now, which zcel does not ask about.
@@ -246,7 +248,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   has the plain colors, gradients and places Excel 2003 knew. Pictures and
   patterns that fill parts of a chart, and shapes drawn inside one, are
   left out. A PivotChart shows the values it was saved with and no longer
-  follows a PivotTable.
+  follows a PivotTable. Of charts that take more than 128 MB together the
+  later ones are left out, and of one with more than 200,000 records,
+  values not counted, or 1,000 series, what comes after; the message names
+  these.
 - **`.xls` files older than Excel 97.** Those of Excel 5.0 and 95 are read
   as later ones are, with the same things left out, and with their
   pictures and shapes left out too. A few colours that a

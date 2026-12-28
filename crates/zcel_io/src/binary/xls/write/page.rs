@@ -177,11 +177,16 @@ impl Writer<'_> {
     pub(super) fn protection(&mut self, root: &Node, out: &mut Records) {
         let Some(node) = root
             .child("sheetProtection")
-            .filter(|p| is_set(p, "sheet", false))
+            // That of a sheet that is a chart has another word for it.
+            .filter(|p| ["sheet", "content", "objects"].map(|n| is_set(p, n, false)) != [false; 3])
         else {
             return;
         };
-        out.number(0x0012, 1);
+        if is_set(node, "sheet", false) || is_set(node, "content", false) {
+            out.number(0x0012, 1);
+        } else if root.tag.name == "worksheet" {
+            return;
+        }
         for (kind, name) in [(0x00DD, "scenarios"), (0x0063, "objects")] {
             if is_set(node, name, false) {
                 out.number(kind, 1);

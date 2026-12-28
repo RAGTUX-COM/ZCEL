@@ -567,6 +567,7 @@ fn read(
             ..Refs::default()
         },
         lost,
+        room_of_charts: charts::MOST_BYTES,
         ..Converter::default()
     };
     converter.workbook(stream);
@@ -697,6 +698,8 @@ struct Converter {
     images: Images,
     /// The parts of the charts.
     charts: Vec<String>,
+    /// The bytes left for more of them.
+    room_of_charts: usize,
     lost: Vec<&'static str>,
 }
 
@@ -2215,6 +2218,9 @@ impl Sheet {
                 0x0014 | 0x0015 | 0x0026
                     ..=0x0029
                         | 0x004D
+                        | 0x0012
+                        | 0x0013
+                        | 0x0063
                         | 0x0083
                         | 0x0084
                         | 0x00A1
@@ -2296,6 +2302,7 @@ impl Sheet {
                         }
                     },
                     from_1904: book.properties.contains(" date1904="),
+                    room: &mut book.room_of_charts,
                 },
             );
             out.push(made.map(|xml| {

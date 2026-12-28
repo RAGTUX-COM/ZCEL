@@ -422,3 +422,324 @@ fn odd_charts_do_no_harm() {
         assert_eq!(charts(&book).len(), charts(&again).len(), "{name} {round}");
     }
 }
+
+/// The workbook `name` with its parts changed, saved as an .xls: that file,
+/// and what the save says it is without.
+fn saved_with(
+    name: &str,
+    dir: &std::path::Path,
+    change: impl Fn(&str, String) -> String,
+) -> (PathBuf, Vec<&'static str>) {
+    let from = std::fs::read(fixture(&format!("excel-oracle/{name}.xlsx"))).unwrap();
+    let mut from = zip::ZipArchive::new(std::io::Cursor::new(from)).unwrap();
+    let path = dir.join("changed.xlsx");
+    let mut out = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for i in 0..from.len() {
+        let mut entry = from.by_index(i).unwrap();
+        let part = entry.name().unwrap().into_owned();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        if part.starts_with("xl/charts/chart") || part.starts_with("xl/drawings/drawing") {
+            data = change(&part, String::from_utf8(data).unwrap()).into_bytes();
+        }
+        let options = zip::write::SimpleFileOptions::default();
+        out.start_file(part, options).unwrap();
+        out.write_all(&data).unwrap();
+    }
+    out.finish().unwrap();
+    let book = zcel_io::load(&path).unwrap().book;
+    let target = dir.join("changed.xls");
+    let options = zcel_io::SaveOptions::default();
+    let sheet = book.first_sheet();
+    let file = zcel_io::prepare_with(&book, sheet, &target, Some(&path), options).unwrap();
+    let lost = file.left_out().to_vec();
+    file.write(&target).unwrap();
+    (target, lost)
+}
+
+/// An element of about `size` bytes that says how something looks.
+fn long_look(size: usize) -> String {
+    let stop = r#"<a:gs pos="0"><a:srgbClr val="102030"/></a:gs>"#;
+    let stops = stop.repeat(size / stop.len());
+    format!("<c:spPr><a:gradFill><a:gsLst>{stops}</a:gsLst></a:gradFill></c:spPr>")
+}
+
+/// A small file does not become a huge one, nor take minutes, for frames
+/// that share a large chart part or points that share a long look; what is
+/// left out for it is said.
+#[test]
+fn what_charts_share_is_not_written_without_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = std::time::Instant::now();
+    let frames = |part: &str, text: String| {
+        if part.contains("drawings/") {
+            let start = text.find("<xdr:twoCellAnchor").unwrap();
+            let end = text.find("</xdr:twoCellAnchor>").unwrap() + "</xdr:twoCellAnchor>".len();
+            let more = text[start..end].repeat(600);
+            return format!("{}{more}{}", &text[..end], &text[end..]);
+        }
+        text.replacen(
+            "<c:plotArea>",
+            &format!("<c:plotArea>{}", long_look(1 << 20)),
+            1,
+        )
+    };
+    let (path, lost) = saved_with("chart-extras", dir.path(), frames);
+    println!(
+        "frames {:?} {:?} {lost:?}",
+        started.elapsed(),
+        path.metadata()
+    );
+    assert!(path.metadata().unwrap().len() < 200 << 20);
+    assert!(lost.contains(&"charts"), "{lost:?}");
+
+    let started = std::time::Instant::now();
+    let points = |part: &str, text: String| {
+        if part.contains("drawings/") {
+            return text;
+        }
+        let points: String = (0..32_000)
+            .map(|i| format!(r#"<c:dPt><c:idx val="{i}"/></c:dPt>"#))
+            .collect();
+        let at = text.find("<c:cat>").or(text.find("<c:val>")).unwrap();
+        // Its own look first, and once more what is there twice.
+        let at = text[..at].rfind("<c:ser>").unwrap() + "<c:ser>".len();
+        format!(
+            "{}{}{points}{points}{}",
+            &text[..at],
+            long_look(1 << 16),
+            &text[at..]
+        )
+    };
+    let (path, lost) = saved_with("chart-extras", dir.path(), points);
+    println!(
+        "points {:?} {:?} {lost:?}",
+        started.elapsed(),
+        path.metadata()
+    );
+    assert!(path.metadata().unwrap().len() < 200 << 20);
+    let said = "the looks and labels of some points of charts";
+    assert!(lost.contains(&said), "{lost:?}");
+}
+
+/// Saving a PivotChart says that it is one no more.
+#[test]
+fn what_becomes_of_pivot_charts_is_said() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, lost) = saved_with("pivot-charts", dir.path(), |_, text| text);
+    let said = "PivotCharts, which become plain charts with one level of names";
+    assert!(lost.contains(&said), "{lost:?}");
+}
+
+/// Values past the 65,536th are said to be left out like those before them,
+/// and a list that says it has as many is not one of none.
+#[test]
+fn long_lists_of_values_are_cut_and_said() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, lost) = saved_with("chart-extras", dir.path(), |part, text| {
+        if part.contains("drawings/") {
+            return text;
+        }
+        let start = text.find("<c:val>").unwrap();
+        let end = text.find("</c:val>").unwrap();
+        let points = r#"<c:pt idx="0"><c:v>5</c:v></c:pt><c:pt idx="70000"><c:v>7</c:v></c:pt>"#;
+        let list = format!(r#"<c:numLit><c:ptCount val="70001"/>{points}</c:numLit>"#);
+        format!("{}<c:val>{list}{}", &text[..start], &text[end..])
+    });
+    let said = "the points of charts past the 32,000th";
+    assert!(lost.contains(&said), "{lost:?}");
+    let book = zcel_io::load(&path).unwrap().book;
+    let chart = &charts(&book)[0];
+    let values = chart.plots[0].series[0].values.as_ref().unwrap();
+    assert!(!values.cached.is_empty());
+}
+
+/// The records of the first workbook stream of a file, changed one by one.
+fn with_records(
+    from: &std::path::Path,
+    to: &std::path::Path,
+    mut change: impl FnMut(u16, &[u8], &mut Vec<u8>),
+) {
+    let mut file = cfb::open(from).unwrap();
+    let mut stream = Vec::new();
+    file.open_stream("Workbook")
+        .unwrap()
+        .read_to_end(&mut stream)
+        .unwrap();
+    let mut out = Vec::new();
+    let mut places = std::collections::HashMap::new();
+    let mut rest = &stream[..];
+    while let [a, b, c, d, more @ ..] = rest {
+        let size = usize::from(u16::from_le_bytes([*c, *d]));
+        places.insert((stream.len() - rest.len()) as u32, out.len() as u32);
+        change(u16::from_le_bytes([*a, *b]), &more[..size], &mut out);
+        rest = &more[size..];
+    }
+    // Where the sheets are.
+    let mut at = 0;
+    while at + 4 <= out.len() {
+        let size = usize::from(u16::from_le_bytes([out[at + 2], out[at + 3]]));
+        if out[at..at + 2] == [0x85, 0] {
+            let was = u32::from_le_bytes(out[at + 4..at + 8].try_into().unwrap());
+            out[at + 4..at + 8].copy_from_slice(&places[&was].to_le_bytes());
+        }
+        at += 4 + size;
+    }
+    let mut made = cfb::create(to).unwrap();
+    made.create_stream("/Workbook")
+        .unwrap()
+        .write_all(&out)
+        .unwrap();
+    made.flush().unwrap();
+}
+
+fn put(out: &mut Vec<u8>, kind: u16, data: &[u8]) {
+    out.extend(kind.to_le_bytes());
+    out.extend((data.len() as u16).to_le_bytes());
+    out.extend(data);
+}
+
+/// A chart sheet protected in a workbook is protected in the .xls of it, and
+/// in what is read from that.
+#[test]
+fn chart_sheets_stay_protected() {
+    let dir = tempfile::tempdir().unwrap();
+    let made = dir.path().join("made.xls");
+    let mut depth = 0;
+    // Into the substream of each chart sheet, right after its start.
+    with_records(
+        &fixture("excel-oracle/chart-sheets.xls"),
+        &made,
+        |kind, data, out| {
+            put(out, kind, data);
+            depth += i32::from(kind == 0x0809) - i32::from(kind == 0x000A);
+            if kind == 0x0809 && depth == 1 && data[2..4] == [0x20, 0] {
+                put(out, 0x0012, &[1, 0]);
+                put(out, 0x0063, &[1, 0]);
+                put(out, 0x0013, &[0x34, 0x12]);
+            }
+        },
+    );
+    let said = |path: &std::path::Path| {
+        let bytes = std::fs::read(path).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut text = String::new();
+        let mut names = zip.file_names().map(|n| n.unwrap().into_owned());
+        let name = names.find(|n| n.starts_with("xl/chartsheets/sheet"));
+        drop(names);
+        let mut part = zip.by_name(&name.unwrap()).unwrap();
+        part.read_to_string(&mut text).unwrap();
+        drop(part);
+        text
+    };
+    let mut from = made;
+    for round in 0..2 {
+        let book = zcel_io::load(&from).unwrap().book;
+        let new = dir.path().join(format!("new{round}.xlsx"));
+        zcel_io::save_as(&book, book.first_sheet(), &new, Some(&from)).unwrap();
+        let text = said(&new);
+        assert!(
+            text.contains(r#"content="1""#)
+                && text.contains(r#"objects="1""#)
+                && text.contains(r#"password="1234""#),
+            "{round}: {text}"
+        );
+        // And from there back to an .xls.
+        let book = zcel_io::load(&new).unwrap().book;
+        from = dir.path().join(format!("old{round}.xls"));
+        zcel_io::save_as(&book, book.first_sheet(), &from, Some(&new)).unwrap();
+    }
+}
+
+/// A small .xls does not become a huge workbook for a look said once of all
+/// series of a chart, and what is left out for it is said.
+#[test]
+fn what_series_share_is_not_read_without_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("many.xls");
+    let started = std::time::Instant::now();
+    let mut series = 0;
+    let mut in_group = false;
+    let mut is_done = false;
+    with_records(
+        &fixture("excel-oracle/chart-extras.xls"),
+        &path,
+        |kind, data, out| {
+            in_group |= kind == 0x1014;
+            // Series of nothing but their group, before the first there is.
+            if kind == 0x1003 && series == 0 {
+                series = 900;
+                for _ in 0..series {
+                    put(out, 0x1003, &[1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
+                    put(out, 0x1033, &[]);
+                    put(out, 0x1045, &[0, 0]);
+                    put(out, 0x1034, &[]);
+                }
+            }
+            put(out, kind, data);
+            if kind == 0x1033 && in_group && !is_done {
+                is_done = true;
+                put(out, 0x1006, &[0, 0, 0, 0, 0xFD, 0xFF, 0, 0]);
+                put(out, 0x1033, &[]);
+                let stop = r#"<a:gs pos="0"><a:srgbClr val="102030"/></a:gs>"#;
+                let look = format!(
+                    r#"<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:gradFill><a:gsLst>{}</a:gsLst></a:gradFill></a:spPr>"#,
+                    stop.repeat(40_000)
+                );
+                let mut data = vec![0; 8];
+                data.extend((look.len() as u32).to_le_bytes());
+                data.extend(look.as_bytes());
+                for (i, piece) in data.chunks(8000).enumerate() {
+                    let kind: u16 = if i == 0 { 0x08A4 } else { 0x087F };
+                    let mut whole = kind.to_le_bytes().to_vec();
+                    whole.extend([0; 10]);
+                    whole.extend(piece);
+                    // The first record's own head is its first 12 bytes.
+                    put(out, kind, &whole);
+                }
+                put(out, 0x1034, &[]);
+            }
+        },
+    );
+    let size = path.metadata().unwrap().len();
+    let loaded = zcel_io::load(&path).unwrap();
+    let said = loaded.report.summary().unwrap_or_default();
+    println!("{size} bytes, {:?}, {said}", started.elapsed());
+    assert!(said.contains("Some series of charts"), "{said}");
+}
+
+/// Text in a title that looks like the name of a part is only text.
+#[test]
+fn titles_with_words_like_parts_keep_their_looks() {
+    let dir = tempfile::tempdir().unwrap();
+    let title = r#"<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:rPr lang="en-US" sz="2300" b="0"><a:solidFill><a:schemeClr val="accent4"/></a:solidFill></a:rPr><a:t>Factor r:id= 5 Größe 値</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>"#;
+    let (path, _) = saved_with("chart-extras", dir.path(), |part, text| {
+        if part.contains("drawings/") {
+            return text;
+        }
+        let start = text.find("<c:title>").map_or_else(
+            || text.find("<c:chart>").unwrap() + "<c:chart>".len(),
+            |at| at,
+        );
+        let end = text
+            .find("</c:title>")
+            .map_or(start, |at| at + "</c:title>".len());
+        format!("{}{title}{}", &text[..start], &text[end..])
+    });
+    let new = dir.path().join("again.xlsx");
+    let book = zcel_io::load(&path).unwrap().book;
+    zcel_io::save_as(&book, book.first_sheet(), &new, Some(&path)).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&new).unwrap()).unwrap();
+    let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    let name = names
+        .iter()
+        .find(|n| n.starts_with("xl/charts/chart"))
+        .unwrap();
+    let mut text = String::new();
+    zip.by_name(name)
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    assert!(text.contains("Factor r:id= 5 Größe 値"), "{text}");
+    assert!(text.contains(r#"<a:schemeClr val="accent4""#), "{text}");
+}

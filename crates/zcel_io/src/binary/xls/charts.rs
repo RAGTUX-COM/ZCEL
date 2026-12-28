@@ -13,7 +13,15 @@ use super::drawings;
 use super::{BEGIN, END, Records, chart_sums, font_index};
 use crate::package::{Doc, escape};
 
-/// The most records of one chart that are read, and the most series.
+/// The most bytes the parts of a workbook's charts take together: what is
+/// said once of a group is said in the part of each of its series.
+pub(super) const MOST_BYTES: usize = 128 << 20;
+
+const SOME_SERIES: &str = "some series of charts, of which there are too many";
+const SOME_POINTS: &str = "the looks and labels of some points of charts";
+
+/// The most records of one chart that are read, without those of values,
+/// and the most series.
 const MOST_RECORDS: usize = 200_000;
 const MOST_SERIES: usize = 1000;
 /// The most points with a look or a label of their own.
@@ -149,10 +157,10 @@ fn number_in(more: &[(u16, Said)], tag: u16) -> Option<f64> {
     })
 }
 
-/// The records of a chart, those between marks in the one before them; and
-/// the values it was drawn with, by the kind of values, the series and the
-/// place.
-fn tree(stream: &[u8]) -> (Node<'_>, Values) {
+/// The records of a chart, those between marks in the one before them; the
+/// values it was drawn with, by the kind of values, the series and the
+/// place; and whether there were more than are read.
+fn tree(stream: &[u8]) -> (Node<'_>, Values, bool) {
     let mut open = vec![Node {
         kind: 0,
         data: Cow::default(),
@@ -163,7 +171,14 @@ fn tree(stream: &[u8]) -> (Node<'_>, Values) {
     let mut depth = 0;
     let mut values = Values::new();
     let mut list = 0;
-    for mut record in Records(stream).take(MOST_RECORDS) {
+    let mut count = 0;
+    let mut is_cut = false;
+    for mut record in Records(stream) {
+        count += usize::from(!matches!(record.kind, 0x0203..=0x0205));
+        if count > MOST_RECORDS {
+            is_cut = true;
+            break;
+        }
         // One in a record that older versions pass over.
         if record.kind == 0x0851
             && let Some((head, data)) = record.data.split_at_checked(8)
@@ -246,7 +261,7 @@ fn tree(stream: &[u8]) -> (Node<'_>, Values) {
     {
         open.last_mut().expect("the first stays").kids.push(node);
     }
-    (open.pop().expect("the first stays"), values)
+    (open.pop().expect("the first stays"), values, is_cut)
 }
 
 /// The values charts were drawn with, by the list they are in and the
@@ -282,19 +297,34 @@ pub(super) struct Making<'a, 'b> {
     pub formula: &'a mut dyn FnMut(&[u8]) -> Option<String>,
     /// Whether dates count from 1904.
     pub from_1904: bool,
+    /// The bytes left for the parts of charts.
+    pub room: &'a mut usize,
 }
 
 /// The chart part the substream `stream` is; `None` for one with nothing
 /// to draw.
 pub(super) fn read(stream: &[u8], with: &mut Making) -> Option<String> {
-    let (whole, values) = tree(stream);
+    let room = *with.room;
+    if room == 0 {
+        return None;
+    }
+    let (whole, values, is_cut) = tree(stream);
     let chart = whole.first(0x1002)?;
+    if is_cut {
+        (with.with.lost)("the ends of very long charts");
+    }
+    if chart.of(SERIES).nth(MOST_SERIES).is_some() {
+        (with.with.lost)(SOME_SERIES);
+    }
+    if whole.first(0x0858).is_some() {
+        (with.with.lost)("PivotCharts, which are plain charts here");
+    }
     let nothing = Node {
         kind: 0,
         data: Cow::default(),
         kids: Vec::new(),
     };
-    let reader = Reader {
+    let mut reader = Reader {
         nothing: &nothing,
         whole: &whole,
         chart,
@@ -303,8 +333,11 @@ pub(super) fn read(stream: &[u8], with: &mut Making) -> Option<String> {
         labels: HashMap::new(),
         with,
         text: None,
+        last_look: None,
     };
-    Some(reader.xml())
+    let out = reader.xml();
+    *reader.with.room = room.saturating_sub(out.len());
+    Some(out)
 }
 
 /// A chart with nothing in it.
@@ -326,6 +359,8 @@ struct Reader<'a, 'b, 'c, 'd> {
     with: &'b mut Making<'c, 'd>,
     /// The font all text of the chart has unless it says another.
     text: Option<usize>,
+    /// The look read last and what of: every series can have its group's.
+    last_look: Option<(*const u8, String)>,
 }
 
 /// One kind of drawing in a chart, with the series drawn so.
@@ -357,6 +392,43 @@ fn hex(rgb: &[u8]) -> String {
     }
 }
 
+/// Whether an element in `xml` names a part by a relationship, whatever the
+/// prefix. Text that looks like it does not.
+fn names_parts(xml: &str) -> bool {
+    const RELATIONSHIPS: &str = "/relationships";
+    let mut rest = xml;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at + 1..];
+        loop {
+            // The next attribute's name, or the end of the tag.
+            let Some(end) = rest.find(['=', '>']) else {
+                return false;
+            };
+            let is_attribute = rest[end..].starts_with('=');
+            let key = rest[..end].trim_end();
+            rest = &rest[end + 1..];
+            if !is_attribute {
+                break;
+            }
+            let key = key.rsplit(|c: char| c.is_whitespace()).next();
+            let key = key.unwrap_or_default();
+            let value = rest.trim_start();
+            let Some(quote) = value.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+                break;
+            };
+            let Some((value, after)) = value[1..].split_once(quote) else {
+                return false;
+            };
+            rest = after;
+            let declares = key != "xmlns:r" && key.starts_with("xmlns");
+            if key.starts_with("r:") || declares && value.ends_with(RELATIONSHIPS) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// XML as newer versions keep it beside the records, as an element of a
 /// chart's part: `None` for one that is damaged or that names what is not
 /// there.
@@ -368,10 +440,13 @@ fn kept(node: &Node, start: usize, name: &str) -> Option<String> {
         return Some(String::new());
     }
     let text = std::str::from_utf8(r.0.get(..size)?).ok()?;
+    // A picture is only named in it, by a relationship.
+    if names_parts(text) {
+        return None;
+    }
     let doc = Doc::parse(text)?;
     let all: String = doc.children.iter().map(|c| c.xml.as_str()).collect();
-    // A picture is only named in it, by a relationship.
-    if all.contains(" r:") || !doc.root.name.starts_with("a:") {
+    if !doc.root.name.starts_with("a:") {
         return None;
     }
     let mut attrs = String::new();
@@ -388,7 +463,22 @@ impl<'a> Reader<'a, '_, '_, '_> {
         (self.with.with.lost)(what);
     }
 
-    fn xml(mut self) -> String {
+    /// Whether the part may be longer yet, and says that `what` is left out
+    /// if it may not.
+    fn has_room(&mut self, what: &'static str) -> bool {
+        let is_room = *self.with.room > 0;
+        if !is_room {
+            self.lose(what);
+        }
+        is_room
+    }
+
+    /// Counts what a part became longer by.
+    fn spend(&mut self, bytes: usize) {
+        *self.with.room = self.with.room.saturating_sub(bytes);
+    }
+
+    fn xml(&mut self) -> String {
         for node in self.chart.of(TEXT) {
             if let Some(link) = node.first(0x1027).filter(|l| l.u16(0) == 4) {
                 let list = self.labels.entry(link.u16(2)).or_default();
@@ -705,10 +795,15 @@ impl<'a> Reader<'a, '_, '_, '_> {
                 Some(marker) => chart_sums::of_marker(&marker.data, &area, &gel),
                 None => chart_sums::of(&line, &area, &gel),
             };
-            if (line.is_empty() || sum.is_none_or(|sum| sum == said))
-                && let Some(xml) = kept(stream, 24, "spPr")
-            {
-                return xml;
+            if line.is_empty() || sum.is_none_or(|sum| sum == said) {
+                let of = stream.data.as_ptr();
+                if let Some((_, xml)) = self.last_look.as_ref().filter(|(last, _)| *last == of) {
+                    return xml.clone();
+                }
+                if let Some(xml) = kept(stream, 24, "spPr") {
+                    self.last_look = Some((of, xml.clone()));
+                    return xml;
+                }
             }
         }
         let mut out = String::new();
@@ -727,6 +822,15 @@ impl<'a> Reader<'a, '_, '_, '_> {
                 r#"<a:ln w="12700"><a:noFill/>"#,
                 1,
             );
+        }
+        // The one shadow there was, as newer versions read it.
+        let shaded = match kind {
+            Kind::Frame => node.u16(0) == 4,
+            Kind::Series => node.first(0x105D).is_some_and(|n| n.u16(0) & 4 != 0),
+            _ => false,
+        };
+        if shaded {
+            out += r#"<a:effectLst><a:outerShdw dist="35921" dir="2700000" algn="br"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>"#;
         }
         format!("<c:spPr>{out}</c:spPr>")
     }
@@ -1101,7 +1205,14 @@ impl<'a> Reader<'a, '_, '_, '_> {
             out += &flag("varyColors", varied);
         }
         for (i, series) in self.members(place) {
-            out += &self.series(series, i, name, node);
+            if !self.has_room(SOME_SERIES) {
+                break;
+            }
+            let room = *self.with.room;
+            let xml = self.series(series, i, name, node);
+            // With its points and labels, which counted themselves.
+            *self.with.room = room.saturating_sub(xml.len());
+            out += &xml;
         }
         if name == "surface3DChart"
             && let Some((_, first)) = self.members(place).first()
@@ -1394,6 +1505,10 @@ impl<'a> Reader<'a, '_, '_, '_> {
             points.clear();
         }
         for (point, look) in points {
+            if !self.has_room(SOME_POINTS) {
+                break;
+            }
+            let start = out.len();
             out += &format!("<c:dPt>{}", element("idx", point));
             if matches!(name, "barChart" | "bar3DChart" | "bubbleChart") {
                 let invert = look.first(AREA).is_some_and(|a| a.u16(10) & 2 != 0);
@@ -1408,6 +1523,7 @@ impl<'a> Reader<'a, '_, '_, '_> {
             }
             out += &self.series_look(look, usize::from(*point), lines);
             out += "</c:dPt>";
+            self.spend(out.len() - start);
         }
         out += &self.labels(place, whole.or(of_group), name, group);
         out += &self.beside(place, matches!(name, "scatterChart" | "bubbleChart"));
@@ -1485,6 +1601,10 @@ impl<'a> Reader<'a, '_, '_, '_> {
         }
         let mut out = String::from("<c:dLbls>");
         for (point, node) in own {
+            if !self.has_room(SOME_POINTS) {
+                break;
+            }
+            let start = out.len();
             let _ = write!(out, "<c:dLbl>{}", element("idx", point));
             if node.u16(24) & 0x40 != 0 {
                 out += "<c:delete val=\"1\"/></c:dLbl>";
@@ -1494,6 +1614,7 @@ impl<'a> Reader<'a, '_, '_, '_> {
             out += &self.said(node);
             out += &self.label(node, name);
             out += "</c:dLbl>";
+            self.spend(out.len() - start);
         }
         match all {
             Some(node) => out += &self.label(node, name),
@@ -1847,7 +1968,8 @@ impl<'a> Reader<'a, '_, '_, '_> {
                 }
             };
             if log {
-                out += &element("logBase", plain(number_in(&more, 0).unwrap_or(10.)));
+                let base = number_in(&more, 0).filter(|b| (2. ..=1000.).contains(b));
+                out += &element("logBase", plain(base.unwrap_or(10.)));
             }
             out += &element("orientation", if turned { "maxMin" } else { "minMax" });
             for (bit, at, tag, name) in [(2, 8, 0x55, "max"), (1, 0, 0x56, "min")] {

@@ -4,6 +4,7 @@
 //! sum of those records that says that both are of one time. Of text only
 //! the records are written: Excel reads them where there is no more.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use zcel_core::shape::color::Rgba;
@@ -24,9 +25,18 @@ use crate::package::{escape, shapes};
 const MOST_SERIES: usize = 255;
 const MOST_POINTS: usize = 32_000;
 
+/// The most bytes the charts of a workbook take together. A small part can
+/// say one long look for thousands of points, and thousands of frames can
+/// show one large part.
+pub(super) const MOST_BYTES: usize = 128 << 20;
+
+/// The longest look of a title's words that is written beside them.
+const MOST_WORDS: usize = 1 << 20;
+
 const PICTURES: &str = "pictures charts are filled with";
 const SERIES: &str = "some series of charts, of which there are too many";
 const CELLS: &str = "some cells that charts show, whose values stay";
+const POINTS: &str = "the looks and labels of some points of charts";
 const TITLES: &str = "the ends of long titles in charts";
 
 const ROOT: &str = r#"<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#;
@@ -93,8 +103,8 @@ struct Words<'n> {
     link: Option<Link>,
     /// Its words, how it looks and where it is, as the package has them.
     node: Option<&'n Node>,
-    /// Whose box it has if it does not say its own.
-    like: Option<&'n Node>,
+    /// The box and the look of text it has if it does not say its own.
+    like: [Option<&'n Node>; 2],
     ink: Ink,
     flags: u16,
     place: u16,
@@ -127,11 +137,26 @@ impl Writer<'_> {
         size: [f64; 2],
         around: Option<[Records; 2]>,
     ) -> Option<Vec<u8>> {
+        // Frames alike have charts alike.
+        let is_sheet = around.is_some();
+        if let Some((of, data)) = &self.last_chart
+            && !is_sheet
+            && (&*of.0, of.1, of.2) == (name, sheet, size)
+        {
+            self.room_of_charts = self.room_of_charts.checked_sub(data.len())?;
+            return Some(data.clone());
+        }
         let xml = String::from_utf8(super::bytes(self.archive, name)?).ok()?;
+        // Each part is read once for nothing.
+        if !self.charts.insert(name.to_owned()) {
+            self.room_of_charts = self.room_of_charts.checked_sub(xml.len())?;
+        }
+        if self.room_of_charts == 0 {
+            return None;
+        }
         let whole = Node::parse(&xml)?;
         let root = whole.child("chartSpace")?;
         let font = self.styles.first_font(10.);
-        let is_sheet = around.is_some();
         let [page, after] = around.unwrap_or_else(|| {
             let mut page = Records::default();
             page.mark(0x0014);
@@ -186,6 +211,10 @@ impl Writer<'_> {
             more(&mut out, 0x02, &small(0x03, style));
         }
         out.mark(END);
+        self.room_of_charts = self.room_of_charts.saturating_sub(out.0.len());
+        if !is_sheet {
+            self.last_chart = Some(((name.to_owned(), sheet, size), out.0.clone()));
+        }
         Some(out.0)
     }
 }
@@ -321,8 +350,8 @@ fn text_xml(node: Option<&Node>) -> String {
 }
 
 /// The same of text with words of its own: each unit of those is an x, as
-/// they are in the older records.
-fn rich_xml(node: &Node) -> String {
+/// they are in the older records. `None` if it is longer than any title's.
+fn rich_xml(node: &Node) -> Option<String> {
     let mut out =
         r#"<a:richFrt xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">"#.to_owned();
     for child in &node.children {
@@ -342,6 +371,9 @@ fn rich_xml(node: &Node) -> String {
                     if count == 0 {
                         continue;
                     }
+                    if out.len() > MOST_WORDS {
+                        return None;
+                    }
                     out.push_str("<a:r>");
                     if let Some(look) = run.child("rPr") {
                         put_xml(look, &mut out);
@@ -349,6 +381,9 @@ fn rich_xml(node: &Node) -> String {
                     let _ = write!(out, "<a:t>{}</a:t></a:r>", "x".repeat(count));
                 }
                 "br" => {
+                    if out.len() > MOST_WORDS {
+                        return None;
+                    }
                     out.push_str("</a:p>");
                     out.push_str(&head);
                 }
@@ -358,7 +393,7 @@ fn rich_xml(node: &Node) -> String {
         out.push_str("</a:p>");
     }
     out.push_str("</a:richFrt>");
-    out
+    (out.len() <= MOST_WORDS).then_some(out)
 }
 
 /// Which way text of a `bodyPr` is turned, as records have it.
@@ -468,6 +503,16 @@ impl Making<'_, '_> {
         self.writer.lost.add(what);
     }
 
+    /// Whether the chart may be longer yet, and says that something is left
+    /// out if it may not.
+    fn has_room(&mut self) -> bool {
+        let is_room = self.out.0.len() < self.writer.room_of_charts;
+        if !is_room {
+            self.lose(POINTS);
+        }
+        is_room
+    }
+
     fn open(&mut self, kind: u16, data: &[u8]) {
         self.out.put(kind, data);
         self.out.mark(0x1033);
@@ -486,6 +531,9 @@ impl Making<'_, '_> {
         }
         if root.child("userShapes").is_some() {
             self.lose("shapes drawn in charts");
+        }
+        if root.child("pivotSource").is_some() {
+            self.lose("PivotCharts, which become plain charts with one level of names");
         }
         self.ink = self.ink_of(root.child("txPr"), &self.ink.clone());
         self.out.number(0x1001, 0);
@@ -564,7 +612,7 @@ impl Making<'_, '_> {
             text = self.text(&Words {
                 link: None,
                 node: None,
-                like: None,
+                like: [None; 2],
                 ink,
                 flags: 0x30,
                 place: 0,
@@ -644,7 +692,7 @@ impl Making<'_, '_> {
         self.text(&Words {
             link: Some([1, 0, 0]),
             node: title,
-            like: None,
+            like: [None; 2],
             ink,
             flags: if title.is_none() && deleted {
                 0x50
@@ -768,7 +816,9 @@ impl Making<'_, '_> {
                     if count == 0 {
                         ink = own;
                     }
-                    if runs.last().is_none_or(|(_, last)| *last != font) && !said.is_empty() {
+                    let is_new = runs.last().is_none_or(|(_, last)| *last != font);
+                    // What is past the 255th is cut.
+                    if is_new && !said.is_empty() && count < 255 {
                         runs.push((count as u16, font));
                     }
                     text.push_str(said);
@@ -777,7 +827,6 @@ impl Making<'_, '_> {
             }
             if count > 255 {
                 self.lose(TITLES);
-                runs.retain(|(at, _)| *at < 255);
             }
         } else if let Some(link) = link {
             text = first_text(link);
@@ -827,8 +876,8 @@ impl Making<'_, '_> {
             data.short(&text);
             self.out.put(0x100D, &data);
         }
-        let boxes = [words.node, words.like];
-        if let Some(look) = boxes.into_iter().flatten().find_map(|n| n.child("spPr")) {
+        let own = |name: &str| words.node.and_then(|n| n.child(name));
+        if let Some(look) = own("spPr").or(words.like[0]) {
             self.frame(Some(look), Usual::default(), false);
         }
         if let Some([kind, series, point]) = words.link {
@@ -874,13 +923,15 @@ impl Making<'_, '_> {
                 let format = source.format.unwrap_or(0) as u8;
                 let sum = chart_sums::of_words(look, is_title, format, &units, &runs);
                 // Longer words are cut, and these would not be the same.
-                if units.len() <= 255 {
-                    text_stream(&mut self.out, 0x08A6, sum, &rich_xml(rich));
+                if units.len() <= 255
+                    && let Some(xml) = rich_xml(rich)
+                {
+                    text_stream(&mut self.out, 0x08A6, sum, &xml);
                 }
             } else {
                 let sum = chart_sums::of_text(look, [2, 2]);
-                let own = boxes.into_iter().flatten().find_map(|n| n.child("txPr"));
-                text_stream(&mut self.out, 0x08A5, sum, &text_xml(own));
+                let look = own("txPr").or(words.like[1]);
+                text_stream(&mut self.out, 0x08A5, sum, &text_xml(look));
             }
         }
         let sum = chart_sums::of_text(look, [0, 0]);
@@ -1056,14 +1107,15 @@ impl Making<'_, '_> {
         // Of names of more levels, those next to the axis.
         let list = list.child("lvl").unwrap_or(list);
         for point in list.all("pt") {
-            let Some(at) = point.attr("idx").and_then(|i| i.parse::<u16>().ok()) else {
+            let Some(at) = point.attr("idx").and_then(|i| i.parse::<u64>().ok()) else {
                 continue;
             };
             let said = point.child("v").map_or("", |v| v.text.as_str());
-            if usize::from(at) >= MOST_POINTS {
+            if at >= MOST_POINTS as u64 {
                 self.lose("the points of charts past the 32,000th");
                 break;
             }
+            let at = at as u16;
             let value = if out.is_text {
                 Value::Text(said.to_owned())
             } else {
@@ -1075,7 +1127,8 @@ impl Making<'_, '_> {
             out.points.push((at, value));
         }
         let said = list.val("ptCount").or_else(|| cache?.val("ptCount"));
-        out.count = said.and_then(|c| c.parse().ok()).unwrap_or(0);
+        let said = said.and_then(|c| c.parse::<u64>().ok()).unwrap_or(0);
+        out.count = said.min(MOST_POINTS as u64) as u16;
         if let Some(code) = list.child("formatCode").map(|c| c.text.as_str())
             && code != "General"
             && !code.is_empty()
@@ -1088,7 +1141,12 @@ impl Making<'_, '_> {
                 sheet: Some(self.sheet),
             };
             match self.writer.formulas.compile(&formula.text, place) {
-                Some(found) if !found.gone && !found.beyond && found.arrays.is_empty() => {
+                Some(found)
+                    if !found.gone
+                        && !found.beyond
+                        && found.arrays.is_empty()
+                        && found.tokens.len() < MOST - 8 =>
+                {
                     out.count = cells_in(&found.tokens).unwrap_or(out.count);
                     out.tokens = found.tokens;
                 }
@@ -1212,22 +1270,33 @@ impl Making<'_, '_> {
         self.series_head([&names, &values, &sizes], (&title, &words));
 
         let drawn = self.series_look(node.child("spPr"), kind, one.index, place);
+        // The first of each name, as the series says it: there can be as many
+        // points in it as each of them would have to pass over.
+        let mut usual = HashMap::new();
+        for child in &node.children {
+            usual.entry(child.name.as_str()).or_insert(child);
+        }
         let whole = Point {
-            node,
-            series: node,
+            node: &Node::default(),
+            series: &usual,
             at: 0xFFFF,
             of: place as u16,
             order: one.order,
         };
         self.point(&whole, &drawn, group);
+        let mut seen = HashSet::new();
         for point in node.all("dPt") {
             let Some(at) = within(point, "idx", 0, MOST_POINTS as i32 - 1) else {
                 continue;
             };
-            let look = match point.child("spPr") {
-                Some(look) => self.series_look(Some(look), kind, one.index, place),
-                None => self.series_look(node.child("spPr"), kind, one.index, place),
-            };
+            if !seen.insert(at) {
+                continue;
+            }
+            if !self.has_room() {
+                break;
+            }
+            let look = point.child("spPr").or(usual.get("spPr").copied());
+            let look = self.series_look(look, kind, one.index, place);
             let point = Point {
                 node: point,
                 at: at as u16,
@@ -1282,7 +1351,7 @@ impl Making<'_, '_> {
             let sum = self.text(&Words {
                 link: None,
                 node: None,
-                like: None,
+                like: [None; 2],
                 ink,
                 flags: 0x30,
                 place: 0,
@@ -1328,17 +1397,18 @@ impl Making<'_, '_> {
     /// The look of a whole series or one of its points.
     fn point(&mut self, point: &Point, look: &Look, group: &Node) {
         let kind = group.name.as_str();
-        let who = |name| {
-            let own = point.node.child(name).is_some();
-            if own { point.node } else { point.series }
+        let child = |name: &str| {
+            let own = point.node.child(name);
+            own.or_else(|| point.series.get(name).copied())
         };
-        let flag = |name| who(name).flag(name);
+        let val = |name| child(name).and_then(|c| c.attr("val"));
+        let flag = |name| child(name).map(|c| !matches!(c.attr("val"), Some("0" | "false")));
         let mut data = Vec::new();
         for number in [point.at, point.of, point.order, 0] {
             data.u16(number);
         }
         self.open(0x1006, &data);
-        let shape = who("shape").val("shape").or_else(|| group.val("shape"));
+        let shape = val("shape").or_else(|| group.val("shape"));
         self.out.put(0x105F, &form_of(shape));
         let mut area = look.area.clone();
         if flag("invertIfNegative") == Some(true) {
@@ -1346,20 +1416,21 @@ impl Making<'_, '_> {
         }
         self.out.put(LINE, &look.line);
         self.out.put(AREA, &area);
-        let far = within(who("explosion"), "explosion", 0, 400).unwrap_or(0);
-        self.out.number(0x100B, far as u16);
+        let far = val("explosion").and_then(|v| v.trim().parse::<f64>().ok());
+        let far = far.map_or(0, |v| v.clamp(0., 400.).round() as u16);
+        self.out.number(0x100B, far);
         let smooth = flag("smooth").unwrap_or(false);
         let deep = flag("bubble3D").unwrap_or(false) && kind == "bubbleChart";
         if smooth || deep {
             self.out
                 .number(0x105D, u16::from(smooth) | u16::from(deep) << 1);
         }
-        let marker = is_line(kind).then(|| self.marker(who("marker"), group, look));
+        let marker = is_line(kind).then(|| self.marker(child("marker"), group, look));
         if let Some((record, ..)) = &marker {
             self.out.put(MARKER, record);
         }
         if point.at == 0xFFFF
-            && let Some(labels) = labels_of(point.node, group)
+            && let Some(labels) = child("dLbls").or_else(|| group.child("dLbls"))
             && shown(labels, kind)[1..].contains(&true)
         {
             let [_, value, name, series, share, size] = shown(labels, kind);
@@ -1393,11 +1464,10 @@ impl Making<'_, '_> {
     /// it.
     fn marker(
         &mut self,
-        node: &Node,
+        marker: Option<&Node>,
         group: &Node,
         whole: &Look,
     ) -> (Vec<u8>, Option<Look>, Option<u16>) {
-        let marker = node.child("marker");
         let none = match group.name.as_str() {
             "lineChart" | "stockChart" => !group.flag("marker").unwrap_or(false),
             "radarChart" => group.val("radarStyle") != Some("marker"),
@@ -1567,15 +1637,23 @@ impl Making<'_, '_> {
             let Some(labels) = labels_of(one.node, group) else {
                 continue;
             };
-            let ink = self.ink_of(labels.child("txPr"), &self.ink.clone());
+            let like = ["spPr", "txPr"].map(|name| labels.child(name));
+            let ink = self.ink_of(like[1], &self.ink.clone());
+            let mut seen = HashSet::new();
             for label in labels.all("dLbl") {
                 let Some(at) = within(label, "idx", 0, MOST_POINTS as i32 - 1) else {
                     continue;
                 };
-                self.label(label, labels, kind, [4, i as u16, at as u16], &ink);
+                if !seen.insert(at) {
+                    continue;
+                }
+                if !self.has_room() {
+                    break;
+                }
+                self.label(label, like, kind, [4, i as u16, at as u16], &ink);
             }
-            if shown(labels, kind)[1..].contains(&true) {
-                self.label(labels, labels, kind, [4, i as u16, 0xFFFF], &ink);
+            if shown(labels, kind)[1..].contains(&true) && self.has_room() {
+                self.label(labels, like, kind, [4, i as u16, 0xFFFF], &ink);
             }
         }
         // What a trend line says of itself is after all others.
@@ -1590,7 +1668,7 @@ impl Making<'_, '_> {
                     self.text(&Words {
                         link: Some([4, place as u16, 0xFFFF]),
                         node: Some(label),
-                        like: None,
+                        like: [None; 2],
                         ink,
                         flags: 0x4010,
                         place: 0,
@@ -1608,7 +1686,7 @@ impl Making<'_, '_> {
         }
     }
 
-    fn label(&mut self, node: &Node, like: &Node, kind: &str, link: Link, ink: &Ink) {
+    fn label(&mut self, node: &Node, like: [Option<&Node>; 2], kind: &str, link: Link, ink: &Ink) {
         let ink = self.ink_of(node.child("txPr"), ink);
         let [key, value, name, series, share, size] = shown(node, kind);
         let mut flags = 0x10 | u16::from(key) << 1;
@@ -1635,7 +1713,7 @@ impl Making<'_, '_> {
         self.text(&Words {
             link: Some(link),
             node: Some(node),
-            like: Some(like),
+            like,
             ink,
             flags,
             place,
@@ -1744,7 +1822,7 @@ impl Making<'_, '_> {
                 self.text(&Words {
                     link: Some([link, 0, 0]),
                     node: Some(title),
-                    like: None,
+                    like: [None; 2],
                     ink,
                     flags: 0x10,
                     place: 0,
@@ -1964,7 +2042,7 @@ impl Making<'_, '_> {
         self.text(&Words {
             link: Some([0x0C, 0, 0]),
             node: label,
-            like: None,
+            like: [None; 2],
             ink,
             // Without a label there is one that was deleted.
             flags: if label.is_some() { 0x10 } else { 0xD0 },
@@ -2357,7 +2435,7 @@ impl Making<'_, '_> {
         self.text(&Words {
             link: None,
             node: None,
-            like: None,
+            like: [None; 2],
             ink,
             flags: 0x30,
             place: 0,
@@ -2396,8 +2474,8 @@ impl Making<'_, '_> {
 #[derive(Clone, Copy)]
 struct Point<'n> {
     node: &'n Node,
-    /// The series, which says what the point does not.
-    series: &'n Node,
+    /// What the series says, which is so of a point that does not say it.
+    series: &'n HashMap<&'n str, &'n Node>,
     at: u16,
     of: u16,
     order: u16,

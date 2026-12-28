@@ -118,6 +118,10 @@ fn new_part(made: &Doc) -> String {
     out.push(format!(
         r#"<sheetViews><sheetView{selected} workbookViewId="0" zoomToFit="1"/></sheetViews>"#
     ));
+    out.extend(
+        made.child("sheetProtection")
+            .and_then(|c| protection(&c.xml)),
+    );
     out.extend(custom_views(None, made));
     for name in PRINT {
         match name {
@@ -136,6 +140,23 @@ fn new_part(made: &Doc) -> String {
             .collect(),
     };
     format!("{}{}", made.prolog, root.to_xml(&out.concat()))
+}
+
+/// The protection of a chart sheet that a worksheet's says.
+fn protection(xml: &str) -> Option<String> {
+    let (tag, _) = split_element(xml)?;
+    let mut out = Tag {
+        name: tag.name.clone(),
+        attrs: Vec::new(),
+    };
+    for (key, value) in &tag.attrs {
+        match &**key {
+            "sheet" => out.set("content", value.clone()),
+            "password" | "objects" => out.set(key, value.clone()),
+            _ => {}
+        }
+    }
+    Some(out.to_xml(""))
 }
 
 /// The file's chart sheet part `orig` with the tab colour, the selected
