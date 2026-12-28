@@ -53,7 +53,7 @@ pub(super) struct Areas {
 
 /// `range` without `cut`: up to four pieces, the rows above and below
 /// whole and what is left and right of the cut between them.
-fn without(range: CellRange, cut: CellRange) -> Vec<CellRange> {
+pub(super) fn without(range: CellRange, cut: CellRange) -> Vec<CellRange> {
     let Some(hole) = range.intersection(&cut) else {
         return vec![range];
     };
@@ -468,11 +468,11 @@ impl GridState {
         true
     }
 
-    /// The areas a command formats in one go: all those selected, or the
-    /// one it is run for.
+    /// The areas a command formats in one go: all those selected, of a
+    /// filtered list what shows, or the one it is run for.
     pub(super) fn areas_to_format(&self) -> Vec<CellRange> {
-        if self.spreads() {
-            self.areas()
+        if !self.areas.spreading {
+            self.areas_taken()
         } else {
             vec![self.selection()]
         }

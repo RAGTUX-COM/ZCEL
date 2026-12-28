@@ -862,7 +862,14 @@ impl<'a> Parser<'a> {
                 what: callee,
             },
         );
-        (arguments.len() <= 255).then(|| What::Call(class, Gives::of(bare), arguments, closing))
+        // What a macro or a name of the workbook gives may be a reference,
+        // and so may be many values.
+        let gives = if name.starts_with("_xlfn.") {
+            Gives::of(bare)
+        } else {
+            Gives::Reference
+        };
+        (arguments.len() <= 255).then_some(What::Call(class, gives, arguments, closing))
     }
 
     /// Text in quotes, which are doubled in it.
@@ -1725,6 +1732,14 @@ mod tests {
     #[test]
     fn functions_take_what_excel_gives_them() {
         check(include_str!("../../../../tests/fixtures/tokens/forms.txt"));
+    }
+
+    /// What a LAMBDA with a name or a macro gives is taken whole where a
+    /// range is: marked as one value, `=SUM(AddOne(A1:A5))` came back from
+    /// Excel as `=SUM(@AddOne(A1:A5))`, another number.
+    #[test]
+    fn calls_of_names_have_excels_tokens() {
+        check(include_str!("../../../../tests/fixtures/tokens/calls.txt"));
     }
 
     /// Excel refuses a file whose rules have other tokens than it gives

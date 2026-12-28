@@ -10,16 +10,16 @@
 use gpui::{
     Context, Div, PromptLevel, SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
+use zcel_core::TextBuffer;
 use zcel_core::toolpak::{
     Distribution, GroupedBy, Input, Random as RandomNumbers, Samples, SamplingMethod, TTest, Tool,
 };
-use zcel_core::{CellRange, CellRef, TextBuffer};
 
 use super::dialog_field::{column, disabled_choice, error_line, heading, labelled, row};
 use super::forms::Form;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog, widgets};
-use crate::state::{ToolEnd, ToolJob, ToolMade, ToolOutput};
+use crate::state::{BoxStyle, ToolEnd, ToolJob, ToolMade, ToolOutput};
 
 actions!(zcel, [DataAnalysis]);
 
@@ -381,8 +381,6 @@ pub(super) struct ToolForm {
     at_random: bool,
     distribution: usize,
     output: Output,
-    /// Where a drag over the grid began.
-    pointed: Option<CellRef>,
     error: Option<String>,
 }
 
@@ -400,7 +398,6 @@ impl ToolForm {
                 true => Output::Range,
                 false => Output::Sheet,
             },
-            pointed: None,
             error: None,
         };
         for (field, text) in [
@@ -449,7 +446,6 @@ impl ToolForm {
     /// Puts the caret in a box; one that belongs to a choice makes it.
     fn enter(&mut self, field: Field) {
         self.field = field;
-        self.pointed = None;
         match field {
             Field::OutRange => self.output = Output::Range,
             Field::OutSheet => self.output = Output::Sheet,
@@ -468,10 +464,10 @@ impl ToolForm {
         self.error = Some(error);
     }
 
-    /// Whether a press on the grid goes into the box typed in.
-    fn takes_cells(&self) -> bool {
-        self.field.is_range()
-            || (self.kind == Random && self.distribution == DISCRETE && self.field == Field::Param1)
+    /// Whether `field` takes a reference.
+    fn takes_cells(&self, field: Field) -> bool {
+        field.is_range()
+            || (self.kind == Random && self.distribution == DISCRETE && field == Field::Param1)
     }
 }
 
@@ -493,7 +489,7 @@ impl Workbook {
         };
         let selection = self.state.selection();
         let selected = (!selection.is_single() && !self.state.several_areas())
-            .then(|| self.absolute_reference(selection, false));
+            .then(|| self.absolute_reference(selection));
         let form = ToolForm::new(KINDS[list.at], selected);
         self.show_form(Form::Tool(Box::new(form)), None, window, cx);
     }
@@ -550,35 +546,6 @@ impl Workbook {
             ]))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| this.open_tool(window, cx)))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| this.close_form(window, cx)))
-    }
-
-    /// Whether a press on the grid goes to a tool's dialog.
-    pub(super) fn tool_takes_cells(&self) -> bool {
-        matches!(&self.forms.dialog, Some(Form::Tool(d)) if d.takes_cells())
-    }
-
-    /// A press on `cell`, or a drag to it with `extend`, for a tool's
-    /// dialog: the reference goes into its box.
-    pub(super) fn point_tool(
-        &mut self,
-        cell: CellRef,
-        extend: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let from = match &self.forms.dialog {
-            Some(Form::Tool(d)) => d.pointed.filter(|_| extend).unwrap_or(cell),
-            _ => return,
-        };
-        let text = self.absolute_reference(CellRange::new(from, cell), false);
-        if let Some(Form::Tool(d)) = &mut self.forms.dialog {
-            d.error = None;
-            d.pointed = Some(from);
-            *d.buffer() = TextBuffer::new(text);
-        }
-        self.dialog_keys.enter_field();
-        window.focus(&self.forms.focus, cx);
-        cx.notify();
     }
 
     fn edit_tool(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut ToolForm)) {
@@ -965,12 +932,12 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let name = name.replace('&', "");
-        self.dialog_field(
+        self.dialog_ref_field(
             TextTarget::Form,
             name.trim_end_matches([':', '=', ' ']),
             self.tool_text(d, field),
             d.field == field,
-            false,
+            d.takes_cells(field).then_some(BoxStyle::CELLS),
             window,
             cx,
             move |this, _, cx| this.edit_tool(cx, |d| d.enter(field)),
@@ -1215,7 +1182,7 @@ fn chance() -> u32 {
 mod tests {
     use gpui::accesskit::Role;
     use gpui::{Entity, TestAppContext, VisualTestContext};
-    use zcel_core::{Book, CellValue};
+    use zcel_core::{Book, CellRef, CellValue};
 
     use super::*;
     use crate::workbook::a11y_shell::seen;
@@ -1367,27 +1334,18 @@ mod tests {
     fn cells_pointed_at_go_into_the_box(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx);
         show(&wb, vcx, Regression, "");
-        wb.update_in(vcx, |wb, window, cx| {
-            assert!(wb.tool_takes_cells());
-            wb.point_tool(at("B1"), false, window, cx);
-            wb.point_tool(at("B6"), true, window, cx);
-        });
+        crate::workbook::range_pick::pick(&wb, vcx, "B1:B6");
         edit(&wb, vcx, |d| {
             assert_eq!(d.text(Field::InputY), "$B$1:$B$6");
             d.enter(Field::InputX);
         });
-        wb.update_in(vcx, |wb, window, cx| {
-            wb.point_tool(at("A1"), false, window, cx);
-            wb.point_tool(at("A6"), true, window, cx);
-        });
+        crate::workbook::range_pick::pick(&wb, vcx, "A1:A6");
         edit(&wb, vcx, |d| {
             d.checks[Check::Labels as usize] = true;
             d.checks[Check::LinePlots as usize] = true;
             d.enter(Field::OutRange);
         });
-        wb.update_in(vcx, |wb, window, cx| {
-            wb.point_tool(at("D1"), false, window, cx);
-        });
+        crate::workbook::range_pick::pick(&wb, vcx, "D1");
         press(vcx, "enter");
         assert_eq!(error(&wb, vcx), None);
         assert_eq!(value(&wb, vcx, "D1"), text("SUMMARY OUTPUT"));

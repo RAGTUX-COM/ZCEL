@@ -1584,13 +1584,9 @@ fn read_package_in(
         }
         archive.check()?;
     }
-    let typed = later.len();
     later.extend(formulas);
     // A calculation that ends before its time leaves what Excel worked out.
     book.apply_stored(&later, on_file);
-    for (sheet, at, _) in &later[typed..] {
-        book.forget_implied_format(*sheet, *at);
-    }
     for (sheet, at, quoted) in marked {
         book.set_quoted(sheet, at, quoted);
     }
@@ -2422,7 +2418,11 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, t)| t);
-        let sizes = sized_sheets.iter().find(|(s, _)| s == name).map(|(_, s)| s);
+        let sizes = sized_sheets
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, s)| s)
+            .filter(|s| s.differ(xml));
         let rest = hidden_rests
             .iter()
             .find(|(s, _)| s == name)

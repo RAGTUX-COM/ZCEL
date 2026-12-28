@@ -192,6 +192,27 @@ fn records(part: &[u8]) -> Vec<(u16, &[u8])> {
     out
 }
 
+/// A control's `[1]!Macro` is the first of the list the workbook's part
+/// has, where Excel puts the workbook itself last.
+#[test]
+fn other_books_are_before_the_workbook_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("twins/controls.xls");
+    let book = zcel_io::load(&from).unwrap().book;
+    let path = dir.path().join("a.xlsb");
+    zcel_io::save_as(&book, book.first_sheet(), &path, Some(&from)).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    let mut part = Vec::new();
+    let mut entry = zip.by_name("xl/workbook.bin").unwrap();
+    std::io::Read::read_to_end(&mut entry, &mut part).unwrap();
+    let kinds: Vec<u16> = records(&part).iter().map(|r| r.0).collect();
+    let books: Vec<u16> = kinds
+        .into_iter()
+        .filter(|kind| [355, 357].contains(kind))
+        .collect();
+    assert_eq!(books, [355, 357]);
+}
+
 /// Excel closes itself over an array one of whose cells is not in the file:
 /// those an .xlsx leaves out, which are empty text, are written too.
 #[test]
@@ -495,4 +516,35 @@ fn values_of_data_tables_are_written_as_results() {
         }
     }
     assert_eq!((texts, numbers), (vec![8, 6, 6, 6, 6], vec![5; 4]));
+}
+
+/// A date a filter shows is written as Excel writes it: it refuses the
+/// whole workbook for a record without the six bytes it does not use.
+#[test]
+fn dates_of_filters_are_as_long_as_excel_wants() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("excel-oracle/date-filters.xlsx");
+    let book = zcel_io::load(&from).unwrap().book;
+    let to = dir.path().join("a.xlsb");
+    zcel_io::save_as(&book, book.first_sheet(), &to, Some(&from)).unwrap();
+    let date = |sheet: usize| {
+        let name = format!("xl/worksheets/sheet{sheet}.bin");
+        let bytes = saved::bytes(&to, &name);
+        let all = records(&bytes);
+        let (_, data) = all.iter().find(|(kind, _)| *kind == 175).unwrap();
+        data.to_vec()
+    };
+    // All of 2024, and one second of a day.
+    assert_eq!(
+        date(1),
+        [
+            0xE8, 7, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ]
+    );
+    assert_eq!(
+        date(6),
+        [
+            0xE8, 7, 1, 0, 2, 0, 0, 0, 12, 0, 30, 0, 30, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0
+        ]
+    );
 }

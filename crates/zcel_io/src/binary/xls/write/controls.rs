@@ -25,6 +25,13 @@ const LINES: &str = "the last lines of long lists";
 const OPTION: u16 = 0x0C;
 const GROUP: u16 = 0x13;
 
+/// What a legacy drawing calls the kinds of controls; its other objects are
+/// notes and pictures.
+const KINDS: [&str; 11] = [
+    "Button", "Checkbox", "Dialog", "Drop", "Edit", "GBox", "Label", "List", "Radio", "Scroll",
+    "Spin",
+];
+
 /// The settings of an object that is for the program alone to draw.
 const SYSTEM: u32 = 0x0800_0000;
 
@@ -85,9 +92,6 @@ impl Writer<'_> {
             .into_iter()
             .flat_map(|list| wrapped(list, "control"))
             .collect();
-        if items.is_empty() {
-            return out;
-        }
         let of_sheet = links(self.archive, name);
         let link = |id: Option<&str>| of_sheet.get(id?).filter(|l| !l.external);
         let legacy = link(root.child("legacyDrawing").and_then(|d| d.get("r:id")));
@@ -98,6 +102,16 @@ impl Writer<'_> {
             if let Some(number) = number.filter(|_| is(shape, "shape")) {
                 shapes.entry(number).or_insert(shape);
             }
+        }
+        // Those of an .xlsb and of Excel 2007 have nothing but that shape.
+        let known: HashSet<u32> = items.iter().filter_map(|i| whole(i, "shapeId")).collect();
+        let alone = |(number, shape): (&u32, &&Node)| {
+            let data = shape.nodes().find(|n| is(n, "ClientData"));
+            let kind = data.and_then(|d| d.get("ObjectType")).unwrap_or_default();
+            KINDS.contains(&kind) && !known.contains(number)
+        };
+        if shapes.iter().any(alone) {
+            self.lost.add(CONTROLS);
         }
         let mut parts: HashMap<&str, Option<Rc<Node>>> = HashMap::new();
         for item in items {
@@ -112,6 +126,10 @@ impl Writer<'_> {
                 self.lost.add(CONTROLS);
                 continue;
             };
+            // The same shape again: a long one is not kept each time.
+            if out.all.contains_key(&number) {
+                continue;
+            }
             let control = Control {
                 name: item.get("name").unwrap_or_default().to_owned(),
                 look: item
@@ -538,7 +556,7 @@ fn has_lines(kind: u16) -> bool {
 /// How many lines the cells `range` give a list: one for each of its rows.
 fn lines_of(range: &str) -> usize {
     let cells = range.rsplit('!').next().and_then(rect);
-    cells.map_or(0, |[r1, r2, ..]| (r2 - r1 + 1) as usize)
+    cells.map_or(0, |[r1, r2, ..]| (r1.abs_diff(r2) + 1) as usize)
 }
 
 fn put_formula(part: u16, tokens: &[u8], out: &mut Vec<u8>) {

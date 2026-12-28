@@ -3,7 +3,7 @@
 
 use gpui::{Context, Div, PromptLevel, SharedString, Window, actions, div, prelude::*, px};
 use zcel_core::{
-    CellRange, CellRef, ColumnType, DateFields, TextBuffer, TextNumbers, TextSplit, TextToColumns,
+    CellRange, ColumnType, DateFields, TextBuffer, TextNumbers, TextSplit, TextToColumns,
 };
 
 use super::data_tools::DataDialog;
@@ -12,6 +12,7 @@ use super::document::Notice;
 use super::text_import::type_name;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, dialog, widgets};
+use crate::state::{BoxStyle, GridState};
 use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [TextToColumnsWizard]);
@@ -69,7 +70,7 @@ pub(super) struct Wizard {
 }
 
 impl Wizard {
-    fn new(source: CellRange, texts: Vec<String>) -> Self {
+    fn new(source: CellRange, texts: Vec<String>, destination: String) -> Self {
         let guess = TextSplit::guess(&texts);
         let delimited = matches!(guess, TextSplit::Delimited { .. });
         Self {
@@ -88,19 +89,10 @@ impl Wizard {
             date: DateFields::Mdy,
             numbers: TextNumbers::default(),
             advanced: None,
-            destination: TextBuffer::new(format!(
-                "${}${}",
-                zcel_core::column_name(source.start.col),
-                source.start.row + 1
-            )),
+            destination: TextBuffer::new(destination),
             error: None,
             texts: texts.into_iter().take(PREVIEW_ROWS).collect(),
         }
-    }
-
-    /// Whether the dialog asks for cells: the destination.
-    pub(super) fn takes_cells(&self) -> bool {
-        self.step == 3 && self.advanced.is_none()
     }
 
     /// The field of the step shown.
@@ -167,12 +159,11 @@ impl Wizard {
         }
     }
 
-    fn options(&self) -> Result<TextToColumns, String> {
-        let text = self.destination.text().replace('$', "");
-        let first = text.split(':').next().unwrap_or_default().trim();
-        let destination: CellRef = first
-            .parse()
-            .map_err(|_| "The destination reference is not valid.".to_owned())?;
+    fn options(&self, state: &GridState) -> Result<TextToColumns, String> {
+        let destination = state
+            .range_here(self.destination.text())
+            .ok_or("The destination reference is not valid.")?
+            .start;
         Ok(TextToColumns {
             split: self.split(),
             types: self.types.clone(),
@@ -197,7 +188,11 @@ impl Workbook {
         match self.state.text_to_columns_source() {
             Ok(source) => {
                 let texts = self.state.splitting_texts(source, GUESS_ROWS);
-                let wizard = Box::new(Wizard::new(source, texts));
+                let wizard = Box::new(Wizard::new(
+                    source,
+                    texts,
+                    self.absolute_reference(CellRange::single(source.start)),
+                ));
                 self.open_data_dialog(DataDialog::TextToColumns(wizard), window, cx);
             }
             Err(e) => {
@@ -231,12 +226,11 @@ impl Workbook {
     /// Finish: splits the column, after asking about the cells that would
     /// be written over.
     fn finish_wizard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.data_dialog_home(cx);
         let Some(DataDialog::TextToColumns(d)) = &self.data_ui.dialog else {
             return;
         };
         let source = d.source;
-        let planned = d.options().and_then(|options| {
+        let planned = d.options(&self.state).and_then(|options| {
             let replaces = self.state.text_to_columns_replaces(source, &options)?;
             Ok((options, replaces))
         });
@@ -546,12 +540,12 @@ impl Workbook {
             .child(row().gap_2().child(date).child(order))
             .child(skip);
         let destination_label = dialog::label("D&estination:");
-        let destination = self.dialog_field(
+        let destination = self.dialog_ref_field(
             TextTarget::DataTool,
             "Destination",
             d.destination.text(),
             true,
-            false,
+            BoxStyle::REFERENCE,
             window,
             cx,
             |_, _, _| {},
@@ -896,7 +890,7 @@ mod tests {
     fn the_advanced_settings_and_a_destination_pointed_at(cx: &mut TestAppContext) {
         let (wb, vcx) = open(cx, &[("A1", "1.234,5;5-;1.5")], "A1:A1");
         press(vcx, "enter alt-m");
-        assert!(!wb.read_with(vcx, |wb, _| wb.data_takes_cells()));
+        assert!(!wb.read_with(vcx, |wb, _| wb.range_pick.takes_cells()));
         press(vcx, "alt-n alt-a");
         assert!(named(Role::Dialog, "Advanced Text Import Settings"));
         // A decimal comma moves the thousands separator to the period.
@@ -905,10 +899,7 @@ mod tests {
             Role::Dialog,
             "Convert Text to Columns Wizard - Step 3 of 3"
         ));
-        wb.update_in(vcx, |wb, window, cx| {
-            assert!(wb.data_takes_cells());
-            wb.point_data_dialog("B3".parse().unwrap(), false, window, cx);
-        });
+        crate::workbook::range_pick::pick(&wb, vcx, "B3");
         press(vcx, "enter");
         let cells = texts(&wb, vcx, &["A1", "B3", "C3", "D3"]);
         assert_eq!(cells, ["1.234,5;5-;1.5", "1,234.50", "5-", "1.5"]);

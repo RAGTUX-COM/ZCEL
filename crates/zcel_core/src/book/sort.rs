@@ -6,11 +6,20 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::{Addr, Book, Cell, CellInput, Grid, Note};
+use crate::collation::compare as compare_texts;
 use crate::formula;
 use crate::{
     CellRange, CellRef, CellStyle, CellValue, Color, IconLook, MAX_COLS, MAX_ROWS, NumberFormat,
     SheetId, StylePatch,
 };
+
+/// A part of a cell's look a sort can go by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LookPart {
+    Fill,
+    Font,
+    Icon,
+}
 
 /// One column to sort by: its values, or with `color`, `font_color` or
 /// `icon` the cells filled with that colour, written in it or showing
@@ -28,6 +37,9 @@ pub struct SortKey {
     pub font_color: Option<Color>,
     /// The conditional format's icon to sort on.
     pub icon: Option<IconLook>,
+    /// The cells with no fill, in the automatic font colour or without an
+    /// icon come first: Excel's No Fill, Automatic and No Icon.
+    pub plain: Option<LookPart>,
     /// The custom list whose order the values take: its entries first,
     /// in its order whatever their case, then every other value as a
     /// sort without it orders them. Descending is that order reversed.
@@ -43,6 +55,7 @@ impl SortKey {
             color: None,
             font_color: None,
             icon: None,
+            plain: None,
             list: None,
         }
     }
@@ -55,6 +68,7 @@ impl SortKey {
             color: None,
             font_color: None,
             icon: None,
+            plain: None,
             list: None,
         }
     }
@@ -82,6 +96,12 @@ impl SortKey {
         self
     }
 
+    /// Sort on having no fill, no font colour of its own or no icon.
+    pub const fn by_plain(mut self, part: LookPart) -> Self {
+        self.plain = Some(part);
+        self
+    }
+
     /// Sort the values in a custom list's order.
     pub fn by_list(mut self, list: &[String]) -> Self {
         self.list = Some(list.into());
@@ -90,7 +110,10 @@ impl SortKey {
 
     /// Whether the key sorts on how the cells look, not on what they hold.
     const fn on_look(&self) -> bool {
-        self.color.is_some() || self.font_color.is_some() || self.icon.is_some()
+        self.color.is_some()
+            || self.font_color.is_some()
+            || self.icon.is_some()
+            || self.plain.is_some()
     }
 }
 
@@ -173,15 +196,15 @@ impl SortUndo {
 }
 
 /// A cell's value reduced to what sorting compares: Excel orders numbers
-/// before text (ignoring case), then pictures, then FALSE, TRUE, then errors (all equal).
+/// before text ([`crate::collation`]), then pictures, then FALSE, TRUE, then errors (all equal).
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum SortValue {
     /// An entry of the key's custom list, by its place in the list.
     Listed(usize),
     Number(f64),
-    /// The text lower-cased, and as written when case matters.
-    Text(String, Option<String>),
-    /// A picture in the cell, by its label lower-cased.
+    /// The text, and whether case matters.
+    Text(String, bool),
+    /// A picture in the cell, by its label.
     Picture(String),
     Bool(bool),
     Error,
@@ -197,10 +220,10 @@ impl SortValue {
     pub(super) fn of_case(value: &CellValue, case_sensitive: bool) -> Self {
         match value {
             CellValue::Number(n) => Self::Number(*n),
-            CellValue::Text(t) => Self::Text(t.to_lowercase(), case_sensitive.then(|| t.clone())),
+            CellValue::Text(t) => Self::Text(t.clone(), case_sensitive),
             CellValue::Bool(b) => Self::Bool(*b),
             CellValue::Error(_) => Self::Error,
-            CellValue::Picture(p) => Self::Picture(p.label().to_lowercase()),
+            CellValue::Picture(p) => Self::Picture(p.label().to_owned()),
         }
     }
 
@@ -220,12 +243,11 @@ impl SortValue {
         match (self, other) {
             (Self::Listed(a), Self::Listed(b)) => a.cmp(b),
             (Self::Number(a), Self::Number(b)) => a.total_cmp(b),
-            (Self::Text(a, ra), Self::Text(b, rb)) => a.cmp(b).then_with(|| match (ra, rb) {
+            (Self::Text(a, case), Self::Text(b, _)) => compare_texts(a, b).then_with(|| {
                 // Same letters: lower case first, so `a` before `A`.
-                (Some(ra), Some(rb)) => rb.cmp(ra),
-                _ => Ordering::Equal,
+                if *case { b.cmp(a) } else { Ordering::Equal }
             }),
-            (Self::Picture(a), Self::Picture(b)) => a.cmp(b),
+            (Self::Picture(a), Self::Picture(b)) => compare_texts(a, b),
             (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
             _ => self.rank().cmp(&other.rank()),
         }
@@ -427,11 +449,20 @@ impl Book {
         if key.on_look() {
             // The chosen colour or icon ranks first; the others after it.
             let same = |a: Option<Color>, b: Color| a.is_some_and(|a| a.to_rgb() == b.to_rgb());
-            let style = self.style_at(eval.sheet, at);
-            let matches = match (key.color, key.font_color, key.icon) {
-                (Some(fill), ..) => same(style.shown_fill(), fill),
-                (None, Some(font), _) => same(style.font_color, font),
-                (None, None, icon) => self.conditional_look(eval, at).and_then(|l| l.icon) == icon,
+            let icon = || self.conditional_look(eval, at).and_then(|l| l.icon);
+            let (fill, font) = self.shown_colors(eval, at);
+            let matches = if let Some(part) = key.plain {
+                match part {
+                    LookPart::Fill => fill.is_none(),
+                    LookPart::Font => font.is_none(),
+                    LookPart::Icon => icon().is_none(),
+                }
+            } else {
+                match (key.color, key.font_color) {
+                    (Some(color), _) => same(fill, color),
+                    (None, Some(color)) => same(font, color),
+                    (None, None) => icon() == key.icon,
+                }
             };
             return Some(SortValue::Number(if matches { 0. } else { 1. }));
         }
@@ -514,7 +545,7 @@ impl Book {
             let addr = Addr { sheet, at: to };
             let rows = i64::from(to.row) - i64::from(from.row);
             let shift = |src: &str| formula::shift_references(src, rows, 0);
-            let shifted = match cell.to_input() {
+            let shifted = match cell.unformatted_input() {
                 // One zcel cannot read moves as text, with its value.
                 CellInput::Kept(kept) => {
                     Some(CellInput::Kept(kept.moved(shift(&kept.formula), rows, 0)))

@@ -31,7 +31,7 @@ use gpui::{A11ySubtreeBuilder, AnyElement, Context, IntoElement, Styled, Window,
 use zcel_core::{CellRange, CellRef, MAX_COLS, MAX_ROWS, PaneId, column_name};
 
 use super::Workbook;
-use crate::state::GridState;
+use crate::state::{GridState, Picked, Reach};
 
 /// Left, top, right, bottom in the window, in logical pixels.
 pub(super) type Bounds = (f32, f32, f32, f32);
@@ -389,6 +389,14 @@ impl Workbook {
                         window.on_a11y_action(id, action, move |_, window, cx| {
                             workbook
                                 .update(cx, |this, cx| {
+                                    // A dialog's box may ask for the cell;
+                                    // the grid waits behind it otherwise.
+                                    let picked = Picked::Cell(at);
+                                    if action == Action::Click
+                                        && this.pick_on_sheet(picked, Reach::New, window, cx)
+                                    {
+                                        return;
+                                    }
                                     // The grid waits behind a dialog, and for no
                                     // calculation.
                                     if this.press_waits_for_part(

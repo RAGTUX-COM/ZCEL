@@ -55,7 +55,8 @@ impl GridState {
     /// The cells of the current sheet that `text` lists, as ranges, names
     /// and commas between them.
     pub fn scenario_ranges(&self, text: &str) -> Result<Vec<CellRange>, String> {
-        text.split(',')
+        let separators = [',', self.formula_locale.list_separator()];
+        text.split(separators)
             .map(|part| match self.cells_named(part)? {
                 (sheet, range) if sheet == self.sheet => Ok(range),
                 _ => Err(BAD_REFERENCE.to_owned()),

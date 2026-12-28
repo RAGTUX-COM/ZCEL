@@ -1,0 +1,677 @@
+# Widths in device pixels Excel 365 fits columns to at 175 % (168 dpi,
+# Aptos Narrow 11 as the default font), measured on 2026-12-28 over COM with
+# AutoFit. letter: font, face, letter, advance in 2048ths of the em. font:
+# its ascent in 2048ths. line: font, points, height of a line. col: font,
+# face, points, angle, text, width.
+letter	Calibri	bold	 	463
+letter	Calibri	bold	.	547
+letter	Calibri	bold	0	1038
+letter	Calibri	bold	1	1038
+letter	Calibri	bold	2	1038
+letter	Calibri	bold	3	1038
+letter	Calibri	bold	4	1038
+letter	Calibri	bold	5	1038
+letter	Calibri	bold	6	1038
+letter	Calibri	bold	7	1038
+letter	Calibri	bold	H	1292
+letter	Calibri	bold	L	866
+letter	Calibri	bold	Q	1405
+letter	Calibri	bold	W	1856
+letter	Calibri	bold	a	1011
+letter	Calibri	bold	d	1099
+letter	Calibri	bold	e	1031
+letter	Calibri	bold	g	971
+letter	Calibri	bold	h	1099
+letter	Calibri	bold	i	503
+letter	Calibri	bold	l	503
+letter	Calibri	bold	n	1099
+letter	Calibri	bold	o	1101
+letter	Calibri	bold	r	728
+letter	Calibri	bold	t	710
+letter	Calibri	bold	u	1099
+letter	Calibri	bold	x	941
+letter	Calibri	italic	 	463
+letter	Calibri	italic	.	517
+letter	Calibri	italic	0	1038
+letter	Calibri	italic	1	1038
+letter	Calibri	italic	2	1038
+letter	Calibri	italic	3	1038
+letter	Calibri	italic	4	1038
+letter	Calibri	italic	5	1038
+letter	Calibri	italic	6	1038
+letter	Calibri	italic	7	1038
+letter	Calibri	italic	H	1276
+letter	Calibri	italic	L	861
+letter	Calibri	italic	Q	1360
+letter	Calibri	italic	W	1823
+letter	Calibri	italic	a	1053
+letter	Calibri	italic	d	1053
+letter	Calibri	italic	e	978
+letter	Calibri	italic	g	1053
+letter	Calibri	italic	h	1053
+letter	Calibri	italic	i	470
+letter	Calibri	italic	l	470
+letter	Calibri	italic	n	1053
+letter	Calibri	italic	o	1051
+letter	Calibri	italic	r	702
+letter	Calibri	italic	t	686
+letter	Calibri	italic	u	1053
+letter	Calibri	italic	x	887
+letter	Calibri	plain	 	463
+letter	Calibri	plain	.	517
+letter	Calibri	plain	0	1038
+letter	Calibri	plain	1	1038
+letter	Calibri	plain	2	1038
+letter	Calibri	plain	3	1038
+letter	Calibri	plain	4	1038
+letter	Calibri	plain	5	1038
+letter	Calibri	plain	6	1038
+letter	Calibri	plain	7	1038
+letter	Calibri	plain	H	1276
+letter	Calibri	plain	L	861
+letter	Calibri	plain	Q	1378
+letter	Calibri	plain	W	1822
+letter	Calibri	plain	a	981
+letter	Calibri	plain	d	1076
+letter	Calibri	plain	e	1019
+letter	Calibri	plain	g	964
+letter	Calibri	plain	h	1076
+letter	Calibri	plain	i	470
+letter	Calibri	plain	l	470
+letter	Calibri	plain	n	1076
+letter	Calibri	plain	o	1080
+letter	Calibri	plain	r	714
+letter	Calibri	plain	t	686
+letter	Calibri	plain	u	1076
+letter	Calibri	plain	x	887
+letter	Courier New	bold	 	1229
+letter	Courier New	bold	.	1229
+letter	Courier New	bold	0	1229
+letter	Courier New	bold	1	1229
+letter	Courier New	bold	2	1229
+letter	Courier New	bold	3	1229
+letter	Courier New	bold	4	1229
+letter	Courier New	bold	5	1229
+letter	Courier New	bold	6	1229
+letter	Courier New	bold	7	1229
+letter	Courier New	bold	H	1229
+letter	Courier New	bold	L	1229
+letter	Courier New	bold	Q	1229
+letter	Courier New	bold	W	1229
+letter	Courier New	bold	a	1229
+letter	Courier New	bold	d	1229
+letter	Courier New	bold	e	1229
+letter	Courier New	bold	g	1229
+letter	Courier New	bold	h	1229
+letter	Courier New	bold	i	1229
+letter	Courier New	bold	l	1229
+letter	Courier New	bold	n	1229
+letter	Courier New	bold	o	1229
+letter	Courier New	bold	r	1229
+letter	Courier New	bold	t	1229
+letter	Courier New	bold	u	1229
+letter	Courier New	bold	x	1229
+letter	Courier New	italic	 	1229
+letter	Courier New	italic	.	1229
+letter	Courier New	italic	0	1229
+letter	Courier New	italic	1	1229
+letter	Courier New	italic	2	1229
+letter	Courier New	italic	3	1229
+letter	Courier New	italic	4	1229
+letter	Courier New	italic	5	1229
+letter	Courier New	italic	6	1229
+letter	Courier New	italic	7	1229
+letter	Courier New	italic	H	1229
+letter	Courier New	italic	L	1229
+letter	Courier New	italic	Q	1229
+letter	Courier New	italic	W	1229
+letter	Courier New	italic	a	1229
+letter	Courier New	italic	d	1229
+letter	Courier New	italic	e	1229
+letter	Courier New	italic	g	1229
+letter	Courier New	italic	h	1229
+letter	Courier New	italic	i	1229
+letter	Courier New	italic	l	1229
+letter	Courier New	italic	n	1229
+letter	Courier New	italic	o	1229
+letter	Courier New	italic	r	1229
+letter	Courier New	italic	t	1229
+letter	Courier New	italic	u	1229
+letter	Courier New	italic	x	1229
+letter	Courier New	plain	 	1229
+letter	Courier New	plain	.	1229
+letter	Courier New	plain	0	1229
+letter	Courier New	plain	1	1229
+letter	Courier New	plain	2	1229
+letter	Courier New	plain	3	1229
+letter	Courier New	plain	4	1229
+letter	Courier New	plain	5	1229
+letter	Courier New	plain	6	1229
+letter	Courier New	plain	7	1229
+letter	Courier New	plain	H	1229
+letter	Courier New	plain	L	1229
+letter	Courier New	plain	Q	1229
+letter	Courier New	plain	W	1229
+letter	Courier New	plain	a	1229
+letter	Courier New	plain	d	1229
+letter	Courier New	plain	e	1229
+letter	Courier New	plain	g	1229
+letter	Courier New	plain	h	1229
+letter	Courier New	plain	i	1229
+letter	Courier New	plain	l	1229
+letter	Courier New	plain	n	1229
+letter	Courier New	plain	o	1229
+letter	Courier New	plain	r	1229
+letter	Courier New	plain	t	1229
+letter	Courier New	plain	u	1229
+letter	Courier New	plain	x	1229
+letter	Segoe UI	bold	 	565
+letter	Segoe UI	bold	.	555
+letter	Segoe UI	bold	0	1178
+letter	Segoe UI	bold	1	1178
+letter	Segoe UI	bold	2	1178
+letter	Segoe UI	bold	3	1178
+letter	Segoe UI	bold	4	1178
+letter	Segoe UI	bold	5	1178
+letter	Segoe UI	bold	6	1178
+letter	Segoe UI	bold	7	1178
+letter	Segoe UI	bold	H	1569
+letter	Segoe UI	bold	L	1047
+letter	Segoe UI	bold	Q	1553
+letter	Segoe UI	bold	W	2058
+letter	Segoe UI	bold	a	1102
+letter	Segoe UI	bold	d	1268
+letter	Segoe UI	bold	e	1108
+letter	Segoe UI	bold	g	1268
+letter	Segoe UI	bold	h	1233
+letter	Segoe UI	bold	i	582
+letter	Segoe UI	bold	l	582
+letter	Segoe UI	bold	n	1239
+letter	Segoe UI	bold	o	1252
+letter	Segoe UI	bold	r	815
+letter	Segoe UI	bold	t	797
+letter	Segoe UI	bold	u	1239
+letter	Segoe UI	bold	x	1131
+letter	Segoe UI	italic	 	563
+letter	Segoe UI	italic	.	446
+letter	Segoe UI	italic	0	1104
+letter	Segoe UI	italic	1	1104
+letter	Segoe UI	italic	2	1104
+letter	Segoe UI	italic	3	1104
+letter	Segoe UI	italic	4	1104
+letter	Segoe UI	italic	5	1104
+letter	Segoe UI	italic	6	1104
+letter	Segoe UI	italic	7	1104
+letter	Segoe UI	italic	H	1450
+letter	Segoe UI	italic	L	948
+letter	Segoe UI	italic	Q	1544
+letter	Segoe UI	italic	W	1903
+letter	Segoe UI	italic	a	1110
+letter	Segoe UI	italic	d	1110
+letter	Segoe UI	italic	e	997
+letter	Segoe UI	italic	g	1110
+letter	Segoe UI	italic	h	1141
+letter	Segoe UI	italic	i	530
+letter	Segoe UI	italic	l	530
+letter	Segoe UI	italic	n	1151
+letter	Segoe UI	italic	o	1096
+letter	Segoe UI	italic	r	727
+letter	Segoe UI	italic	t	662
+letter	Segoe UI	italic	u	1143
+letter	Segoe UI	italic	x	932
+letter	Segoe UI	plain	 	561
+letter	Segoe UI	plain	.	444
+letter	Segoe UI	plain	0	1104
+letter	Segoe UI	plain	1	1104
+letter	Segoe UI	plain	2	1104
+letter	Segoe UI	plain	3	1104
+letter	Segoe UI	plain	4	1104
+letter	Segoe UI	plain	5	1104
+letter	Segoe UI	plain	6	1104
+letter	Segoe UI	plain	7	1104
+letter	Segoe UI	plain	H	1454
+letter	Segoe UI	plain	L	964
+letter	Segoe UI	plain	Q	1544
+letter	Segoe UI	plain	W	1913
+letter	Segoe UI	plain	a	1042
+letter	Segoe UI	plain	d	1206
+letter	Segoe UI	plain	e	1071
+letter	Segoe UI	plain	g	1206
+letter	Segoe UI	plain	h	1159
+letter	Segoe UI	plain	i	496
+letter	Segoe UI	plain	l	496
+letter	Segoe UI	plain	n	1159
+letter	Segoe UI	plain	o	1200
+letter	Segoe UI	plain	r	712
+letter	Segoe UI	plain	t	694
+letter	Segoe UI	plain	u	1159
+letter	Segoe UI	plain	x	940
+font	Calibri	1950
+font	Courier New	1705
+font	Segoe UI	2210
+line	Calibri	8	25
+line	Calibri	11	34
+line	Calibri	14	43
+line	Calibri	20	61
+line	Courier New	8	25
+line	Courier New	11	34
+line	Courier New	14	43
+line	Courier New	20	61
+line	Segoe UI	8	27
+line	Segoe UI	11	40
+line	Segoe UI	14	49
+line	Segoe UI	20	66
+col	Calibri	plain	8	0	l	13
+col	Calibri	plain	8	0	Head	49
+col	Calibri	plain	8	0	Quarter	70
+col	Calibri	plain	8	0	1234567.5	94
+col	Calibri	plain	8	0	Long heading text 2024	189
+col	Calibri	plain	8	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	700
+col	Calibri	bold	8	0	l	14
+col	Calibri	bold	8	0	Head	50
+col	Calibri	bold	8	0	Quarter	72
+col	Calibri	bold	8	0	1234567.5	94
+col	Calibri	bold	8	0	Long heading text 2024	195
+col	Calibri	bold	8	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	700
+col	Calibri	italic	8	0	l	19
+col	Calibri	italic	8	0	Head	56
+col	Calibri	italic	8	0	Quarter	77
+col	Calibri	italic	8	0	1234567.5	100
+col	Calibri	italic	8	0	Long heading text 2024	198
+col	Calibri	italic	8	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	706
+col	Calibri	plain	11	0	l	17
+col	Calibri	plain	11	0	Head	66
+col	Calibri	plain	11	0	Quarter	95
+col	Calibri	plain	11	0	1234567.5	122
+col	Calibri	plain	11	0	Long heading text 2024	261
+col	Calibri	plain	11	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	946
+col	Calibri	bold	11	0	l	17
+col	Calibri	bold	11	0	Head	67
+col	Calibri	bold	11	0	Quarter	96
+col	Calibri	bold	11	0	1234567.5	122
+col	Calibri	bold	11	0	Long heading text 2024	263
+col	Calibri	bold	11	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	987
+col	Calibri	italic	11	0	l	27
+col	Calibri	italic	11	0	Head	75
+col	Calibri	italic	11	0	Quarter	103
+col	Calibri	italic	11	0	1234567.5	132
+col	Calibri	italic	11	0	Long heading text 2024	267
+col	Calibri	italic	11	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	956
+col	Calibri	plain	14	0	l	21
+col	Calibri	plain	14	0	Head	83
+col	Calibri	plain	14	0	Quarter	119
+col	Calibri	plain	14	0	1234567.5	157
+col	Calibri	plain	14	0	Long heading text 2024	329
+col	Calibri	plain	14	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1193
+col	Calibri	bold	14	0	l	21
+col	Calibri	bold	14	0	Head	85
+col	Calibri	bold	14	0	Quarter	122
+col	Calibri	bold	14	0	1234567.5	158
+col	Calibri	bold	14	0	Long heading text 2024	337
+col	Calibri	bold	14	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1234
+col	Calibri	italic	14	0	l	33
+col	Calibri	italic	14	0	Head	96
+col	Calibri	italic	14	0	Quarter	130
+col	Calibri	italic	14	0	1234567.5	169
+col	Calibri	italic	14	0	Long heading text 2024	344
+col	Calibri	italic	14	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1205
+col	Calibri	plain	20	0	l	26
+col	Calibri	plain	20	0	Head	115
+col	Calibri	plain	20	0	Quarter	166
+col	Calibri	plain	20	0	1234567.5	220
+col	Calibri	plain	20	0	Long heading text 2024	471
+col	Calibri	plain	20	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1725
+col	Calibri	bold	20	0	l	27
+col	Calibri	bold	20	0	Head	117
+col	Calibri	bold	20	0	Quarter	169
+col	Calibri	bold	20	0	1234567.5	221
+col	Calibri	bold	20	0	Long heading text 2024	476
+col	Calibri	bold	20	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1766
+col	Calibri	italic	20	0	l	44
+col	Calibri	italic	20	0	Head	132
+col	Calibri	italic	20	0	Quarter	183
+col	Calibri	italic	20	0	1234567.5	239
+col	Calibri	italic	20	0	Long heading text 2024	487
+col	Calibri	italic	20	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1743
+col	Calibri	plain	36	0	l	44
+col	Calibri	plain	36	0	Head	204
+col	Calibri	plain	36	0	Quarter	297
+col	Calibri	plain	36	0	1234567.5	395
+col	Calibri	plain	36	0	Long heading text 2024	837
+col	Calibri	plain	36	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	3080
+col	Calibri	bold	36	0	l	46
+col	Calibri	bold	36	0	Head	207
+col	Calibri	bold	36	0	Quarter	303
+col	Calibri	bold	36	0	1234567.5	396
+col	Calibri	bold	36	0	Long heading text 2024	851
+col	Calibri	bold	36	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	3121
+col	Calibri	italic	36	0	l	76
+col	Calibri	italic	36	0	Head	236
+col	Calibri	italic	36	0	Quarter	328
+col	Calibri	italic	36	0	1234567.5	427
+col	Calibri	italic	36	0	Long heading text 2024	869
+col	Calibri	italic	36	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	3113
+col	Segoe UI	plain	8	0	l	14
+col	Segoe UI	plain	8	0	Head	53
+col	Segoe UI	plain	8	0	Quarter	74
+col	Segoe UI	plain	8	0	1234567.5	93
+col	Segoe UI	plain	8	0	Long heading text 2024	207
+col	Segoe UI	plain	8	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	740
+col	Segoe UI	bold	8	0	l	14
+col	Segoe UI	bold	8	0	Head	56
+col	Segoe UI	bold	8	0	Quarter	78
+col	Segoe UI	bold	8	0	1234567.5	102
+col	Segoe UI	bold	8	0	Long heading text 2024	223
+col	Segoe UI	bold	8	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	781
+col	Segoe UI	italic	8	0	l	22
+col	Segoe UI	italic	8	0	Head	59
+col	Segoe UI	italic	8	0	Quarter	81
+col	Segoe UI	italic	8	0	1234567.5	101
+col	Segoe UI	italic	8	0	Long heading text 2024	209
+col	Segoe UI	italic	8	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	748
+col	Segoe UI	plain	11	0	l	17
+col	Segoe UI	plain	11	0	Head	71
+col	Segoe UI	plain	11	0	Quarter	100
+col	Segoe UI	plain	11	0	1234567.5	129
+col	Segoe UI	plain	11	0	Long heading text 2024	285
+col	Segoe UI	plain	11	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	987
+col	Segoe UI	bold	11	0	l	18
+col	Segoe UI	bold	11	0	Head	75
+col	Segoe UI	bold	11	0	Quarter	105
+col	Segoe UI	bold	11	0	1234567.5	138
+col	Segoe UI	bold	11	0	Long heading text 2024	303
+col	Segoe UI	bold	11	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1069
+col	Segoe UI	italic	11	0	l	28
+col	Segoe UI	italic	11	0	Head	80
+col	Segoe UI	italic	11	0	Quarter	109
+col	Segoe UI	italic	11	0	1234567.5	139
+col	Segoe UI	italic	11	0	Long heading text 2024	288
+col	Segoe UI	italic	11	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	997
+col	Segoe UI	plain	14	0	l	21
+col	Segoe UI	plain	14	0	Head	89
+col	Segoe UI	plain	14	0	Quarter	124
+col	Segoe UI	plain	14	0	1234567.5	164
+col	Segoe UI	plain	14	0	Long heading text 2024	361
+col	Segoe UI	plain	14	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1274
+col	Segoe UI	bold	14	0	l	22
+col	Segoe UI	bold	14	0	Head	94
+col	Segoe UI	bold	14	0	Quarter	133
+col	Segoe UI	bold	14	0	1234567.5	175
+col	Segoe UI	bold	14	0	Long heading text 2024	385
+col	Segoe UI	bold	14	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1356
+col	Segoe UI	italic	14	0	l	36
+col	Segoe UI	italic	14	0	Head	102
+col	Segoe UI	italic	14	0	Quarter	139
+col	Segoe UI	italic	14	0	1234567.5	179
+col	Segoe UI	italic	14	0	Long heading text 2024	369
+col	Segoe UI	italic	14	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1288
+col	Segoe UI	plain	20	0	l	28
+col	Segoe UI	plain	20	0	Head	127
+col	Segoe UI	plain	20	0	Quarter	177
+col	Segoe UI	plain	20	0	1234567.5	229
+col	Segoe UI	plain	20	0	Long heading text 2024	517
+col	Segoe UI	plain	20	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1808
+col	Segoe UI	bold	20	0	l	30
+col	Segoe UI	bold	20	0	Head	132
+col	Segoe UI	bold	20	0	Quarter	188
+col	Segoe UI	bold	20	0	1234567.5	248
+col	Segoe UI	bold	20	0	Long heading text 2024	546
+col	Segoe UI	bold	20	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1931
+col	Segoe UI	italic	20	0	l	49
+col	Segoe UI	italic	20	0	Head	143
+col	Segoe UI	italic	20	0	Quarter	196
+col	Segoe UI	italic	20	0	1234567.5	249
+col	Segoe UI	italic	20	0	Long heading text 2024	517
+col	Segoe UI	italic	20	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1829
+col	Segoe UI	plain	36	0	l	47
+col	Segoe UI	plain	36	0	Head	224
+col	Segoe UI	plain	36	0	Quarter	314
+col	Segoe UI	plain	36	0	1234567.5	410
+col	Segoe UI	plain	36	0	Long heading text 2024	916
+col	Segoe UI	plain	36	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	3205
+col	Segoe UI	bold	36	0	l	51
+col	Segoe UI	bold	36	0	Head	234
+col	Segoe UI	bold	36	0	Quarter	334
+col	Segoe UI	bold	36	0	1234567.5	439
+col	Segoe UI	bold	36	0	Long heading text 2024	977
+col	Segoe UI	bold	36	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	3324
+col	Segoe UI	italic	36	0	l	85
+col	Segoe UI	italic	36	0	Head	257
+col	Segoe UI	italic	36	0	Quarter	350
+col	Segoe UI	italic	36	0	1234567.5	446
+col	Segoe UI	italic	36	0	Long heading text 2024	931
+col	Segoe UI	italic	36	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	3241
+col	Courier New	plain	8	0	l	20
+col	Courier New	plain	8	0	Head	53
+col	Courier New	plain	8	0	Quarter	86
+col	Courier New	plain	8	0	1234567.5	108
+col	Courier New	plain	8	0	Long heading text 2024	253
+col	Courier New	plain	8	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	455
+col	Courier New	bold	8	0	l	20
+col	Courier New	bold	8	0	Head	53
+col	Courier New	bold	8	0	Quarter	86
+col	Courier New	bold	8	0	1234567.5	108
+col	Courier New	bold	8	0	Long heading text 2024	253
+col	Courier New	bold	8	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	455
+col	Courier New	italic	8	0	l	26
+col	Courier New	italic	8	0	Head	59
+col	Courier New	italic	8	0	Quarter	92
+col	Courier New	italic	8	0	1234567.5	114
+col	Courier New	italic	8	0	Long heading text 2024	259
+col	Courier New	italic	8	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	461
+col	Courier New	plain	11	0	l	27
+col	Courier New	plain	11	0	Head	75
+col	Courier New	plain	11	0	Quarter	123
+col	Courier New	plain	11	0	1234567.5	155
+col	Courier New	plain	11	0	Long heading text 2024	367
+col	Courier New	plain	11	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	661
+col	Courier New	bold	11	0	l	27
+col	Courier New	bold	11	0	Head	75
+col	Courier New	bold	11	0	Quarter	123
+col	Courier New	bold	11	0	1234567.5	155
+col	Courier New	bold	11	0	Long heading text 2024	367
+col	Courier New	bold	11	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	661
+col	Courier New	italic	11	0	l	35
+col	Courier New	italic	11	0	Head	83
+col	Courier New	italic	11	0	Quarter	131
+col	Courier New	italic	11	0	1234567.5	163
+col	Courier New	italic	11	0	Long heading text 2024	375
+col	Courier New	italic	11	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	669
+col	Courier New	plain	14	0	l	33
+col	Courier New	plain	14	0	Head	93
+col	Courier New	plain	14	0	Quarter	153
+col	Courier New	plain	14	0	1234567.5	194
+col	Courier New	plain	14	0	Long heading text 2024	459
+col	Courier New	plain	14	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	826
+col	Courier New	bold	14	0	l	33
+col	Courier New	bold	14	0	Head	93
+col	Courier New	bold	14	0	Quarter	153
+col	Courier New	bold	14	0	1234567.5	194
+col	Courier New	bold	14	0	Long heading text 2024	459
+col	Courier New	bold	14	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	826
+col	Courier New	italic	14	0	l	43
+col	Courier New	italic	14	0	Head	103
+col	Courier New	italic	14	0	Quarter	163
+col	Courier New	italic	14	0	1234567.5	204
+col	Courier New	italic	14	0	Long heading text 2024	469
+col	Courier New	italic	14	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	836
+col	Courier New	plain	20	0	l	45
+col	Courier New	plain	20	0	Head	129
+col	Courier New	plain	20	0	Quarter	214
+col	Courier New	plain	20	0	1234567.5	271
+col	Courier New	plain	20	0	Long heading text 2024	642
+col	Courier New	plain	20	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1156
+col	Courier New	bold	20	0	l	45
+col	Courier New	bold	20	0	Head	129
+col	Courier New	bold	20	0	Quarter	214
+col	Courier New	bold	20	0	1234567.5	271
+col	Courier New	bold	20	0	Long heading text 2024	642
+col	Courier New	bold	20	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1156
+col	Courier New	italic	20	0	l	61
+col	Courier New	italic	20	0	Head	145
+col	Courier New	italic	20	0	Quarter	230
+col	Courier New	italic	20	0	1234567.5	288
+col	Courier New	italic	20	0	Long heading text 2024	659
+col	Courier New	italic	20	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	1172
+col	Courier New	plain	36	0	l	79
+col	Courier New	plain	36	0	Head	230
+col	Courier New	plain	36	0	Quarter	383
+col	Courier New	plain	36	0	1234567.5	485
+col	Courier New	plain	36	0	Long heading text 2024	1148
+col	Courier New	plain	36	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	2065
+col	Courier New	bold	36	0	l	79
+col	Courier New	bold	36	0	Head	230
+col	Courier New	bold	36	0	Quarter	383
+col	Courier New	bold	36	0	1234567.5	485
+col	Courier New	bold	36	0	Long heading text 2024	1148
+col	Courier New	bold	36	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	2065
+col	Courier New	italic	36	0	l	105
+col	Courier New	italic	36	0	Head	257
+col	Courier New	italic	36	0	Quarter	409
+col	Courier New	italic	36	0	1234567.5	511
+col	Courier New	italic	36	0	Long heading text 2024	1174
+col	Courier New	italic	36	0	WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW	2091
+col	Calibri	plain	11	5	l	20
+col	Calibri	plain	11	5	Quarter	98
+col	Calibri	plain	11	5	Long heading text 2024	263
+col	Calibri	plain	11	15	l	26
+col	Calibri	plain	11	15	Quarter	101
+col	Calibri	plain	11	15	Long heading text 2024	261
+col	Calibri	plain	11	30	l	33
+col	Calibri	plain	11	30	Quarter	101
+col	Calibri	plain	11	30	Long heading text 2024	245
+col	Calibri	plain	11	45	l	39
+col	Calibri	plain	11	45	Quarter	94
+col	Calibri	plain	11	45	Long heading text 2024	211
+col	Calibri	plain	11	60	l	43
+col	Calibri	plain	11	60	Quarter	82
+col	Calibri	plain	11	60	Long heading text 2024	164
+col	Calibri	plain	11	75	l	45
+col	Calibri	plain	11	75	Quarter	66
+col	Calibri	plain	11	75	Long heading text 2024	108
+col	Calibri	plain	11	85	l	45
+col	Calibri	plain	11	85	Quarter	52
+col	Calibri	plain	11	85	Long heading text 2024	66
+col	Calibri	plain	11	90	l	44
+col	Calibri	plain	11	90	Quarter	44
+col	Calibri	plain	11	90	Long heading text 2024	44
+col	Calibri	plain	11	-30	l	33
+col	Calibri	plain	11	-30	Quarter	101
+col	Calibri	plain	11	-30	Long heading text 2024	245
+col	Calibri	plain	11	-45	l	39
+col	Calibri	plain	11	-45	Quarter	94
+col	Calibri	plain	11	-45	Long heading text 2024	211
+col	Calibri	plain	11	-90	l	44
+col	Calibri	plain	11	-90	Quarter	44
+col	Calibri	plain	11	-90	Long heading text 2024	44
+col	Calibri	plain	11	stacked	l	43
+col	Calibri	plain	11	stacked	Quarter	43
+col	Calibri	plain	11	stacked	Long heading text 2024	43
+col	Calibri	plain	20	5	l	31
+col	Calibri	plain	20	5	Quarter	172
+col	Calibri	plain	20	5	Long heading text 2024	475
+col	Calibri	plain	20	15	l	41
+col	Calibri	plain	20	15	Quarter	178
+col	Calibri	plain	20	15	Long heading text 2024	471
+col	Calibri	plain	20	30	l	55
+col	Calibri	plain	20	30	Quarter	177
+col	Calibri	plain	20	30	Long heading text 2024	441
+col	Calibri	plain	20	45	l	66
+col	Calibri	plain	20	45	Quarter	165
+col	Calibri	plain	20	45	Long heading text 2024	380
+col	Calibri	plain	20	60	l	73
+col	Calibri	plain	20	60	Quarter	143
+col	Calibri	plain	20	60	Long heading text 2024	296
+col	Calibri	plain	20	75	l	77
+col	Calibri	plain	20	75	Quarter	113
+col	Calibri	plain	20	75	Long heading text 2024	191
+col	Calibri	plain	20	85	l	77
+col	Calibri	plain	20	85	Quarter	89
+col	Calibri	plain	20	85	Long heading text 2024	115
+col	Calibri	plain	20	90	l	75
+col	Calibri	plain	20	90	Quarter	75
+col	Calibri	plain	20	90	Long heading text 2024	75
+col	Calibri	plain	20	-30	l	55
+col	Calibri	plain	20	-30	Quarter	177
+col	Calibri	plain	20	-30	Long heading text 2024	441
+col	Calibri	plain	20	-45	l	66
+col	Calibri	plain	20	-45	Quarter	165
+col	Calibri	plain	20	-45	Long heading text 2024	380
+col	Calibri	plain	20	-90	l	75
+col	Calibri	plain	20	-90	Quarter	75
+col	Calibri	plain	20	-90	Long heading text 2024	75
+col	Calibri	plain	20	stacked	l	74
+col	Calibri	plain	20	stacked	Quarter	74
+col	Calibri	plain	20	stacked	Long heading text 2024	74
+col	Courier New	plain	11	5	l	30
+col	Courier New	plain	11	5	Quarter	126
+col	Courier New	plain	11	5	Long heading text 2024	369
+col	Courier New	plain	11	15	l	35
+col	Courier New	plain	11	15	Quarter	128
+col	Courier New	plain	11	15	Long heading text 2024	364
+col	Courier New	plain	11	30	l	42
+col	Courier New	plain	11	30	Quarter	125
+col	Courier New	plain	11	30	Long heading text 2024	337
+col	Courier New	plain	11	45	l	46
+col	Courier New	plain	11	45	Quarter	114
+col	Courier New	plain	11	45	Long heading text 2024	287
+col	Courier New	plain	11	60	l	48
+col	Courier New	plain	11	60	Quarter	96
+col	Courier New	plain	11	60	Long heading text 2024	217
+col	Courier New	plain	11	75	l	48
+col	Courier New	plain	11	75	Quarter	73
+col	Courier New	plain	11	75	Long heading text 2024	135
+col	Courier New	plain	11	85	l	46
+col	Courier New	plain	11	85	Quarter	55
+col	Courier New	plain	11	85	Long heading text 2024	76
+col	Courier New	plain	11	90	l	44
+col	Courier New	plain	11	90	Quarter	44
+col	Courier New	plain	11	90	Long heading text 2024	44
+col	Courier New	plain	11	-30	l	42
+col	Courier New	plain	11	-30	Quarter	125
+col	Courier New	plain	11	-30	Long heading text 2024	337
+col	Courier New	plain	11	-45	l	46
+col	Courier New	plain	11	-45	Quarter	114
+col	Courier New	plain	11	-45	Long heading text 2024	287
+col	Courier New	plain	11	-90	l	44
+col	Courier New	plain	11	-90	Quarter	44
+col	Courier New	plain	11	-90	Long heading text 2024	44
+col	Courier New	plain	11	stacked	l	43
+col	Courier New	plain	11	stacked	Quarter	43
+col	Courier New	plain	11	stacked	Long heading text 2024	43
+col	Courier New	plain	20	5	l	50
+col	Courier New	plain	20	5	Quarter	219
+col	Courier New	plain	20	5	Long heading text 2024	645
+col	Courier New	plain	20	15	l	60
+col	Courier New	plain	20	15	Quarter	223
+col	Courier New	plain	20	15	Long heading text 2024	637
+col	Courier New	plain	20	30	l	72
+col	Courier New	plain	20	30	Quarter	218
+col	Courier New	plain	20	30	Long heading text 2024	589
+col	Courier New	plain	20	45	l	80
+col	Courier New	plain	20	45	Quarter	200
+col	Courier New	plain	20	45	Long heading text 2024	503
+col	Courier New	plain	20	60	l	84
+col	Courier New	plain	20	60	Quarter	168
+col	Courier New	plain	20	60	Long heading text 2024	382
+col	Courier New	plain	20	75	l	83
+col	Courier New	plain	20	75	Quarter	127
+col	Courier New	plain	20	75	Long heading text 2024	237
+col	Courier New	plain	20	85	l	80
+col	Courier New	plain	20	85	Quarter	95
+col	Courier New	plain	20	85	Long heading text 2024	131
+col	Courier New	plain	20	90	l	77
+col	Courier New	plain	20	90	Quarter	77
+col	Courier New	plain	20	90	Long heading text 2024	77
+col	Courier New	plain	20	-30	l	72
+col	Courier New	plain	20	-30	Quarter	218
+col	Courier New	plain	20	-30	Long heading text 2024	589
+col	Courier New	plain	20	-45	l	80
+col	Courier New	plain	20	-45	Quarter	200
+col	Courier New	plain	20	-45	Long heading text 2024	503
+col	Courier New	plain	20	-90	l	77
+col	Courier New	plain	20	-90	Quarter	77
+col	Courier New	plain	20	-90	Long heading text 2024	77
+col	Courier New	plain	20	stacked	l	76
+col	Courier New	plain	20	stacked	Quarter	76
+col	Courier New	plain	20	stacked	Long heading text 2024	76

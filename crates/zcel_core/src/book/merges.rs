@@ -187,7 +187,11 @@ impl Book {
             if *first != anchor {
                 let input = match self.untyped_input(sheet, *first) {
                     Some(input) => input,
-                    None => input.as_ref().into(),
+                    None => {
+                        let formula = self.is_formula(sheet, *first);
+                        let format = self.implied_format(sheet, *first).filter(|_| formula);
+                        CellInput::from(input.as_ref()).formatted(format.cloned())
+                    }
                 };
                 edits.push((sheet, *first, "".into()));
                 edits.push((sheet, anchor, input));

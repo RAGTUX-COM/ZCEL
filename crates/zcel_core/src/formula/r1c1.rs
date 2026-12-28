@@ -362,6 +362,47 @@ pub fn from_r1c1(src: &str, at: CellRef) -> String {
     A1Text::of(src, at).text
 }
 
+/// Formula text typed in A1 with what reads as a reference in R1C1 alone
+/// rewritten: Excel takes both in either style, `=R2C2` for `=$B$2` and
+/// `=C` for the formula's own column, as neither can be a name. A file with
+/// such a name in a formula it does not open. What A1 reads itself (`R5`,
+/// `C:C`) means that.
+pub fn from_either_style(src: &str, at: CellRef) -> String {
+    convert(src, at, &mut Vec::new(), true)
+}
+
+/// Whether the word is letters and then digits: a cell in A1.
+fn is_a1_cell(s: &[u8], i: usize, next: usize) -> bool {
+    let word = &s[i..next];
+    let letters = word.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    letters < word.len() && word[letters..].iter().all(u8::is_ascii_digit)
+}
+
+/// Whether the word of `s` from `i` to `next`, which R1C1 reads as a
+/// reference, is one in A1: a cell (`R5`, `RC10`), or a column in `C:C` or
+/// `$A:R`. Before a `$` it is part of one too.
+fn is_a1(s: &[u8], i: usize, next: usize) -> bool {
+    let letters = s[i..next]
+        .iter()
+        .take_while(|b| b.is_ascii_alphabetic())
+        .count();
+    let digits = &s[i + letters..next];
+    if !digits.is_empty() {
+        return is_a1_cell(s, i, next);
+    }
+    let column_follows = || {
+        let rest = &s[next + 1..];
+        let rest = rest.strip_prefix(b"$").unwrap_or(rest);
+        let word = rest.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+        (1..=3).contains(&word) && !rest.get(word).is_some_and(|b| continues_name(*b))
+    };
+    match s.get(next) {
+        Some(b'$') => true,
+        Some(b':') if column_follows() => true,
+        _ => i > 0 && s[i - 1] == b':',
+    }
+}
+
 /// Formula text typed in R1C1 as it reads in A1, with which reference
 /// stands for which: what looks at an entry as it is typed reads the A1
 /// text and points back into what was typed.
@@ -377,7 +418,7 @@ impl A1Text {
     /// `src`, in R1C1, for a formula in `at`.
     pub fn of(src: &str, at: CellRef) -> Self {
         let mut references = Vec::new();
-        let text = convert(src, at, &mut references);
+        let text = convert(src, at, &mut references, false);
         Self { text, references }
     }
 
@@ -420,7 +461,13 @@ fn place<'a>(
     at - last.0 + last.1
 }
 
-fn convert(src: &str, at: CellRef, references: &mut Vec<(Range<usize>, Range<usize>)>) -> String {
+/// `either`: what A1 reads as a reference stays one.
+fn convert(
+    src: &str,
+    at: CellRef,
+    references: &mut Vec<(Range<usize>, Range<usize>)>,
+    either: bool,
+) -> String {
     let s = src.as_bytes();
     let bound = Bound::of(src);
     let mut out = String::with_capacity(src.len() + 8);
@@ -445,7 +492,7 @@ fn convert(src: &str, at: CellRef, references: &mut Vec<(Range<usize>, Range<usi
                     i += 1;
                     continue;
                 };
-                if bound.has(i, &src[i..next]) {
+                if bound.has(i, &src[i..next]) || either && is_a1(s, i, next) {
                     i = next;
                     inside = true;
                     continue;
@@ -457,6 +504,7 @@ fn convert(src: &str, at: CellRef, references: &mut Vec<(Range<usize>, Range<usi
                     .flatten()
                     .filter(|(second, end)| {
                         !bound.has(next + 1, &src[next + 1..*end])
+                            && !(either && is_a1_cell(s, next + 1, *end))
                             && second.row.is_some() == first.row.is_some()
                             && second.col.is_some() == first.col.is_some()
                     });
@@ -495,6 +543,38 @@ fn convert(src: &str, at: CellRef, references: &mut Vec<(Range<usize>, Range<usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What Excel makes of formulas typed in F20 in A1.
+    #[test]
+    fn r1c1_references_are_read_in_a1() {
+        let read = |src: &str| from_either_style(src, at("F20"));
+        for (typed, a1) in [
+            ("=R2C2+1", "=$B$2+1"),
+            ("=R*2", "=20:20*2"),
+            ("=C", "=F:F"),
+            ("=RC", "=F20"),
+            ("=R1C1", "=$A$1"),
+            ("=SUM(R[1]C:R[2]C)", "=SUM(F21:F22)"),
+            ("=SUM(R2C2:R5)", "=SUM($B$2:R5)"),
+            ("=sum(r[-1]c,c)", "=sum(F19,F:F)"),
+        ] {
+            assert_eq!(read(typed), a1, "{typed}");
+        }
+        for same in [
+            "=LET(c,A1,c*2)",
+            "=LAMBDA(r,r+1)(2)",
+            "=LET(r1c1,5,r1c1)",
+            "=R5+C5+RC5",
+            "=SUM(C:C,R:T,$C:$C,A:R,RC:RC)",
+            "=R$5+C$5+$R5+$C$5",
+            "=R!A1+'R'!C7",
+            "=Table1[C]&\"R C\"",
+            "=r_1*2+C.x+R(1)",
+            "=R1048577C1",
+        ] {
+            assert_eq!(read(same), same);
+        }
+    }
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()

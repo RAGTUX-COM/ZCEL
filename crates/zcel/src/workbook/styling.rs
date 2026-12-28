@@ -167,7 +167,7 @@ pub(super) fn set_zoom(zoom: f32) {
     ZOOM.with(|z| z.set(zoom));
 }
 
-fn zoom() -> f32 {
+pub(super) fn zoom() -> f32 {
     ZOOM.with(std::cell::Cell::get)
 }
 
@@ -194,6 +194,12 @@ fn book_font() -> (FontFamily, f32) {
     BOOK_FONT
         .with(std::cell::Cell::get)
         .unwrap_or_else(|| (DefaultFont::calibri().family, DEFAULT_FONT_POINTS))
+}
+
+/// [`book_font`], for what is kept by it.
+pub(super) fn book_font_key() -> (FontFamily, u32) {
+    let (family, points) = book_font();
+    (family, points.to_bits())
 }
 
 /// The size in points of text whose style has none.
@@ -557,6 +563,70 @@ pub(super) fn line_px(style: &CellStyle) -> f32 {
     metrics::row_px(font, points, metrics::PX_PER_POINT) * zoom()
 }
 
+pub(super) fn points(style: &CellStyle) -> f32 {
+    style
+        .font_size
+        .map_or_else(default_points, FontSize::points)
+}
+
+/// The height of a line of a cell's text in the pixels of a screen of
+/// `scale`, at 100 %: what Excel fits a row of turned text by.
+pub(super) fn device_line(style: &CellStyle, scale: f32) -> f32 {
+    let font = FONTS.with_borrow_mut(|fonts| fonts.metrics(named_family(style)));
+    metrics::row_px(font, points(style), metrics::PX_PER_POINT * scale)
+}
+
+/// The width of the widest digit of a cell's font in the pixels of a
+/// screen of `scale`, at 100 %.
+pub(super) fn device_digit(style: &CellStyle, scale: f32) -> f32 {
+    let font = FONTS.with_borrow_mut(|fonts| fonts.metrics(named_family(style)));
+    metrics::digit_px(font, points(style), scale)
+}
+
+/// How much wider than its letters a cell's text is for being italic, on
+/// each side, in the pixels of a screen of `scale`.
+pub(super) fn device_overhang(style: &CellStyle, scale: f32) -> f32 {
+    if !style.italic {
+        return 0.;
+    }
+    let font = FONTS.with_borrow_mut(|fonts| fonts.metrics(named_family(style)));
+    metrics::italic_overhang(font, points(style), metrics::PX_PER_POINT * scale)
+}
+
+/// Adds the letters of `text` and how far each advances in the pixels of
+/// a screen of `scale`, at 100 %: whole pixels of the font at a whole
+/// size, as GDI has them and Excel adds them up. A line break is as wide
+/// as the box fonts have for letters they lack, about half an em: Excel
+/// counts it so in text that does not wrap.
+pub(super) fn device_advances(
+    text: &str,
+    style: &CellStyle,
+    scale: f32,
+    out: &mut Vec<(char, f32)>,
+) {
+    let em = metrics::round(metrics::points_to_px(points(style)) * scale).max(1.);
+    let mut font = gpui::font(shown_family(style));
+    if style.bold {
+        font.weight = FontWeight::BOLD;
+    }
+    if style.italic {
+        font.style = FontStyle::Italic;
+    }
+    FONTS.with_borrow(|fonts| {
+        let system = fonts.system.as_ref();
+        let system = system.map(|system| (system, system.resolve_font(&font)));
+        out.extend(text.chars().map(|c| {
+            let known = system
+                .filter(|_| c != '\n')
+                .and_then(|(system, id)| system.advance(id, px(em), c).ok());
+            // A letter the font has not comes from another, most likely
+            // one of an em's width.
+            let wide = known.map_or(em, |a| f32::from(a.width));
+            (c, metrics::round(if c == '\n' { em * 0.507 } else { wide }))
+        }));
+    });
+}
+
 /// `el` with its text drawn in a cell's font and colour.
 pub(super) fn styled_text<E: Styled>(mut el: E, style: &CellStyle) -> E {
     el = el
@@ -803,9 +873,13 @@ pub(super) fn wrapped_block(style: &CellStyle, value: &CellValue) -> Div {
 /// Whether long text in a cell styled `style` runs on into the empty
 /// cells beside it. Wrapped text stays in its cell, shrunk text shrinks
 /// to its cell instead, and text with the Fill alignment is cut at its
-/// cell's edge, as in Excel.
+/// cell's edge, as in Excel. Turned text runs on by rules of its own
+/// (`turned.rs`).
 pub(super) fn spills(style: &CellStyle) -> bool {
-    !style.wraps() && !style.shrink && style.h_align != HAlign::Fill
+    !style.wraps()
+        && !style.shrink
+        && style.h_align != HAlign::Fill
+        && style.turn() == zcel_core::Rotation::None
 }
 
 /// How many times a cell `cell_width` pixels wide with the Fill

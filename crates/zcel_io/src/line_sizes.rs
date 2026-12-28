@@ -1,9 +1,10 @@
-//! Heights of rows, as the book has them. The writer rounds them to whole pixels of a 96 dpi screen and says someone set
-//! every height, after which Excel no longer fits the row to what is typed
-//! into it. This puts the book's own on the rows it wrote
+//! Heights of rows, as the book has them. The writer rounds them to whole
+//! pixels of a 96 dpi screen and says someone set every height, after which
+//! Excel no longer fits the row to what is typed into it. This puts the book's own on the rows it wrote
 //! (`outline::with_widths` does so for columns).
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use zcel_core::{Book, RowHeight, SheetId};
 
@@ -32,27 +33,37 @@ impl LineSizes {
         }
     }
 
+    /// Whether the generated worksheet part `xml` says anything else. A
+    /// large sheet that does not is better left as it is: packing it again
+    /// takes longer than all else a save does to it.
+    pub(crate) fn differ(&self, xml: &str) -> bool {
+        !self.rows.is_empty() || (self.default_tag(xml)).is_some_and(|(at, tag)| xml[at] != tag)
+    }
+
     /// A generated worksheet part with them.
     pub(crate) fn write(&self, xml: &str) -> String {
         let xml = self.write_rows(xml);
         self.write_default(xml)
     }
 
-    /// The height on `<sheetFormatPr>`, which the writer always writes.
+    /// `<sheetFormatPr>`, which the writer always writes, with the height,
+    /// and where it is.
+    fn default_tag(&self, xml: &str) -> Option<(Range<usize>, String)> {
+        let height = self.row?;
+        let start = xml.find("<sheetFormatPr")?;
+        let end = start + xml[start..].find('>')? + 1;
+        let mut tag = Tag::parse(&xml[start..end])?;
+        tag.set("defaultRowHeight", height.points.to_string());
+        if height.custom {
+            tag.set("customHeight", "1");
+        } else {
+            tag.remove("customHeight");
+        }
+        Some((start..end, tag.to_xml("")))
+    }
+
     fn write_default(&self, xml: String) -> String {
-        let element = self.row.and_then(|height| {
-            let start = xml.find("<sheetFormatPr")?;
-            let end = start + xml[start..].find('>')? + 1;
-            let mut tag = Tag::parse(&xml[start..end])?;
-            tag.set("defaultRowHeight", height.points.to_string());
-            if height.custom {
-                tag.set("customHeight", "1");
-            } else {
-                tag.remove("customHeight");
-            }
-            Some((start..end, tag.to_xml("")))
-        });
-        match element {
+        match self.default_tag(&xml) {
             Some((at, tag)) => format!("{}{tag}{}", &xml[..at.start], &xml[at.end..]),
             None => xml,
         }
@@ -128,6 +139,19 @@ impl LineSizes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A save of a million cells took 0.6 s longer while each sheet was
+    /// written again, heights or not.
+    #[test]
+    fn a_sheet_of_usual_heights_is_left_as_it_is() {
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        let written = r#"<worksheet><sheetFormatPr defaultRowHeight="15"/><sheetData/>"#;
+        assert!(!LineSizes::of(&book, sheet).differ(written));
+        assert!(LineSizes::of(&book, sheet).differ(&written.replace("15", "20.25")));
+        book.set_row_height(sheet, 3, Some(RowHeight::custom(30.)));
+        assert!(LineSizes::of(&book, sheet).differ(written));
+    }
 
     #[test]
     fn rows_get_their_own_heights() {

@@ -9,7 +9,7 @@ use super::dialog_field::{column, error_line, heading, row};
 use super::document::Notice;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, colors, dialog, widgets};
-use crate::state::SparklinePoint;
+use crate::state::{BoxStyle, SparklinePoint};
 
 actions!(
     zcel,
@@ -228,12 +228,15 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.dialog_field(
+        self.dialog_ref_field(
             TextTarget::Sparkline,
             name,
             d.text(field),
             d.current == field,
-            false,
+            match field {
+                0 => BoxStyle::CELLS.relative(),
+                _ => BoxStyle::CELLS,
+            },
             window,
             cx,
             move |this, _, cx| this.sparkline_edit_mut(cx, |d| d.focus_field(field)),

@@ -660,6 +660,44 @@ fn texts_of_filters_say_what_they_are() {
     }
 }
 
+/// A date a filter shows is written as Excel writes it: it refuses the
+/// whole workbook for a record that is four bytes shorter.
+#[test]
+fn dates_of_filters_are_as_long_as_excel_wants() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("excel-oracle/date-filters.xlsx");
+    let book = zcel_io::load(&from).unwrap().book;
+    let to = dir.path().join("a.xls");
+    zcel_io::save_as(&book, book.first_sheet(), &to, Some(&from)).unwrap();
+    let dates: Vec<Vec<u8>> = records(&to)
+        .into_iter()
+        .filter(|(kind, data)| *kind == 0x087F && data[12] != 6)
+        .map(|(_, data)| data[12..].to_vec())
+        .collect();
+    // All of 2024, a day of it and one second of a day.
+    for date in [
+        [
+            0xE8, 7, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        [
+            0xE8, 7, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0,
+        ],
+        [
+            0xE8, 7, 1, 0, 2, 0, 0, 0, 12, 0, 30, 0, 30, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0,
+        ],
+    ] {
+        assert!(dates.contains(&date.to_vec()), "{date:?} in {dates:?}");
+    }
+    let shown = |path: &Path| {
+        let sheet = part(path, "xl/worksheets/sheet6.xml");
+        let at = sheet.find("<filters").unwrap();
+        sheet[at..sheet.find("</filters>").unwrap()].to_owned()
+    };
+    let as_xlsx = dir.path().join("as.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &as_xlsx, Some(&from)).unwrap();
+    assert_eq!(shown(&there_and_back(&from, dir.path())), shown(&as_xlsx));
+}
+
 /// The streams and storages of a VBA project with their bytes: what is in a
 /// package's part, or in the storage of an .xls.
 fn project(path: &Path) -> Vec<(String, Vec<u8>)> {

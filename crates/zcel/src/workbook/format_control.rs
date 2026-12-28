@@ -4,12 +4,13 @@
 
 use gpui::{Context, Div, SharedString, Stateful, Window, actions, div, prelude::*, px};
 use zcel_core::control::{Checked, Control, ControlKind, Picks};
-use zcel_core::{Anchor, CellRange, CellRef, DrawingId, Follows, TextBuffer};
+use zcel_core::{Anchor, DrawingId, Follows, TextBuffer};
 
 use super::dialog_field::{disabled_choice, error_line, heading, labelled, row};
 use super::forms::Form;
 use super::text_input::TextTarget;
-use super::{Cancel, Confirm, Drag, Workbook, controls, dialog, widgets};
+use super::{Cancel, Confirm, Workbook, controls, dialog, widgets};
+use crate::state::BoxStyle;
 
 actions!(zcel, [FormatControl]);
 
@@ -110,8 +111,6 @@ pub(super) struct FormatControlDialog {
     page: Page,
     texts: [TextBuffer; 8],
     field: Field,
-    /// Where cells began to be pointed at.
-    pointed: CellRef,
     error: Option<&'static str>,
 }
 
@@ -136,30 +135,6 @@ impl FormatControlDialog {
     fn enter(&mut self, field: Field) {
         self.field = field;
         self.texts[field as usize].select_all();
-    }
-
-    pub(super) fn takes_cells(&self) -> bool {
-        self.typing() && matches!(self.field, Field::Link | Field::Range)
-    }
-
-    /// Puts the cells from where pointing began to `cell` in the current
-    /// box; a link is to one.
-    pub(super) fn point(&mut self, cell: CellRef, extend: bool) {
-        if !self.takes_cells() {
-            return;
-        }
-        if !extend || self.field == Field::Link {
-            self.pointed = cell;
-        }
-        let range = CellRange::new(self.pointed, cell);
-        let of = |at: CellRef| format!("${}${}", zcel_core::column_name(at.col), at.row + 1);
-        let text = if range.is_single() {
-            of(range.start)
-        } else {
-            format!("{}:{}", of(range.start), of(range.end))
-        };
-        self.error = None;
-        self.texts[self.field as usize] = TextBuffer::new(text);
     }
 
     /// The control as the boxes have it, or the box that is wrong and why.
@@ -224,11 +199,15 @@ impl Workbook {
             self.apply(cx, |_| {});
             return;
         }
+        let shown = |formula: &Option<String>| match formula {
+            Some(formula) => self.state.shown_reference(formula),
+            None => String::new(),
+        };
         let texts = Field::ALL.map(|field| {
             TextBuffer::new(match field.number(&mut control) {
                 Some(number) => number.to_string(),
-                None if field == Field::Link => control.link.clone().unwrap_or_default(),
-                None => control.range.clone().unwrap_or_default(),
+                None if field == Field::Link => shown(&control.link),
+                None => shown(&control.range),
             })
         });
         let first = Field::of(control.kind).first().copied();
@@ -239,7 +218,6 @@ impl Workbook {
             page: Page::Control,
             texts,
             field: Field::Link,
-            pointed: CellRef::new(0, 0),
             error: None,
         };
         if !form.has_control_tab() {
@@ -260,12 +238,6 @@ impl Workbook {
             f(d);
             cx.notify();
         }
-    }
-
-    /// A press on `cell`, or a drag to it, while the dialog is open.
-    pub(super) fn point_format_control(&mut self, cell: CellRef, cx: &mut Context<Self>) {
-        let extend = self.drag == Drag::Cells;
-        self.with_format_control(cx, |d| d.point(cell, extend));
     }
 
     fn apply_format_control(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -363,12 +335,12 @@ impl Workbook {
             let name = dialog::label(label);
             let (spoken, _) = controls::access_label(label);
             let el = self
-                .dialog_field(
+                .dialog_ref_field(
                     TextTarget::Form,
                     &spoken,
                     text,
                     d.field == field,
-                    false,
+                    matches!(field, Field::Link | Field::Range).then_some(BoxStyle::CELLS),
                     window,
                     cx,
                     move |this, _, cx| this.with_format_control(cx, |d| d.enter(field)),

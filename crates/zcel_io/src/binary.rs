@@ -475,6 +475,66 @@ mod tests {
         }
     }
 
+    /// Every byte of the records of PivotTables and of their cache turned
+    /// around, one at a time, in a small workbook: each `part` of four
+    /// takes its share, to run beside the others.
+    fn turn_pivot_bytes(part: usize) {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/xls-pivots/pivot-calc-item-formula.xls"
+        );
+        let whole = std::fs::read(path).unwrap();
+        let of_pivots = |kind: u16| {
+            matches!(kind, 0x0051 | 0x0052 | 0x00B0..=0x00B6 | 0x00C5..=0x00DC | 0x00E3
+                | 0x00F0..=0x00FB | 0x0100 | 0x0122 | 0x01B5 | 0x0802..=0x0810 | 0x0864)
+        };
+        let mut count = 0;
+        for stream in ["/Workbook", "/_SX_DB_CUR/0001"] {
+            let mut data = Vec::new();
+            let mut file = cfb::CompoundFile::open(std::io::Cursor::new(&whole[..])).unwrap();
+            let mut from = file.open_stream(stream).unwrap();
+            from.read_to_end(&mut data).unwrap();
+            let mut start = 0;
+            while let Some(head) = data.get(start..start + 4) {
+                let kind = u16::from_le_bytes([head[0], head[1]]);
+                let end = start + 4 + usize::from(u16::from_le_bytes([head[2], head[3]]));
+                for at in start..end.min(data.len()) {
+                    if stream == "/Workbook" && !of_pivots(kind) {
+                        break;
+                    }
+                    count += 1;
+                    if count % 4 == part {
+                        let mut data = data.clone();
+                        data[at] ^= 0xFF;
+                        try_it(&with_stream(&whole, stream, &data));
+                    }
+                }
+                start = end;
+            }
+        }
+        assert!(count > 1000, "{count}");
+    }
+
+    #[test]
+    fn turned_pivot_bytes_are_read_as_far_as_they_go_0() {
+        turn_pivot_bytes(0);
+    }
+
+    #[test]
+    fn turned_pivot_bytes_are_read_as_far_as_they_go_1() {
+        turn_pivot_bytes(1);
+    }
+
+    #[test]
+    fn turned_pivot_bytes_are_read_as_far_as_they_go_2() {
+        turn_pivot_bytes(2);
+    }
+
+    #[test]
+    fn turned_pivot_bytes_are_read_as_far_as_they_go_3() {
+        turn_pivot_bytes(3);
+    }
+
     /// Whatever is left of an .xls file is read here or refused.
     #[test]
     fn compound_files_without_a_workbook_are_refused() {

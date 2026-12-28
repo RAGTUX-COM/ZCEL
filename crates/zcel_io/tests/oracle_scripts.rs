@@ -249,6 +249,27 @@ fn a_private_desktop_is_the_only_allowance() {
     assert_eq!(that(makes), ["rundesk.ps1"]);
 }
 
+/// What `rundesk.ps1` is given for its script is read as arguments before it
+/// is run as PowerShell: a `;` in it once began a second command, a file
+/// Windows then asked about on the desktop of whoever was at the machine.
+/// `test-rundesk.ps1` tries what it refuses.
+#[test]
+fn arguments_for_a_private_desktop_run_nothing() {
+    let all = scripts();
+    let (_, code) = all.iter().find(|(name, _)| name == "rundesk.ps1").unwrap();
+    let order: Vec<usize> = [
+        "Parser]::ParseInput(\"& $what $ScriptArgs\"",
+        "-notin $allowed",
+        "'more than one command'",
+        "CreateDesktop($name",
+        "::Start($cmd",
+    ]
+    .iter()
+    .map(|part| code.find(part).unwrap_or_else(|| panic!("no {part}")))
+    .collect();
+    assert!(order.is_sorted(), "{order:?}");
+}
+
 /// The Excel a script starts is stopped however the script ends, and one
 /// that may hold several stops whatever is left.
 #[test]

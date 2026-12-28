@@ -53,7 +53,7 @@ fn round(n: f64) -> f64 {
 /// `serial` (in the 1900 system) moved on by `n` weekdays. From a
 /// weekend the first step lands on the Monday after, or going back the
 /// Friday before.
-fn add_weekdays(serial: f64, n: i64) -> f64 {
+pub(crate) fn add_weekdays(serial: f64, n: i64) -> f64 {
     let day = serial.floor();
     // Excel's serial 1 is a Sunday; 0 here is a Monday.
     let weekday = (day as i64 - 2).rem_euclid(7);

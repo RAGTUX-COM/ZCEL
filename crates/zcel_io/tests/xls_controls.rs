@@ -230,6 +230,82 @@ fn long_lists_are_cut_and_named() {
     assert!(matches!(items[..], [600..1000]), "{items:?}");
 }
 
+/// The controls of an .xlsb, and those Excel 2007 wrote, are only in the
+/// drawing with the notes' boxes, which .xls has no place for.
+#[test]
+fn controls_only_an_old_drawing_has_are_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("twins/controls.xls");
+    let [binary, whole, old] = ["a.xlsb", "a.xlsx", "a.xls"].map(|n| dir.path().join(n));
+    assert_eq!(converted(&from, &binary), Vec::<&str>::new());
+    assert_eq!(converted(&binary, &whole), Vec::<&str>::new());
+    for path in [&binary, &whole] {
+        assert_eq!(converted(path, &old), ["form controls"], "{path:?}");
+    }
+    // The link of which no values are kept has no list of them, with which
+    // Excel refuses the file.
+    let link = parts(&whole, "xl/externalLinks/");
+    assert!(link.contains("<externalBook") && !link.contains("<sheetDataSet"));
+    // Notes are no controls.
+    let notes = fixture("twins/objects.xlsb");
+    assert!(!converted(&notes, &old).contains(&"form controls"));
+}
+
+/// A workbook that was never saved is a name and no place, there and back.
+#[test]
+fn a_book_without_a_place_stays_without() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("a.xlsx");
+    let missing =
+        "http://schemas.microsoft.com/office/2006/relationships/xlExternalLinkPath/xlPathMissing";
+    changed(
+        &fixture("twins/controls.xls.xlsx"),
+        &from,
+        |name, text| match name {
+            "xl/externalLinks/_rels/externalLink1.xml.rels" => format!(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{missing}" Target="Sheet1" TargetMode="External"/></Relationships>"#
+            ),
+            _ => text,
+        },
+    );
+    let (old, new) = (
+        dir.path().join("a.xls"),
+        dir.path().join("elsewhere/b.xlsx"),
+    );
+    converted(&from, &old);
+    // As Excel writes it, without the mark an address starts with.
+    let address = [&[1, 0, 6, 0, 0], &b"Sheet1"[..]].concat();
+    let bytes = std::fs::read(&old).unwrap();
+    assert!(bytes.windows(address.len()).any(|w| w == address));
+    converted(&old, &old);
+    std::fs::create_dir(new.parent().unwrap()).unwrap();
+    converted(&old, &new);
+    let link = parts(&new, "xl/externalLinks/_rels/");
+    assert!(
+        link.contains(missing) && link.contains(r#"Target="Sheet1""#),
+        "{link}"
+    );
+    for path in [&from, &old, &new] {
+        let book = zcel_io::load(path).unwrap().book;
+        let places: Vec<&str> = book.external_books().iter().map(|b| &*b.path).collect();
+        assert_eq!(places, ["Sheet1"], "{}", path.display());
+    }
+}
+
+/// The cells of a list named from the last to the first are the same ones.
+#[test]
+fn cells_of_a_list_named_backwards_are_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("a.xlsx");
+    let to = dir.path().join("a.xls");
+    let twin = fixture("twins/controls.xls.xlsx");
+    changed(&twin, &from, |_, text| {
+        text.replace("$Z$1:$Z$10", "$Z$10:$Z$1")
+    });
+    assert_eq!(converted(&from, &to), Vec::<&str>::new());
+    assert_eq!(controls(&to).len(), 31);
+}
+
 /// Controls of kinds no sheet has, ones whose parts are gone, and many
 /// that are one: named, and no more is written than is there.
 #[test]

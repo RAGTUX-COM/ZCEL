@@ -7,7 +7,7 @@ use zcel_core::Axis;
 
 use super::a11y_shell::Access;
 use super::tokens::{self, TokenStyle};
-use super::{Drag, Line, SizeBefore, Workbook, colors, text_width};
+use super::{Drag, Line, SizeBefore, Workbook, chrome, colors};
 
 /// The tip's height, border included.
 const TIP_H: f32 = 24.;
@@ -54,7 +54,7 @@ impl Workbook {
             ),
         };
         // All of it stays in the window.
-        let width = text_width(window, &text).ceil() + TIP_PADDING;
+        let width = chrome::text_width(window, cx, &text, tokens::TYPE_BODY).ceil() + TIP_PADDING;
         let most = f32::from(window.viewport_size().width) - width - GAP;
         let (left, top) = (left.min(most).max(0.), top.max(0.));
         let tip = Access::new(Role::Tooltip, text.clone())

@@ -19,7 +19,7 @@ use super::{Change, GridState, LinesStep, SizeStep};
 
 pub const LOCKED: &str = "The cell you're trying to change is on a protected sheet. Unprotect \
                           the sheet (Sheet > Unprotect Sheet) to change it.";
-const FORMAT: &str = "Formatting cells isn't allowed on this protected sheet.";
+pub(super) const FORMAT: &str = "Formatting cells isn't allowed on this protected sheet.";
 const MERGE: &str = "Cells can't be merged or unmerged on a protected sheet.";
 const INSERT_ROWS: &str = "Rows can't be inserted on this protected sheet.";
 const INSERT_COLUMNS: &str = "Columns can't be inserted on this protected sheet.";
@@ -93,7 +93,9 @@ impl GridState {
         if change.batch.as_ref().is_some_and(tool) || change.table_made.is_some() {
             return Some(DATA_TOOL);
         }
-        if let Some(step) = &change.formats {
+        if let Some(step) = &change.formats
+            && !change.of_insertion
+        {
             if let Some(layers) = step.layers()
                 && layers.merges() != self.book.merges(sheet)
             {
@@ -117,7 +119,7 @@ impl GridState {
             }
         }
         match &change.data {
-            Some(DataStep::UndoSort(undo))
+            Some(DataStep::UndoSort(undo, _))
                 if !p.sort || self.book.first_locked_in(sheet, undo.range()).is_some() =>
             {
                 return Some(SORT);
@@ -152,7 +154,8 @@ impl GridState {
         }
         // Groups cannot be changed on a protected sheet; hiding and
         // showing grouped lines by hand goes by the rows' or columns' rule.
-        let mut axes = change.size.as_ref().map_or_else(Vec::new, SizeStep::axes);
+        let sized = change.size.as_ref().filter(|_| !change.of_insertion);
+        let mut axes = sized.map_or_else(Vec::new, SizeStep::axes);
         if let Some(step) = &change.outline {
             match step.hid {
                 Some(axis) => axes.push(axis),

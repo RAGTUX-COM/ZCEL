@@ -1,7 +1,7 @@
 //! A sheet's AutoFilter: what each column is filtered by, in the record
 //! Excel 97 has for it or in those of Excel 2007.
 
-use super::super::super::filters::{DYNAMIC, operator};
+use super::super::super::filters::{DYNAMIC, date_group, operator};
 use super::super::super::model::icon_set_name;
 use super::super::super::source::{is_set, number, whole};
 use super::super::super::xlsb::{Range, SORTING};
@@ -174,16 +174,7 @@ impl Writer<'_> {
                     newer.values.push(Condition::blank(BLANK).0.to_vec());
                 }
                 for date in dates.iter().take(MOST_VALUES) {
-                    let mut data = Vec::new();
-                    for name in ["year", "month", "day", "hour", "minute", "second"] {
-                        data.u16(whole(date, name).unwrap_or(0));
-                    }
-                    data.u32(0);
-                    let grouping = date.get("dateTimeGrouping").unwrap_or("year");
-                    let kinds = ["year", "month", "day", "hour", "minute", "second"];
-                    let kind = kinds.iter().position(|k| *k == grouping);
-                    data.u32(kind.unwrap_or(0) as u32);
-                    newer.values.push(data);
+                    newer.values.push(date_group(date));
                     newer.dates += 1;
                 }
             }

@@ -26,7 +26,7 @@ use super::data_tools::{DataDialog, tick_list};
 use super::dialog_field::{column, error_line, framed, labelled, row};
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, controls, dialog, widgets};
-use crate::state::{comment_author, solver_reference};
+use crate::state::{BoxStyle, Writing, comment_author, solver_reference};
 
 actions!(zcel, [OpenSolver]);
 
@@ -64,16 +64,17 @@ struct Parameters {
 }
 
 impl Parameters {
-    fn new(model: &SolverModel) -> Self {
+    fn new(model: &SolverModel, writing: Writing) -> Self {
+        let shown = |cells: &[CellRange]| TextBuffer::new(writing.shown(&solver_reference(cells)));
         let objective = model.objective.map(CellRange::single);
         let value = match model.goal {
             SolverGoal::Value(v) => v,
             _ => 0.,
         };
         let mut made = Self {
-            objective: TextBuffer::new(solver_reference(objective.as_slice())),
+            objective: shown(objective.as_slice()),
             value: TextBuffer::new(CellValue::Number(value).to_string()),
-            variables: TextBuffer::new(solver_reference(&model.variables)),
+            variables: shown(&model.variables),
             field: Field::Objective,
             picked: (!model.constraints.is_empty()).then_some(0),
         };
@@ -113,16 +114,18 @@ struct Constraint {
 }
 
 impl Constraint {
-    fn new(at: Option<usize>, from: Option<&SolverConstraint>) -> Self {
+    fn new(at: Option<usize>, from: Option<&SolverConstraint>, writing: Writing) -> Self {
         let mut left = from.map_or_else(TextBuffer::default, |c| {
-            TextBuffer::new(solver_reference(&[c.left]))
+            TextBuffer::new(writing.shown(&solver_reference(&[c.left])))
         });
         left.select_all();
         Self {
             at,
             left,
             relation: from.map_or(SolverRelation::AtMost, |c| c.relation),
-            right: from.map_or_else(TextBuffer::default, |c| TextBuffer::new(c.right.clone())),
+            right: from.map_or_else(TextBuffer::default, |c| {
+                TextBuffer::new(writing.shown(&c.right))
+            }),
             in_right: false,
         }
     }
@@ -326,15 +329,6 @@ pub(super) struct SolverForm {
 }
 
 impl SolverForm {
-    pub(super) fn takes_cells(&self) -> bool {
-        match &self.page {
-            Page::Parameters(p) => p.field != Field::Value,
-            Page::Constraint(c) => !c.in_right || c.relation.word().is_none(),
-            Page::Cells(_) => true,
-            _ => false,
-        }
-    }
-
     pub(super) fn buffer_mut(&mut self) -> Option<&mut TextBuffer> {
         match &mut self.page {
             Page::Parameters(p) => Some(p.buffer()),
@@ -393,7 +387,7 @@ impl Workbook {
         let model = self.state.solver_model();
         SolverForm {
             sheet: self.state.sheet(),
-            page: Page::Parameters(Parameters::new(&model)),
+            page: Page::Parameters(Parameters::new(&model, self.state.writing())),
             model,
             error: None,
         }
@@ -452,7 +446,6 @@ impl Workbook {
 
     /// Opens `page` in place of the one shown, its first box ready.
     fn solver_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        self.data_dialog_home(cx);
         self.change_solver(cx, |d| d.page = page);
         self.dialog_keys.enter_field();
         window.focus(&self.data_ui.focus, cx);
@@ -465,8 +458,9 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let writing = self.state.writing();
         let Some(d) = self.solver_form() else { return };
-        let mut page = Parameters::new(&d.model);
+        let mut page = Parameters::new(&d.model, writing);
         if pick.is_some() {
             page.picked = pick.filter(|i| *i < d.model.constraints.len());
         }
@@ -476,7 +470,6 @@ impl Workbook {
     /// Takes the boxes of Solver Parameters into the model; false when
     /// one cannot be read, which the dialog says when asked to.
     fn take_parameters(&mut self, say: bool, cx: &mut Context<Self>) -> bool {
-        self.data_dialog_home(cx);
         let Some(SolverForm {
             page: Page::Parameters(p),
             ..
@@ -529,13 +522,15 @@ impl Workbook {
 
     fn edit_constraint(&mut self, change: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.take_parameters(false, cx);
+        let writing = self.state.writing();
         let Some(d) = self.solver_form() else { return };
         let Page::Parameters(p) = &d.page else { return };
         let at = p.picked.filter(|_| change);
         if change && at.is_none() {
             return;
         }
-        let page = Constraint::new(at, at.and_then(|i| d.model.constraints.get(i)));
+        let from = at.and_then(|i| d.model.constraints.get(i));
+        let page = Constraint::new(at, from, writing);
         self.solver_page(Page::Constraint(page), window, cx);
     }
 
@@ -555,7 +550,6 @@ impl Workbook {
     /// OK, or with `more` Add, in Add Constraint: the constraint joins the
     /// list.
     fn confirm_constraint(&mut self, more: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.data_dialog_home(cx);
         let Some(SolverForm {
             page: Page::Constraint(c),
             model,
@@ -574,7 +568,7 @@ impl Workbook {
                     relation,
                     right: match relation.word() {
                         Some(_) => String::new(),
-                        None => right.strip_prefix('=').unwrap_or(&right).to_owned(),
+                        None => self.state.typed_range(&right),
                     },
                 };
                 self.state
@@ -610,7 +604,11 @@ impl Workbook {
             }
         });
         if more {
-            self.solver_page(Page::Constraint(Constraint::new(None, None)), window, cx);
+            self.solver_page(
+                Page::Constraint(Constraint::new(None, None, self.state.writing())),
+                window,
+                cx,
+            );
         } else {
             self.back_to_parameters(Some(place), window, cx);
         }
@@ -668,7 +666,6 @@ impl Workbook {
 
     /// Load or Save in Load/Save Model.
     fn use_solver_cells(&mut self, save: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.data_dialog_home(cx);
         let Some(SolverForm {
             page: Page::Cells(text),
             model,
@@ -802,7 +799,6 @@ impl Workbook {
 
     /// OK in Solver Results.
     fn confirm_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.data_dialog_home(cx);
         let Some(SolverForm {
             page: Page::Results(r),
             ..
@@ -854,7 +850,6 @@ impl Workbook {
     }
 
     fn confirm_solver_scenario(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.data_dialog_home(cx);
         let Some(SolverForm {
             page: Page::Scenario(name, r),
             ..
@@ -898,7 +893,6 @@ impl Workbook {
             Page::Results(_) => {
                 // The cells were not touched; the model is kept.
                 let model = d.model.clone();
-                self.data_dialog_home(cx);
                 self.apply(cx, |s| s.keep_solver_model(&model));
                 self.close_data_dialog(window, cx);
             }
@@ -974,12 +968,12 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.dialog_field(
+        self.dialog_ref_field(
             TextTarget::DataTool,
             name,
             p.text_of(field).text(),
             p.field == field,
-            false,
+            (field != Field::Value).then_some(BoxStyle::CELLS),
             window,
             cx,
             move |this, _, cx| this.change_parameters(cx, |p| p.enter(field)),
@@ -1068,7 +1062,7 @@ impl Workbook {
         ));
         let label = dialog::label("S&ubject to the Constraints:");
         let rows = model.constraints.iter().enumerate().map(|(i, c)| {
-            let text = c.to_string();
+            let text = self.state.shown_reference(&c.to_string());
             widgets::row(
                 i,
                 text,
@@ -1169,12 +1163,12 @@ impl Workbook {
     ) -> Stateful<Div> {
         let field = |name: &'static str, in_right: bool, cx: &mut Context<Self>| {
             let text = if in_right { &c.right } else { &c.left };
-            self.dialog_field(
+            self.dialog_ref_field(
                 TextTarget::DataTool,
                 name,
                 text.text(),
                 c.in_right == in_right,
-                false,
+                BoxStyle::CELLS,
                 window,
                 cx,
                 move |this, _, cx| {
@@ -1376,12 +1370,12 @@ impl Workbook {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let field = self.dialog_field(
+        let field = self.dialog_ref_field(
             TextTarget::DataTool,
             "Model cells",
             text.text(),
             true,
-            false,
+            BoxStyle::CELLS,
             window,
             cx,
             |_, _, _| {},

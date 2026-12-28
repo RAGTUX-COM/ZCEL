@@ -10,7 +10,7 @@ use super::dialog_field::{error_line, labelled, row};
 use super::forms::Form;
 use super::text_input::TextTarget;
 use super::{Cancel, Confirm, Workbook, dialog};
-use crate::state::GoalSeekRefusal;
+use crate::state::{BoxStyle, GoalSeekRefusal};
 
 actions!(zcel, [GoalSeek, DataTable]);
 
@@ -105,14 +105,11 @@ pub(super) fn menu_items() -> Vec<MenuItem> {
     ]
 }
 
-fn absolute(at: CellRef) -> String {
-    format!("${}${}", zcel_core::column_name(at.col), at.row + 1)
-}
-
 impl Workbook {
     pub(super) fn on_what_if_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &GoalSeek, window, cx| {
-            let mut set = TextBuffer::new(this.state.active().to_string());
+            let mut set =
+                TextBuffer::new(this.state.shown_reference(&this.state.active().to_string()));
             set.select_all();
             let form = Form::GoalSeek(GoalSeekDialog {
                 set,
@@ -132,40 +129,6 @@ impl Workbook {
             });
             this.open_form(form, window, cx);
         }))
-    }
-
-    /// Whether a press on the grid writes a cell into the dialog open.
-    pub(super) fn what_if_takes_cells(&self) -> bool {
-        matches!(
-            &self.forms.dialog,
-            Some(Form::GoalSeek(_) | Form::DataTable(_) | Form::Control(_))
-        )
-    }
-
-    /// A press on `cell` while such a dialog is open. The value to reach
-    /// is typed, so it takes no cell.
-    pub(super) fn point_what_if(
-        &mut self,
-        cell: CellRef,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.point_format_control(cell, cx);
-        let text = TextBuffer::new(absolute(cell));
-        match &mut self.forms.dialog {
-            Some(Form::GoalSeek(d)) if d.field != Goal::To => {
-                d.error = None;
-                *d.buffer() = text;
-            }
-            Some(Form::DataTable(d)) => {
-                d.error = None;
-                *d.buffer() = text;
-            }
-            _ => {}
-        }
-        self.dialog_keys.enter_field();
-        window.focus(&self.forms.focus, cx);
-        cx.notify();
     }
 
     /// OK in Goal Seek: seeks, and shows how it ended.
@@ -254,12 +217,12 @@ impl Workbook {
             Goal::To => ("To value", &d.to),
             Goal::By => ("By changing cell", &d.by),
         };
-        self.dialog_field(
+        self.dialog_ref_field(
             TextTarget::Form,
             name,
             buffer.text(),
             d.field == field,
-            false,
+            (field != Goal::To).then_some(BoxStyle::CELLS),
             window,
             cx,
             move |this, _, cx| {
@@ -370,12 +333,12 @@ impl Workbook {
         } else {
             ("Row input cell", &d.row)
         };
-        self.dialog_field(
+        self.dialog_ref_field(
             TextTarget::Form,
             name,
             buffer.text(),
             d.in_col == in_col,
-            false,
+            BoxStyle::CELLS,
             window,
             cx,
             move |this, _, cx| {
@@ -490,10 +453,7 @@ mod tests {
             });
             press(vcx, "1 0 0 tab");
             // The changing cell is pointed at.
-            wb.update_in(vcx, |wb, window, cx| {
-                assert!(wb.what_if_takes_cells());
-                wb.point_what_if("A1".parse().unwrap(), window, cx);
-            });
+            crate::workbook::range_pick::pick(&wb, vcx, "A1");
             press(vcx, "enter");
             assert!(dialog_open("Goal Seek Status"));
             assert_ne!(shown(&wb, vcx, "A1"), "10");

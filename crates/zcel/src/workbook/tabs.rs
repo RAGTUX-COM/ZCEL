@@ -448,8 +448,7 @@ impl Workbook {
             on_set_text(el, cx, enter)
         } else {
             let switch: Press = Rc::new(move |this, window, cx| {
-                if this.charts.picking() {
-                    this.chart_pick_sheet(sheet, window, cx);
+                if this.pick_sheet(sheet, window, cx) {
                     return;
                 }
                 window.focus(&this.focus, cx);
@@ -575,12 +574,7 @@ impl Workbook {
                     // Keep the root from refocusing itself after we choose focus.
                     cx.stop_propagation();
                     // A dialog that asks for cells may want this sheet's.
-                    if this.data_takes_cells() {
-                        this.point_data_sheet(sheet, window, cx);
-                        return;
-                    }
-                    if this.charts.picking() {
-                        this.chart_pick_sheet(sheet, window, cx);
+                    if this.pick_sheet(sheet, window, cx) {
                         return;
                     }
                     window.focus(&this.focus, cx);

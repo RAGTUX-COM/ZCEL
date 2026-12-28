@@ -18,6 +18,8 @@ pub struct SelectionStats {
     pub count: usize,
     /// Cells holding a number.
     pub numbers: usize,
+    /// Whether a cell holds an error, which its sum would be too.
+    pub errors: bool,
     pub sum: f64,
     pub min: f64,
     pub max: f64,
@@ -59,6 +61,7 @@ impl GridState {
         let mut stats = SelectionStats {
             count: 0,
             numbers: 0,
+            errors: false,
             sum: 0.,
             min: f64::INFINITY,
             max: f64::NEG_INFINITY,
@@ -68,6 +71,7 @@ impl GridState {
         for area in self.areas() {
             for (_, value) in self.values_in(area) {
                 stats.count += 1;
+                stats.errors |= matches!(value, CellValue::Error(_));
                 if let CellValue::Number(n) = value {
                     stats.numbers += 1;
                     stats.sum += n;

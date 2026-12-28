@@ -1508,7 +1508,7 @@ impl Converter {
                         filtering = true;
                     }
                     162 => filtering = false,
-                    163..=175 | 1181 => {
+                    163..=175 | 1181 | 5081..=5083 | 5094 => {
                         if let Some(filter) = &mut filter {
                             filter.record(kind, r);
                         }
@@ -1724,8 +1724,12 @@ impl Converter {
         } else {
             format!("<definedNames>{names}</definedNames>")
         };
+        // Excel refuses a file with a list of no sheets' values.
+        if !data.is_empty() {
+            data = format!("<sheetDataSet>{data}</sheetDataSet>");
+        }
         format!(
-            r#"{DECLARATION}<externalLink {MAIN}><externalBook r:id="{}"><sheetNames>{sheets}</sheetNames>{names}<sheetDataSet>{data}</sheetDataSet></externalBook></externalLink>"#,
+            r#"{DECLARATION}<externalLink {MAIN}><externalBook r:id="{}"><sheetNames>{sheets}</sheetNames>{names}{data}</externalBook></externalLink>"#,
             escape(&relation)
         )
     }
@@ -2014,7 +2018,7 @@ impl Converter {
                         sheet.editable += &format!("<protectedRange{out}/>");
                     }
                     161 => filter = Some(Filter::new(range_of(read_range(&mut r)?))),
-                    163..=175 | 1181 => {
+                    163..=175 | 1181 | 5081..=5083 | 5094 => {
                         if let Some(filter) = &mut filter {
                             filter.record(kind, r);
                         }

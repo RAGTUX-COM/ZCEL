@@ -61,7 +61,7 @@ pub use parse::{
     without_implicit,
 };
 pub(crate) use parse::{follow_lines, looks_like_reference, replace_names};
-pub use r1c1::{A1Text, RefStyle, from_r1c1, to_r1c1};
+pub use r1c1::{A1Text, RefStyle, from_either_style, from_r1c1, to_r1c1};
 pub(crate) use reference_arguments::check_references;
 pub(crate) use relative::RelativeFormula;
 

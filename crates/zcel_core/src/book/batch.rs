@@ -174,7 +174,13 @@ impl Book {
                     let cells = cells
                         .into_iter()
                         .map(|(at, text)| (sheet, at, CellInput::made(text)));
-                    self.write_cells(sheet, cells.collect(), &mut steps)
+                    let cells: Vec<_> = cells.collect();
+                    let entered: Vec<_> = cells.iter().map(|(s, at, _)| (*s, *at)).collect();
+                    let made = self.write_cells(sheet, cells, &mut steps);
+                    if made.is_ok() {
+                        self.imply_formats(&entered);
+                    }
+                    made
                 }
                 SheetEdit::Numbers(cells) => {
                     let cells = cells.into_iter().map(|(at, value)| {
@@ -361,7 +367,7 @@ impl Book {
     fn revert_step(&mut self, sheet: SheetId, step: Step) -> Option<Step> {
         Some(match step {
             Step::LinesUndo(undo) => {
-                let (_, edits) = self.undo_runs(*undo);
+                let (_, edits) = self.undo_lines(*undo);
                 Step::LinesRedo(edits)
             }
             Step::LinesRedo(edits) => Step::LinesUndo(Box::new(self.edit_runs(sheet, edits).ok()?)),

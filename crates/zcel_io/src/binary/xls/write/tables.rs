@@ -3,6 +3,8 @@
 //! styles: the way back from `../tables.rs`. An Excel of before passes them
 //! over and shows plain cells.
 
+use std::collections::HashMap;
+
 use super::super::super::model::Color;
 use super::super::super::source::{is_set, links, part, rect, whole};
 use super::super::super::xlsb::sorts::{BY, SETTINGS, STROKES};
@@ -25,19 +27,19 @@ const BUILD: u32 = 30_625;
 /// No style of cells.
 const NONE: u32 = u32::MAX;
 
-/// The looks table styles and sorts name, by the numbers they have here.
+/// The looks table styles and sorts name, by the numbers they have here,
+/// and those numbers.
 #[derive(Default)]
-pub(super) struct Named(Vec<u32>);
+pub(super) struct Named(Vec<u32>, HashMap<u32, u32>);
 
 impl Named {
     /// The number of the look with the place `place` in the workbook's
     /// list.
     fn number(&mut self, place: u32) -> u32 {
-        let known = self.0.iter().position(|p| *p == place);
-        known.unwrap_or_else(|| {
+        *self.1.entry(place).or_insert_with(|| {
             self.0.push(place);
-            self.0.len() - 1
-        }) as u32
+            self.0.len() as u32 - 1
+        })
     }
 
     /// Writes the looks named so far.
