@@ -1186,6 +1186,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- In the Format pane an axis could be made logarithmic with an end at zero
+  or below, and Excel then refused the workbook. Such an end is automatic
+  now, and is not taken.
 - A workbook with precision as displayed gave other totals than Excel once
   it was calculated again. Its numbers that have more digits than they show
   keep them when they are moved, copied, filled or put back by Undo; only

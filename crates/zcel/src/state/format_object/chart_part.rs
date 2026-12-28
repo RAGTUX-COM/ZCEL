@@ -2125,6 +2125,11 @@ fn set_axis(chart: &mut Chart, n: usize, what: ChartWhat, value: &Value, source:
     let values = matches!(n, 1 | 2);
     let axis = chart.axis_mut(axis_part(shown));
     match (what, value) {
+        // Excel does not open a workbook with such an end on a
+        // logarithmic axis.
+        (ChartWhat::Low | ChartWhat::High, Value::Number(v)) if axis.log.is_some() && *v <= 0. => {
+            false
+        }
         (ChartWhat::Low, Value::Number(v)) => {
             axis.max.is_none_or(|max| *v < max) && put(&mut axis.min, Some(*v))
         }
@@ -2162,7 +2167,13 @@ fn set_axis(chart: &mut Chart, n: usize, what: ChartWhat, value: &Value, source:
             put(&mut axis.units, units)
         }
         (ChartWhat::UnitsLabel, Value::On(on)) => put(&mut axis.units_label, *on),
-        (ChartWhat::Log, Value::On(on)) => put(&mut axis.log, on.then_some(10.)),
+        (ChartWhat::Log, Value::On(on)) => {
+            if *on {
+                axis.min = axis.min.filter(|min| *min > 0.);
+                axis.max = axis.max.filter(|max| *max > 0.);
+            }
+            put(&mut axis.log, on.then_some(10.))
+        }
         (ChartWhat::LogBase, Value::Number(v)) => put(&mut axis.log, Some(*v)),
         (ChartWhat::Reversed, Value::On(on)) => put(&mut axis.reversed, *on),
         (ChartWhat::AxisType, Value::Choice(to)) => {
