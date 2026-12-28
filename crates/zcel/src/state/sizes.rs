@@ -380,6 +380,7 @@ impl GridState {
         for (row, _) in &before {
             self.book.set_row_height(self.sheet, *row, None);
         }
+        self.measure_rows_again(before.iter().map(|(row, _)| *row));
         self.size_changed(vec![SizeStep::Rows(before, None)], view);
     }
 

@@ -10,7 +10,6 @@
 
 use super::tables::fresh_column_name;
 use super::{Addr, Book};
-use crate::CellInput;
 use crate::formula::{self, Expr, StructuredRef};
 use crate::{
     CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, SheetId, StylePatch, Table, TableColumn,
@@ -1011,17 +1010,9 @@ impl Book {
         out
     }
 
-    /// Writes a formula's text rewritten: one entered over a block stays so.
+    /// Writes the text a rewrite gave a formula, which stays the kind it is.
     fn write_rewritten(&mut self, addr: Addr, formula: String) {
-        let block = self.fixed_array(addr.sheet, addr.at);
-        let input = match block.filter(|b| b.start == addr.at) {
-            Some(block) => CellInput::Array {
-                formula,
-                rows: block.rows(),
-                cols: block.cols(),
-            },
-            None => CellInput::Typed(formula),
-        };
+        let input = self.rewritten_input(addr.sheet, addr.at, formula);
         self.write_cell_input(addr, &input);
     }
 

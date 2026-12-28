@@ -489,6 +489,42 @@ struct Fitted {
     measured: HashMap<CellRef, Measured>,
 }
 
+/// The heights rows were fitted to, and what they held then. A row's is
+/// measured once: by the program that made the file, or by zcel when
+/// something in the row changes. It is not measured again for being shown,
+/// at whatever zoom.
+#[derive(Debug, Clone, Default)]
+struct Settled {
+    /// The heights rows holding this have been fitted to.
+    heights: HashMap<u64, Vec<Option<RowHeight>>>,
+    /// The height a row had when it last held this.
+    rows: HashMap<(u32, u64), Option<RowHeight>>,
+    /// Rows to be measured all the same: the user asked to fit them.
+    asked: HashSet<u32>,
+}
+
+impl Settled {
+    fn settle(&mut self, row: u32, holds: u64, height: Option<RowHeight>) {
+        let heights = self.heights.entry(holds).or_default();
+        if !heights.contains(&height) {
+            heights.push(height);
+        }
+        self.rows.insert((row, holds), height);
+    }
+
+    /// The height row `row`, now `height` tall, has for what it holds.
+    fn height(&self, row: u32, holds: u64, height: Option<RowHeight>) -> Option<Option<RowHeight>> {
+        let known = self.heights.get(&holds)?;
+        if known.contains(&height) {
+            return Some(height);
+        }
+        self.rows
+            .get(&(row, holds))
+            .or_else(|| known.last())
+            .copied()
+    }
+}
+
 /// A measured height of a cell's text and what it was measured for.
 #[derive(Debug, Clone, Copy)]
 struct Measured {
@@ -709,6 +745,8 @@ pub struct GridState {
     /// Rows fitted to wrapped text, per sheet (see
     /// [`GridState::fit_rows`]).
     fitted: HashMap<SheetId, Fitted>,
+    /// The heights the rows of each sheet shown were fitted to.
+    settled: HashMap<SheetId, Settled>,
     /// Pivot tables worked out whose columns are still to be fitted, by
     /// index (see [`GridState::fit_pivots`]).
     pivots_to_fit: Vec<usize>,
@@ -843,6 +881,7 @@ impl GridState {
             viewport_height: DEFAULT_ROW_H,
             viewport_width: 100.,
             fitted: HashMap::new(),
+            settled: HashMap::new(),
             pivots_to_fit: Vec::new(),
             details_to_fit: None,
             drills: pivot_drill::DrillCache::default(),
@@ -1345,6 +1384,7 @@ impl GridState {
     fn leave_sheet(&mut self, gone: SheetId, next: Option<SheetId>) {
         self.views.remove(&gone);
         self.fitted.remove(&gone);
+        self.settled.remove(&gone);
         if self.sheet == gone
             && let Some(next) = next
         {
@@ -2133,9 +2173,37 @@ impl GridState {
             return;
         }
         self.book.set_row_height(self.sheet, row, setting);
+        self.measure_rows_again([row]);
         self.revision += 1;
         self.origin = self.clamp_origin(self.origin);
         self.record_size(SizeStep::Row(row, before));
+    }
+
+    /// The user asked to fit these rows of the current sheet: they are
+    /// measured, though nothing in them changed.
+    pub(super) fn measure_rows_again(&mut self, rows: impl IntoIterator<Item = u32>) {
+        let settled = self.settled.entry(self.sheet).or_default();
+        settled.asked.extend(rows);
+    }
+
+    /// What of a cell its row was fitted to, at any zoom.
+    fn row_holds(&self, at: CellRef, value: &CellValue, style: &CellStyle) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        at.col.hash(&mut hasher);
+        if let CellValue::Text(text) = value {
+            text.hash(&mut hasher);
+        }
+        if let Some(runs) = self.book.rich_text(self.sheet, at) {
+            format!("{:?}", runs.runs).hash(&mut hasher);
+        }
+        style.hash(&mut hasher);
+        let width = self.book.col_width(self.sheet, at.col);
+        let width = width.or(self.book.default_col_width(self.sheet).width);
+        width.map(f32::to_bits).hash(&mut hasher);
+        let default = self.book.default_row_height(self.sheet);
+        default.to_bits().hash(&mut hasher);
+        hasher.finish()
     }
 
     /// The height a cell's contents need, if they need more than a line of
@@ -2167,7 +2235,8 @@ impl GridState {
     /// and to text in a font size of its own, unless someone set their
     /// height. `measure` gives the height in pixels that a cell's text
     /// takes wrapped in a cell of the given style and width. Rows fitted
-    /// earlier that no longer need it go back to the default height.
+    /// earlier that no longer need it go back to the default height. A
+    /// height the file has fitted stays until something in its row changes.
     /// Nothing happens when the sheet has not changed since the last fit,
     /// so this is cheap to call every frame. Fitting does not change the
     /// document as far as undo and saving are concerned: it is how the
@@ -2200,6 +2269,7 @@ impl GridState {
         let previous = self.fitted.remove(&self.sheet).unwrap_or_default();
         let mut measured: HashMap<CellRef, Measured> = HashMap::new();
         let mut needed: HashMap<u32, f32> = HashMap::new();
+        let mut holds: HashMap<u32, u64> = HashMap::new();
         // Only cells whose style wraps text or sets a font size can need
         // more than a line, and the book knows where those are without
         // reading every cell.
@@ -2227,6 +2297,9 @@ impl GridState {
                     continue;
                 }
                 let style = self.style_at(at);
+                // Added up, as the cells come in no order of their own.
+                let row = holds.entry(at.row).or_insert(0);
+                *row = row.wrapping_add(self.row_holds(at, value, &style));
                 let col_width = self.col_width(at.col) - CELL_CHROME;
                 if let Some(runs) = self.book.rich_text(self.sheet, at)
                     && (style.wraps() || runs.has_tall_runs())
@@ -2274,12 +2347,25 @@ impl GridState {
         }
         let mut rows: Vec<u32> = needed.keys().copied().collect();
         rows.sort_unstable();
+        // A sheet not shown before has the heights of its file.
+        let first = !self.settled.contains_key(&self.sheet);
+        let mut settled = self.settled.remove(&self.sheet).unwrap_or_default();
         for &row in &rows {
-            let setting = self.fitted_setting(default, needed.get(&row).copied());
-            if self.row_height_setting(row) != setting {
+            let (now, holds) = (self.row_height_setting(row), holds[&row]);
+            let known = match settled.asked.contains(&row) {
+                true => None,
+                false if first && now.is_some() => Some(now),
+                false => settled.height(row, holds, now),
+            };
+            let setting =
+                known.unwrap_or_else(|| self.fitted_setting(default, needed.get(&row).copied()));
+            if now != setting {
                 self.book.set_row_height(self.sheet, row, setting);
             }
+            settled.settle(row, holds, setting);
         }
+        settled.asked.clear();
+        self.settled.insert(self.sheet, settled);
         self.fitted.insert(
             self.sheet,
             Fitted {
@@ -4781,6 +4867,54 @@ mod tests {
         s.undo();
         s.fit_wrapped_rows(measure);
         assert_eq!(s.row_height(0), 40.);
+    }
+
+    /// Heights Excel fitted, by its own measure of the text, stay a file's
+    /// at any zoom until something in the row changes.
+    #[test]
+    fn fitted_heights_of_a_file_stay_until_their_row_changes() {
+        use zcel_core::StylePatch;
+        for zoom in [1., 1.75] {
+            let mut s = state();
+            for (cell, text) in [("A1", "wrapped"), ("A2", "wrapped"), ("A3", "hidden")] {
+                s.set_cell(at(cell), text).unwrap();
+            }
+            s.select(at("A1"), false);
+            s.select(at("A4"), true);
+            s.set_style(StylePatch {
+                wrap: Some(true),
+                ..StylePatch::default()
+            });
+            let sheet = s.sheet();
+            let file = [29.2, 43.7, 26.2].map(|p| Some(RowHeight::fitted(p)));
+            for (row, height) in (0..).zip(file) {
+                s.book.set_row_height(sheet, row, height);
+            }
+            s.book
+                .set_line_hidden(sheet, zcel_core::Axis::Rows, 2, true);
+            let measure = |text: &str, _: &CellStyle, _: f32| text.len() as f32 * 7. * zoom;
+            let heights = |s: &GridState| [0, 1, 2].map(|row| s.row_height_setting(row));
+            s.set_zoom(zoom);
+            s.fit_wrapped_rows(measure);
+            assert_eq!(heights(&s), file, "shown at {zoom}");
+            s.set_zoom(1.3);
+            s.fit_wrapped_rows(measure);
+            assert_eq!(heights(&s), file, "zoomed from {zoom}");
+            // A change fits its row alone, and undo brings the file's back.
+            let longer = CellInput::text("wrapped over many more lines");
+            s.apply_inputs_with(vec![(sheet, at("A1"), longer)], None);
+            s.fit_wrapped_rows(measure);
+            assert_ne!(heights(&s)[0], file[0]);
+            assert_eq!(heights(&s)[1..], file[1..]);
+            s.undo();
+            s.fit_wrapped_rows(measure);
+            assert_eq!(heights(&s), file, "undone at {zoom}");
+            // Asked to fit a row, zcel does so by its own measure.
+            s.fit_row_height(1, Some(60.));
+            s.fit_wrapped_rows(|_, _, _| 60.);
+            assert_ne!(heights(&s)[1], file[1]);
+            assert_eq!(heights(&s)[0], file[0]);
+        }
     }
 
     #[test]

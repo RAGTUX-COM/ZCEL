@@ -1072,8 +1072,13 @@ ordinary code changes meet the optimised build before a tag.
 - The height of rows nobody set and the width of columns that only have a
   format are saved as the file had them, no longer rounded or replaced. The
   column with the + of a collapsed group no longer disappears in Excel.
-- On a copied sheet, and after a table's column is renamed, an array
-  formula that reads a table stays entered over its cells.
+- An array formula that reads a table stays entered over its cells on a
+  copied sheet, when the table or a column of it is renamed, and when the
+  table is converted to a range; and so does one that reads cells which
+  are cut and pasted elsewhere or moved by inserted ones.
+- Rows with wrapped text or larger letters keep the height the file gives
+  them until something in the row changes. Looking at a sheet, or zooming
+  it, gave them zcel's own, which was then saved.
 - Merging cells and filling across sheets keep what is formatted within a
   text, and all digits of a number.
 - Document properties cut off in the middle of a text are left as they are,

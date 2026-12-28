@@ -6125,8 +6125,7 @@ found") come back from zcel's save with nothing dropped, and
   repaired file.
   Left: `styles.xml` is only compared through what zcel reads of it: a
   field button's mark (`pivotButton`) and that a built-in style was changed
-  (`customBuiltin`) go. Renaming a table or converting it to a range still
-  turns array formulas entered over cells that read it into spilling ones.
+  (`customBuiltin`) go.
   Left: PivotTables, slicers and timelines are not copied with a sheet.
   Excel writes blanks ticked beside dates in a way it then calls damaged;
   zcel writes Excel 2007's form, which it opens.

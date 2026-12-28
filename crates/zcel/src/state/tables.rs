@@ -154,7 +154,7 @@ impl GridState {
         let edits = f(&mut self.book, self.sheet).map_err(|e| e.message())?;
         let edits: Vec<(SheetId, CellRef, CellInput)> = edits
             .into_iter()
-            .map(|(sheet, at, input)| (sheet, at, CellInput::made(input)))
+            .map(|(sheet, at, input)| (sheet, at, self.book.rewritten_input(sheet, at, input)))
             .collect();
         let inverse = self.book.apply_inputs(&edits);
         self.revision += 1;
@@ -954,6 +954,45 @@ mod tests {
         assert_eq!(s.display(at("E2")).as_deref(), Some("3"));
         s.undo();
         assert_eq!(s.input(at("E2")).as_deref(), Some("=ROWS(Table1[Score])"));
+    }
+
+    /// A formula entered with Ctrl+Shift+Enter that reads a table stays so
+    /// when the table takes another name or becomes a range, and at undo.
+    #[test]
+    fn array_formulas_reading_a_table_stay_entered_over_their_cells() {
+        for rename in [true, false] {
+            let mut s = list();
+            s.insert_table(range("B2", "C5"), true).unwrap();
+            let sheet = s.sheet();
+            let block = range("E2", "E4");
+            let edits = [(
+                sheet,
+                at("E2"),
+                CellInput::Array {
+                    formula: "=Table1[Score]*2".to_owned(),
+                    rows: 3,
+                    cols: 1,
+                },
+            )];
+            s.book.apply_inputs(&edits);
+            assert_eq!(s.book.fixed_array(sheet, at("E3")), Some(block));
+            s.select(at("B3"), false);
+            if rename {
+                s.rename_table("Scores").unwrap();
+                assert_eq!(s.input(at("E2")).as_deref(), Some("=Scores[Score]*2"));
+            } else {
+                s.convert_table_to_range().unwrap();
+                let input = s.input(at("E2")).unwrap().into_owned();
+                assert!(!input.contains("Table1"), "{input}");
+            }
+            assert_eq!(s.book.fixed_array(sheet, at("E3")), Some(block), "{rename}");
+            assert_eq!(s.display(at("E3")).as_deref(), Some("18"));
+            s.undo();
+            assert_eq!(s.book.fixed_array(sheet, at("E3")), Some(block), "{rename}");
+            assert_eq!(s.input(at("E2")).as_deref(), Some("=Table1[Score]*2"));
+            s.redo();
+            assert_eq!(s.book.fixed_array(sheet, at("E3")), Some(block), "{rename}");
+        }
     }
 
     /// Names and scores in B2:C5 with `extra` cells written first, made a
