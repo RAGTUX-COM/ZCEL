@@ -758,6 +758,9 @@ pub struct Chart {
     pub legend: Option<LegendPos>,
     /// The legend lies over the plot, which has the room it would take.
     pub legend_overlay: bool,
+    /// The entries deleted from the legend, by their places in it, in
+    /// order (`c:legendEntry` with `c:delete`).
+    pub legend_hidden: Vec<u32>,
     pub category_axis: AxisOptions,
     pub value_axis: AxisOptions,
     /// The value axis of the plots on the secondary axes.
@@ -934,6 +937,7 @@ impl Default for Chart {
             plots: Vec::new(),
             legend: None,
             legend_overlay: false,
+            legend_hidden: Vec::new(),
             category_axis: AxisOptions::default(),
             value_axis: AxisOptions::default(),
             secondary_value_axis: AxisOptions::facing(),

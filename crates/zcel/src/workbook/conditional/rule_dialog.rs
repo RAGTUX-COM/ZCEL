@@ -11,8 +11,8 @@ mod view;
 use gpui::ElementId;
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
-    CellValue, Color, Comparison, ConditionalRule, DataBar, IconSet, IconStyle, Rule, ScalePoint,
-    StylePatch, TextBuffer, TextMatch, Threshold, TimePeriod,
+    CellValue, Color, Comparison, ConditionalRule, DataBar, DateSystem, IconSet, IconStyle, Rule,
+    ScalePoint, StylePatch, TextBuffer, TextMatch, Threshold, TimePeriod,
 };
 
 use super::comparand;
@@ -230,6 +230,8 @@ pub(super) struct RuleDialog {
     pub(super) format: StylePatch,
     /// Kept for a rule being edited: the Rules Manager sets it.
     stop_if_true: bool,
+    /// What a date typed as a value counts from, as the workbook has it.
+    pub(super) dates: DateSystem,
     /// The field with the caret.
     pub(super) field: Option<Field>,
     pub(super) error: Option<String>,
@@ -266,6 +268,7 @@ impl RuleDialog {
             formula: TextBuffer::default(),
             format: StylePatch::default(),
             stop_if_true: false,
+            dates: DateSystem::From1900,
             field: None,
             error: None,
             negative: None,
@@ -403,7 +406,7 @@ impl RuleDialog {
     /// that a change of its shape moves them with their thresholds.
     pub(super) fn keep_values(&mut self, locale: FormulaLocale) {
         let texts: Vec<&str> = self.values.iter().map(TextBuffer::text).collect();
-        if let Ok(rule) = self.graded.build(&texts, locale) {
+        if let Ok(rule) = self.graded.build(&texts, locale, self.dates) {
             self.graded.rule = rule;
         }
     }
@@ -496,7 +499,7 @@ impl RuleDialog {
         let rule = match self.kind {
             RuleType::Values => {
                 let texts: Vec<&str> = self.values.iter().map(TextBuffer::text).collect();
-                let rule = self.graded.build(&texts, locale);
+                let rule = self.graded.build(&texts, locale, self.dates);
                 return Ok((rule.map_err(|e| (None, e))?, StylePatch::default()));
             }
             RuleType::Contain => match self.contain {
@@ -506,7 +509,7 @@ impl RuleDialog {
                         if typed.is_empty() {
                             return Err((Some(field), NEEDS_VALUE.to_owned()));
                         }
-                        comparand(typed, locale).map_err(at(field))
+                        comparand(typed, locale, self.dates).map_err(at(field))
                     };
                     let op = self.comparison;
                     Rule::CellIs {

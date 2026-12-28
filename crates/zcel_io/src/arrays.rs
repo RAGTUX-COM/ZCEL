@@ -302,6 +302,9 @@ pub(crate) fn from_file(text: &str) -> String {
     if contains_word(&src, "SINGLE") {
         src = formula::implicit_from_file(&src);
     }
+    if src.contains("[]") {
+        src = formula::tables_from_file(&src);
+    }
     // A formula that is just an array constant is written in brackets.
     match src.strip_prefix("({").and_then(|s| s.strip_suffix("})")) {
         Some(inner) if !inner.contains(['(', ')', '{', '}']) => format!("{{{inner}}}"),
@@ -358,7 +361,7 @@ pub(crate) fn write_formula(
     let src = package::links::numbered(book, src);
     // Files spell out `[@Q1]` and name the table of `[Q1]`.
     let table = book.table_at(sheet, at).map(|t| t.name.as_str());
-    let src = formula::structured_to_file(&src, table);
+    let src = book.tables_to_file(&formula::structured_to_file(&src, table));
     let text = to_file(&src);
     let mut f = Formula::new(format!("={text}"));
     if let Some(v) = book.get(sheet, at) {

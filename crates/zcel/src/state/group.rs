@@ -12,7 +12,7 @@
 //! the sheet shown, the sheets share the selection, and one Undo takes
 //! the change back on all of them and leaves them grouped.
 
-use zcel_core::{Axis, CellInput, CellRange, CellRef, ColWidth, RowHeight, SheetError, SheetId};
+use zcel_core::{Axis, CellInput, CellRange, ColWidth, RowHeight, SheetError, SheetId};
 
 use super::{Change, FormatLayers, GridState};
 
@@ -36,6 +36,13 @@ pub enum FillAcross {
     All,
     Contents,
     Formats,
+}
+
+impl Group {
+    /// Whether a command is running once for each sheet of the group.
+    pub(super) fn spreading(&self) -> bool {
+        self.spreading
+    }
 }
 
 impl GridState {
@@ -236,19 +243,6 @@ impl GridState {
         sheets
     }
 
-    /// `input` for the cell `at` of the sheet shown and of every sheet
-    /// grouped with it: what is typed goes into them all.
-    pub(super) fn for_group(
-        &self,
-        at: CellRef,
-        input: &CellInput,
-    ) -> Vec<(SheetId, CellRef, CellInput)> {
-        let mut inputs = vec![(self.sheet, at, input.clone())];
-        let others = self.group_others();
-        inputs.extend(others.into_iter().map(|s| (s, at, input.clone())));
-        inputs
-    }
-
     /// Runs `command` once for each sheet of the group, as one undoable
     /// step, when sheets are grouped: each in turn is the sheet shown
     /// while it runs, with the same cells selected, and the sheet really
@@ -328,6 +322,7 @@ impl GridState {
                 let _ = self.revert(step);
             }
         }
+        self.lay_out_after_steps();
         true
     }
 
@@ -461,7 +456,7 @@ impl GridState {
         if edits.is_empty() && layers.is_none() {
             return;
         }
-        let inverse = self.book.apply_inputs(&edits);
+        let inverse = self.book.restore_inputs(&edits);
         self.revision += 1;
         self.push_change(Change {
             edits: inverse,
@@ -473,7 +468,7 @@ impl GridState {
 
 #[cfg(test)]
 mod tests {
-    use zcel_core::{Book, Color, StylePatch};
+    use zcel_core::{Book, CellRef, Color, StylePatch};
 
     use super::*;
     use crate::state::FontToggle;

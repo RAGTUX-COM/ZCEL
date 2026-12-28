@@ -297,6 +297,12 @@ mod tests {
                 .collect()
         };
         assert!(named(Role::CheckBox).contains(&"Show sign date in signature line".to_owned()));
+        // The instructions, longer than the box is wide, can be read.
+        let lines = vcx.debug_bounds("idle-line").expect("shown");
+        assert!(
+            f32::from(lines.size.height) >= 2. * crate::workbook::LINE_H,
+            "{lines:?}"
+        );
         vcx.simulate_input("Ada Example");
         vcx.simulate_keystrokes("tab");
         vcx.simulate_input("Head of Tests");

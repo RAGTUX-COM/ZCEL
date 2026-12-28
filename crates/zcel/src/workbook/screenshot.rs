@@ -355,8 +355,7 @@ impl Workbook {
                     move |this, _, cx| pick(this, cx),
                 );
                 controls::list_row(option, picked, false)
-                    .truncate()
-                    .child(open.title.clone())
+                    .child(controls::row_text(open.title.clone()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {

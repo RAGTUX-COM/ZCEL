@@ -475,6 +475,11 @@ impl GridState {
                 .fill_sparklines(self.sheet, fill.source, fill.dest, fill.vertical);
             self.record_sparklines_since(sparklines, undo_len);
             self.fill_links(fill, undo_len);
+            if fill.vertical {
+                // A column filled from its first cell to its last is
+                // calculated, though that cell itself was not written.
+                self.settle_columns_over(fill.source.union(&fill.dest), undo_len);
+            }
         }
         self.end_fill_validations(validation);
     }
@@ -714,7 +719,7 @@ impl GridState {
                 self.book.copy_conditional_rules(sheet, source, sheet, dest);
             }
         }
-        let mut inverse = self.book.apply_inputs(&edits);
+        let mut inverse = self.book.restore_inputs(&edits);
         if !rich.is_empty() {
             let mut first = self.book.apply_inputs(&rich);
             first.append(&mut inverse);

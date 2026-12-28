@@ -136,6 +136,36 @@ impl Workbook {
         }))
     }
 
+    /// Ctrl+1 with an object selected: Format Control for a control, the
+    /// pane for any other. False with none selected, when it is the cells'
+    /// format that is asked for.
+    pub(super) fn format_selected_object(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(id) = self.state.selected_drawings().first().copied() else {
+            return false;
+        };
+        let pages = self.state.format_pages(false);
+        if self.state.is_control(id) {
+            if !self.is_modal() {
+                self.open_format_control(window, cx);
+            }
+        } else if let Some(page) = [
+            FormatPage::Options,
+            FormatPage::Picture,
+            FormatPage::FillLine,
+        ]
+        .into_iter()
+        .find(|page| pages.contains(page))
+        .or_else(|| pages.first().copied())
+        {
+            self.open_format_pane(page, window, cx);
+        }
+        true
+    }
+
     fn open_format_pane(&mut self, page: FormatPage, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_modal() {
             return;

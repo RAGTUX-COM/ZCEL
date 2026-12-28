@@ -50,7 +50,7 @@ impl OwnLayout {
     }
 
     /// Its definition, the name in that and the group it is in.
-    fn definition(self) -> (&'static str, &'static str, &'static str) {
+    pub(super) fn definition(self) -> (&'static str, &'static str, &'static str) {
         match self {
             Self::Blocks => (include_str!("own/blocks.xml"), "blocks", "list"),
             Self::Bars => (include_str!("own/bars.xml"), "bars", "list"),
@@ -59,6 +59,11 @@ impl OwnLayout {
             Self::Hierarchy => (include_str!("own/tree.xml"), "tree", "hierarchy"),
         }
     }
+}
+
+/// The id of the definition `name` has among zcel's.
+pub(super) fn layout_id(name: &str) -> String {
+    format!("urn:zcel.org/diagram/layout/{name}")
 }
 
 const PROLOG: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
@@ -300,9 +305,10 @@ impl OwnStyle {
 /// The data of a diagram that says nothing yet.
 fn data(layout: OwnLayout) -> String {
     let (_, id, group) = layout.definition();
+    let id = layout_id(id);
     let doc = zcel_core::new_guid();
     format!(
-        r#"{PROLOG}<dgm:dataModel xmlns:dgm="{DGM_NS}" xmlns:a="{A_NS}"><dgm:ptLst><dgm:pt modelId="{doc}" type="doc"><dgm:prSet loTypeId="urn:zcel.org/diagram/layout/{id}" loCatId="{group}" qsTypeId="urn:zcel.org/diagram/style/plain" qsCatId="simple" csTypeId="urn:zcel.org/diagram/colors/accent1" csCatId="accent1"/><dgm:spPr/><dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></dgm:t></dgm:pt></dgm:ptLst><dgm:cxnLst/><dgm:bg/><dgm:whole/><dgm:extLst><a:ext uri="{DSP_NS}"><dsp:dataModelExt xmlns:dsp="{DSP_NS}" relId="rId5" minVer="{DGM_NS}"/></a:ext></dgm:extLst></dgm:dataModel>"#
+        r#"{PROLOG}<dgm:dataModel xmlns:dgm="{DGM_NS}" xmlns:a="{A_NS}"><dgm:ptLst><dgm:pt modelId="{doc}" type="doc"><dgm:prSet loTypeId="{id}" loCatId="{group}" qsTypeId="urn:zcel.org/diagram/style/plain" qsCatId="simple" csTypeId="urn:zcel.org/diagram/colors/accent1" csCatId="accent1"/><dgm:spPr/><dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></dgm:t></dgm:pt></dgm:ptLst><dgm:cxnLst/><dgm:bg/><dgm:whole/><dgm:extLst><a:ext uri="{DSP_NS}"><dsp:dataModelExt xmlns:dsp="{DSP_NS}" relId="rId5" minVer="{DGM_NS}"/></a:ext></dgm:extLst></dgm:dataModel>"#
     )
 }
 

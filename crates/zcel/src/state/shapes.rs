@@ -148,6 +148,7 @@ impl GridState {
         let before = DrawingStep::capture(self);
         let was = before.0.clone();
         let (drawing, also) = (self.drawing, self.also_drawings.clone());
+        let node = self.diagram_node.clone();
         change(self);
         self.record_drawings(before);
         // A step that was refused, by a protected sheet or a workbook
@@ -155,6 +156,7 @@ impl GridState {
         let changed = self.book.drawing_snapshot() != was;
         if !changed {
             (self.drawing, self.also_drawings) = (drawing, also);
+            self.diagram_node = node;
         }
         changed
     }

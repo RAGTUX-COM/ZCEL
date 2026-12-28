@@ -8,9 +8,12 @@ use zcel_core::CellRange;
 
 use super::data_tools::{DataDialog, tick_list};
 use super::document::Notice;
+use super::sort_warning::Asking;
 use super::{Cancel, Confirm, Workbook, dialog, dialog_field};
 
 actions!(zcel, [RemoveDuplicatesDialog]);
+
+use crate::state::SortScope;
 
 /// Excel's dialog is 342 wide inside its frame, its list 125 high with
 /// the heading over it.
@@ -23,8 +26,9 @@ pub(super) struct DuplicatesForm {
     list: CellRange,
     ticked: Vec<bool>,
     headed: bool,
-    /// In a table, whose headings are no choice.
-    table: bool,
+    /// The headings are no choice: a table's, or those over the cells
+    /// selected.
+    fixed: bool,
     error: Option<String>,
     scroll: ScrollHandle,
 }
@@ -41,17 +45,35 @@ impl Workbook {
             cx.notify();
             return;
         }
-        match self.state.duplicates_list() {
-            Ok((list, headed)) => {
+        if !self.asks_to_expand(Asking::RemoveDuplicates, window, cx) {
+            self.show_duplicates(false, window, cx);
+        }
+    }
+
+    /// Shows the dialog for the cells selected, or with `expand` for the
+    /// data around them.
+    pub(super) fn show_duplicates(
+        &mut self,
+        expand: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.state.duplicates_list(expand) {
+            Ok(SortScope {
+                range: list,
+                header: headed,
+                above,
+            }) => {
                 let form = DuplicatesForm {
                     list,
                     ticked: vec![true; list.cols() as usize],
                     headed,
-                    table: self
-                        .state
-                        .book
-                        .table_at(self.state.sheet(), self.state.active())
-                        .is_some(),
+                    fixed: above
+                        || self
+                            .state
+                            .book
+                            .table_at(self.state.sheet(), self.state.active())
+                            .is_some(),
                     error: None,
                     scroll: ScrollHandle::new(),
                 };
@@ -130,7 +152,7 @@ impl Workbook {
             .child(dialog::button("&Unselect All", cx, |this, _, cx| {
                 this.change_duplicates(cx, |d| d.ticked.fill(false));
             }))
-            .child(if d.table {
+            .child(if d.fixed {
                 dialog::disabled_checkbox("&My data has headers", d.headed)
             } else {
                 dialog::checkbox("&My data has headers", d.headed, cx, |this, _, cx| {

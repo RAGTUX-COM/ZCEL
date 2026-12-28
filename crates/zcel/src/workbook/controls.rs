@@ -627,6 +627,17 @@ pub(super) fn list_row(el: Stateful<Div>, selected: bool, focused: bool) -> Stat
         .when(!selected, |d| d.hover(|d| d.bg(colors::bg1_hover())))
 }
 
+/// What a row of a list says, ended by an ellipsis where the list is too
+/// narrow for it. An element of its own: text put into the row itself is
+/// as wide as it needs, and is cut at the list's edge.
+pub(super) fn row_text(text: impl Into<SharedString>) -> Div {
+    div()
+        .min_w_0()
+        .truncate()
+        .debug_selector(|| "row-text".to_owned())
+        .child(text.into())
+}
+
 /// A colour swatch: a square of `color` (a document's colour, or the
 /// cross-hatch of no colour when `None`), ringed when it is the `chosen`
 /// colour or has the keyboard.

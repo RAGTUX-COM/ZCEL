@@ -46,8 +46,7 @@ impl Placer<'_> {
         let col = |c: u32| col_points(self.book, self.sheet, c, self.geo);
         let row = |r: u32| row_points(self.book, self.sheet, r, self.geo);
         // An offset is a share of its cell as Excel measures the cell.
-        let chars = self.book.col_width(self.sheet, m.col);
-        let cell_px = chars.map_or(64., |c| (c * 7.).round()).max(1.);
+        let cell_px = self.book.col_px(self.sheet, m.col, self.geo).max(1.);
         let row_px = (self.book.row_points(self.sheet, m.row) * 96. / 72.).max(1.);
         let share = |emu: i64, of: f32| (emu as f32 / EMU_PER_PIXEL as f32 / of).clamp(0., 1.);
         Some((

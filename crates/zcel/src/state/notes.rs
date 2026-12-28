@@ -968,7 +968,7 @@ mod tests {
     fn a_comment_waits_for_an_entry_that_cannot_be_written() {
         let mut state = GridState::new(Book::new());
         state.start_thread("Question").unwrap();
-        state.type_text("=SUM(1,");
+        state.type_text("=SUM(");
         let refused = state.reply_to_thread("An answer");
         assert!(refused.is_err(), "the reply is not posted");
         assert_eq!(refused.err().as_deref(), state.error());

@@ -548,7 +548,9 @@ impl Workbook {
     }
 
     /// Types `text` into `target`, in place of `range` (bytes) when given,
-    /// else of the selection. Typing into the grid starts an entry.
+    /// else of the selection. Typing into the grid starts an entry. What
+    /// is typed into a cell goes to [`GridState::type_text`], which
+    /// corrects and completes it.
     fn type_into(
         &mut self,
         target: TextTarget,
@@ -581,7 +583,9 @@ impl Workbook {
             d.error = None;
         }
         if target == TextTarget::Cell && range.is_none() {
-            self.state.correct_word(text.chars().next());
+            self.update_at_once(cx, |s| s.type_text(text));
+            cx.notify();
+            return;
         }
         // The marks an equation is typed in with mean one, wherever a text
         // on the clipboard has them from.
@@ -1007,7 +1011,7 @@ impl Workbook {
                 return;
             };
             let text = this.lines_for(target, &text);
-            this.edit_text_of(target, cx, |b| b.insert(&text));
+            this.edit_text_of(target, cx, |b| b.paste(&text));
         }))
         // A line break has no place in a field but a note's; keep it from
         // the grid.
@@ -1018,11 +1022,32 @@ impl Workbook {
                 this.edit_text_of(target, cx, |b| b.insert("\n"));
             }
         }))
-        // Undo and Redo typed in a field are not the sheet's: they would
-        // undo an edit of the grid behind the field. A field has no undo
-        // of its own yet, so they do nothing here.
-        .on_action(cx.listener(|_, _: &Undo, _, _| {}))
-        .on_action(cx.listener(|_, _: &Redo, _, _| {}))
+        // Undo and Redo in a field are of its text, never of the sheet
+        // behind it.
+        .on_action(cx.listener(move |this, _: &Undo, _, cx| this.undo_in_field(target, true, cx)))
+        .on_action(cx.listener(move |this, _: &Redo, _, cx| this.undo_in_field(target, false, cx)))
+    }
+
+    /// Undo, or Redo without `back`, in the text of the field `target`. A
+    /// password is not brought back, and a shape's text has steps of its
+    /// own.
+    fn undo_in_field(&mut self, target: TextTarget, back: bool, cx: &mut Context<Self>) {
+        if self.dialog_keys.on_control() || target.is_secret() || target == TextTarget::Shape {
+            return;
+        }
+        let can = self
+            .text_of(target)
+            .is_some_and(|b| if back { b.can_undo() } else { b.can_redo() });
+        if can {
+            self.marked = None;
+            self.edit_text_of(target, cx, |b| {
+                if back {
+                    b.undo()
+                } else {
+                    b.redo()
+                };
+            });
+        }
     }
 
     /// What `target` takes of `text` from elsewhere: a field holds one
@@ -1166,9 +1191,8 @@ impl EntityInputHandler for Workbook {
     ) -> Option<Range<usize>> {
         let b = self.text_of(self.focused_text(window)?)?;
         let m = self.marked.clone()?;
-        if m.end > b.text().len() {
-            return None;
-        }
+        // Undo may have taken away what was composed.
+        b.text().get(m.clone())?;
         Some(b.utf16_of_byte(m.start)..b.utf16_of_byte(m.end))
     }
 
@@ -1198,11 +1222,20 @@ impl EntityInputHandler for Workbook {
             return;
         }
         let marked = self.marked.take();
-        let range = match (range_utf16, self.text_of(target)) {
+        let mut range = match (&range_utf16, self.text_of(target)) {
             (Some(r), Some(b)) => Some(b.byte_of_utf16(r.start)..b.byte_of_utf16(r.end)),
-            (None, Some(b)) => marked.filter(|m| m.end <= b.text().len()),
+            (None, Some(b)) => marked.filter(|m| b.text().get(m.clone()).is_some()),
             (_, None) => None,
         };
+        // What an input method was composing in a cell is typed once it is
+        // done: then it is corrected and completed as any typing is.
+        if target == TextTarget::Cell
+            && range_utf16.is_none()
+            && !text.is_empty()
+            && let Some(composed) = range.take()
+        {
+            self.edit_text_of(target, cx, |b| b.select_composed(composed));
+        }
         self.type_into(target, range, text, window, cx);
     }
 
@@ -1224,12 +1257,14 @@ impl EntityInputHandler for Workbook {
         let range = match (range_utf16, self.text_of(target)) {
             (Some(r), Some(b)) => Some(b.byte_of_utf16(r.start)..b.byte_of_utf16(r.end)),
             (None, Some(b)) => marked
-                .filter(|m| m.end <= b.text().len())
+                .filter(|m| b.text().get(m.clone()).is_some())
                 .or_else(|| b.selection().or(Some(b.cursor()..b.cursor()))),
             (_, None) => None,
         };
         let mut start = range.as_ref().map_or(0, |r| r.start);
+        self.state.set_composing(true);
         self.type_into(target, range, new_text, window, cx);
+        self.state.set_composing(false);
         let mut target = target;
         if target == TextTarget::Cell && self.typing_shape().is_some() {
             // The first of what is composed went into the shape selected.
@@ -1255,7 +1290,9 @@ impl EntityInputHandler for Workbook {
                 utf16_len_bytes(new_text, sel.start),
                 utf16_len_bytes(new_text, sel.end),
             );
-            self.edit_text_of(target, cx, |buf| buf.select(start + a..start + b));
+            self.edit_text_of(target, cx, |buf| {
+                buf.select_composed(start + a..start + b);
+            });
         }
         cx.notify();
     }

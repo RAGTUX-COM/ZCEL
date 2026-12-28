@@ -382,7 +382,15 @@ impl Book {
             return;
         };
         let run = self.drop_run(id);
-        self.add_pieces(&run, |at| at == addr.at);
+        // The one copy's place is reckoned rather than looked for, or
+        // writing over a long run cell by cell would walk all of it for
+        // each.
+        let k = match run.way {
+            Way::Down => addr.at.row - run.first.row,
+            Way::Across => addr.at.col - run.first.col,
+        };
+        self.add_piece(&run, 0, k);
+        self.add_piece(&run, k + 1, run.len);
     }
 
     /// Takes the copies on `sheet` in the cells `hit` picks out of their
@@ -418,17 +426,26 @@ impl Book {
             while k < run.len && !gone(run.cell(k)) {
                 k += 1;
             }
-            let (rows, cols) = run.offset_of(start);
-            self.add_run(Run {
-                tree: run.tree.clone(),
-                sheet: run.sheet,
-                way: run.way,
-                first: run.cell(start),
-                len: k - start,
-                offset: (rows as i32, cols as i32),
-                linked: Vec::new(),
-            });
+            self.add_piece(run, start, k);
         }
+    }
+
+    /// Adds the copies `from` to `to` (not included) of a dropped run, if
+    /// there are any.
+    fn add_piece(&mut self, run: &Run, from: u32, to: u32) {
+        if from >= to {
+            return;
+        }
+        let (rows, cols) = run.offset_of(from);
+        self.add_run(Run {
+            tree: run.tree.clone(),
+            sheet: run.sheet,
+            way: run.way,
+            first: run.cell(from),
+            len: to - from,
+            offset: (rows as i32, cols as i32),
+            linked: Vec::new(),
+        });
     }
 
     /// Registers a run and what it reads.

@@ -64,7 +64,7 @@ impl GridState {
         }
         // Of several areas Excel shows the active cell.
         if self.several_areas() {
-            return self.active.to_string();
+            return self.cell_name(self.active);
         }
         let selection = self.selection();
         if let Some(name) = self.book.name_for_range(self.sheet, selection) {
@@ -72,10 +72,25 @@ impl GridState {
         }
         // A merged cell is named by its anchor.
         if self.selection_is_cell() {
-            return self.active.to_string();
+            return self.cell_name(self.active);
         }
         match self.whole_lines() {
             (true, true) => "All".to_owned(),
+            // Excel writes `C2:C4`, `R2:R5` and `R1C1:R3C3` in R1C1.
+            (columns, rows) if self.is_r1c1() => {
+                let r = selection;
+                let ends = match (columns, rows) {
+                    (true, _) => [r.start.col, r.end.col].map(|c| format!("C{}", c + 1)),
+                    (_, true) => [r.start.row, r.end.row].map(|r| format!("R{}", r + 1)),
+                    _ => [r.start, r.end].map(|at| self.cell_name(at)),
+                };
+                let [first, last] = ends;
+                if first == last {
+                    first
+                } else {
+                    format!("{first}:{last}")
+                }
+            }
             (true, false) => format!(
                 "{}:{}",
                 column_name(selection.start.col),
@@ -95,7 +110,9 @@ impl GridState {
         Result<Expr, zcel_core::FormulaError>,
         Option<(SheetId, CellRange)>,
     ) {
-        let parsed = formula::parse_with(text, &|name| self.book.worksheet_by_name(name));
+        let parsed = formula::parse_with(&self.typed_in_a1(text), &|name| {
+            self.book.worksheet_by_name(name)
+        });
         let target = match &parsed {
             Ok(Expr::Ref(at)) => Some((self.sheet, CellRange::single(*at))),
             Ok(Expr::Range(r)) => Some((self.sheet, *r)),
@@ -258,6 +275,13 @@ impl GridState {
     ) -> Result<(), String> {
         if !self.commit() {
             return Ok(());
+        }
+        if scope.is_none()
+            && self.book.name_formula(name, None).is_none()
+            && let Some(table) = self.book.table_named(name)
+        {
+            // A file with both is one Excel says is damaged.
+            return Err(format!("\"{}\" is already the name of a table", table.name));
         }
         self.type_links(&format!("={formula}"))?;
         // Excel makes one for the whole workbook the sheet's.

@@ -4,7 +4,10 @@
 //! `table_styles.rs`.
 
 use super::Book;
-use crate::formula::{StructuredRef, TableItems};
+use crate::formula::{
+    StructuredRef, TableItems, adjust_references, map_structured, map_table_names,
+    rename_sheet_references,
+};
 use crate::{AutoFilter, Axis, CellError, CellRange, CellRef, LineEdit, SheetId};
 
 /// A table: a range with a header row, data rows and maybe a totals row.
@@ -41,11 +44,55 @@ pub struct TableColumn {
     /// The function the totals row applies, as the file names it (`sum`,
     /// `count`, `average`, `custom`, ...).
     pub totals_function: Option<String>,
-    /// The formula every data cell of the column has, without `=`.
+    /// The formula of a calculated column, without `=`, as it is for the
+    /// first data row: what rows added get. A cell may have been given
+    /// something else since.
     pub calculated_formula: Option<String>,
+    /// Whether the file has that formula as one that computes arrays,
+    /// which says it is to be read without implicit intersection.
+    pub calculated_array: bool,
     /// The totals row's formula when its function is `custom`, without `=`.
     pub totals_formula: Option<String>,
 }
+
+/// `src` with the tables of `renames` called by their new names.
+fn renamed_all(src: &str, renames: &[(String, String)]) -> String {
+    renames.iter().fold(src.to_owned(), |src, (old, new)| {
+        super::table_edit::renamed(&src, old, new)
+    })
+}
+
+/// What puts `cell` on a sheet's copy, when its formula names one of the
+/// tables of `renames`: the formula with the new name.
+pub(super) fn renamed_input(
+    cell: &super::Cell,
+    renames: &[(String, String)],
+) -> Option<super::CellInput> {
+    use super::CellInput;
+    if renames.is_empty() || cell.formula().is_none() {
+        return None;
+    }
+    let with = |formula: &str| {
+        let now = format!("={}", renamed_all(formula.strip_prefix('=')?, renames));
+        (now != formula).then_some(now)
+    };
+    match cell.to_input() {
+        CellInput::Typed(formula) => with(&formula).map(CellInput::Typed),
+        CellInput::Array {
+            formula,
+            rows,
+            cols,
+        } => with(&formula).map(|formula| CellInput::Array {
+            formula,
+            rows,
+            cols,
+        }),
+        _ => None,
+    }
+}
+
+/// By a table's id, the calculated and totals formula of each column.
+pub(super) type TableFormulas = Vec<(u32, Vec<(Option<String>, Option<String>)>)>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableStyleInfo {
@@ -315,6 +362,36 @@ impl Book {
         Ok(())
     }
 
+    /// Copies the tables of `from` to its copy `to`, under new names, which
+    /// their own formulas follow. Returns the old names with the new.
+    pub(super) fn copy_tables(&mut self, from: SheetId, to: SheetId) -> Vec<(String, String)> {
+        let mut copies: Vec<Table> = self.tables_on(from).cloned().collect();
+        let mut renames = Vec::with_capacity(copies.len());
+        for table in &mut copies {
+            table.sheet = to;
+            table.id = crate::free_number(self.tables.iter().map(|t| t.id));
+            // As Excel names it: with a number after the name it had.
+            let name = (table.id..)
+                .map(|n| format!("{}{n}", table.name))
+                .find(|name| self.table_name_free(name, None))
+                .expect("some number is free");
+            renames.push((std::mem::replace(&mut table.name, name.clone()), name));
+            table.display_name.clone_from(&table.name);
+            self.tables.push(table.clone());
+        }
+        for table in self.tables.iter_mut().filter(|t| t.sheet == to) {
+            for f in table
+                .columns
+                .iter_mut()
+                .flat_map(|c| [&mut c.calculated_formula, &mut c.totals_formula])
+                .flatten()
+            {
+                *f = renamed_all(f, &renames);
+            }
+        }
+        renames
+    }
+
     /// Puts `table` in place of the table called `name` (which it may
     /// rename, move or resize), relinking what reads them.
     pub fn replace_table(&mut self, name: &str, mut table: Table) -> Result<(), TableError> {
@@ -341,7 +418,19 @@ impl Book {
         }
         table.id = self.tables[i].id;
         table.sync_filter();
+        let (old, new) = (self.tables[i].name.clone(), table.name.clone());
         self.tables[i] = table;
+        if old != new {
+            let columns = self.tables.iter_mut().flat_map(|t| &mut t.columns);
+            for c in columns {
+                for f in [&mut c.calculated_formula, &mut c.totals_formula]
+                    .into_iter()
+                    .flatten()
+                {
+                    *f = super::table_edit::renamed(f, &old, &new);
+                }
+            }
+        }
         self.tables_changed();
         Ok(())
     }
@@ -393,7 +482,16 @@ impl Book {
         let mut headers = Vec::new();
         let mut kept = Vec::with_capacity(self.tables.len());
         for mut t in std::mem::take(&mut self.tables) {
+            let own = t.sheet;
+            let follow = |formula: &str| {
+                adjust_references(formula, edit, &|name| match name {
+                    None => own == sheet,
+                    Some(name) => self.sheet_by_name(name) == Some(sheet),
+                })
+            };
+            let data = t.data_range();
             if t.sheet != sheet {
+                t.follow_formulas(data, Some, follow);
                 kept.push(t);
                 continue;
             }
@@ -458,16 +556,97 @@ impl Book {
                 t.totals_rows = 0;
             }
             t.sync_filter();
+            let row_to = |row| match edit.axis {
+                Axis::Rows => edit.map_line(row),
+                Axis::Cols => Some(row),
+            };
+            t.follow_formulas(data, row_to, follow);
             kept.push(t);
         }
         self.tables = kept;
         headers
     }
 
-    /// Relinks and recalculates every formula with a structured reference,
-    /// after tables were added, removed or moved.
+    /// Rewrites the formulas tables remember for their columns and totals
+    /// for a sheet renamed (`Some(new)`) or deleted (`None`).
+    pub(super) fn rename_sheet_in_tables(&mut self, old: &str, new: Option<&str>) {
+        let columns = self.tables.iter_mut().flat_map(|t| &mut t.columns);
+        for f in columns
+            .flat_map(|c| [&mut c.calculated_formula, &mut c.totals_formula])
+            .flatten()
+        {
+            *f = rename_sheet_references(f, old, new);
+        }
+    }
+
+    /// The formulas tables have for their columns and totals, by the
+    /// tables' ids, for [`Book::restore_table_formulas`].
+    pub(super) fn table_formulas(&self) -> TableFormulas {
+        let of = |c: &TableColumn| (c.calculated_formula.clone(), c.totals_formula.clone());
+        self.tables
+            .iter()
+            .map(|t| (t.id, t.columns.iter().map(of).collect()))
+            .collect()
+    }
+
+    /// Puts back the formulas [`Book::table_formulas`] gave, in the tables
+    /// that are still there with as many columns.
+    pub(super) fn restore_table_formulas(&mut self, formulas: TableFormulas) {
+        for (id, columns) in formulas {
+            let table = self.tables.iter_mut().find(|t| t.id == id);
+            let Some(table) = table.filter(|t| t.columns.len() == columns.len()) else {
+                continue;
+            };
+            for (c, (calculated, totals)) in table.columns.iter_mut().zip(columns) {
+                c.calculated_formula = calculated;
+                c.totals_formula = totals;
+            }
+        }
+    }
+
+    /// Whether `src` reads a table by its name or by structured references.
+    pub(super) fn names_tables(&self, src: &str) -> bool {
+        let mut any = false;
+        map_structured(src, &mut |_| {
+            any = true;
+            None
+        });
+        map_table_names(src, &mut |name| {
+            any |= self.is_table_alone(name);
+            None
+        });
+        any
+    }
+
+    /// Whether `name` in a formula is a table's and nothing else's.
+    fn is_table_alone(&self, name: &str) -> bool {
+        self.table_named(name).is_some()
+            && !self
+                .names()
+                .iter()
+                .any(|n| n.name().eq_ignore_ascii_case(name))
+    }
+
+    /// Formula text with tables named alone as files store them: `Sales[]`
+    /// for `Sales`.
+    pub fn tables_to_file(&self, src: &str) -> String {
+        if self.tables.is_empty() {
+            return src.to_owned();
+        }
+        map_table_names(src, &mut |name| {
+            let table = self
+                .table_named(name)
+                .filter(|_| self.is_table_alone(name))?;
+            Some(format!("{}[]", table.name))
+        })
+    }
+
+    /// Relinks and recalculates every formula that reads a table, after
+    /// tables were added, removed or moved.
     pub(super) fn tables_changed(&mut self) {
-        let users = self.relink_structured();
+        let mut users = self.relink_structured();
+        // Names may stand for tables, and tables' names for their data.
+        users.extend(self.relink_name_users());
         self.recalculate(&users);
     }
 

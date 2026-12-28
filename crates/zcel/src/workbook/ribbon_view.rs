@@ -118,6 +118,8 @@ const SCROLL_ARROW_W: f32 = 24.;
 /// The galleries drawn with previews in the ribbon.
 const PIVOT_STYLES: &str = "pivot_design.pivottable_styles.quick_styles";
 const CHART_STYLES: &str = "chart_design.chart_styles.quick_styles";
+const SMARTART_LAYOUTS: &str = "smartart_design.layouts.change_layout";
+const SMARTART_STYLES: &str = "smartart_design.smartart_styles.quick_styles";
 const PICTURE_STYLES: &str = "picture_format.picture_styles.quick_styles";
 const TABLE_STYLES: &str = "table_design.table_styles.quick_styles";
 const CELL_STYLES: &str = "home.styles.cell_styles";
@@ -297,6 +299,7 @@ impl RibbonUi {
                         "chart" => Some(C::Chart),
                         "picture" => Some(C::Picture),
                         "shape" => Some(C::Shape),
+                        "smartart" => Some(C::Diagram),
                         "sparkline" => Some(C::Sparkline),
                         "header_footer" => Some(C::HeaderFooter),
                         "equation" => Some(C::Equation),
@@ -2070,6 +2073,7 @@ impl Workbook {
             Some(zcel_core::DrawingKind::Chart(_)) => crate::ribbon::model::Context::Chart,
             Some(zcel_core::DrawingKind::Picture(_)) => crate::ribbon::model::Context::Picture,
             Some(zcel_core::DrawingKind::Shape(_)) => crate::ribbon::model::Context::Shape,
+            Some(zcel_core::DrawingKind::Diagram(_)) => crate::ribbon::model::Context::Diagram,
             Some(zcel_core::DrawingKind::Slicer(_)) => crate::ribbon::model::Context::Slicer,
             Some(zcel_core::DrawingKind::Timeline(_)) => crate::ribbon::model::Context::Timeline,
             _ => return,
@@ -2463,6 +2467,29 @@ impl Workbook {
                     })
                     .collect()
             }
+            SMARTART_LAYOUTS | SMARTART_STYLES => {
+                let which = match id {
+                    SMARTART_LAYOUTS => super::smartart_design::Which::Layouts,
+                    _ => super::smartart_design::Which::Styles,
+                };
+                let all = self.smartart_choices(which);
+                let at = all.iter().position(|c| c.1);
+                let shown = row(at, all.len());
+                let shown = all.into_iter().take(shown.end).skip(shown.start);
+                shown
+                    .map(|(name, selected, picture, design)| GalleryPreview {
+                        name: name.into(),
+                        selected,
+                        picture,
+                        pick: Rc::new(move |this, window, cx| {
+                            this.ribbon_ran(cx);
+                            window.focus(&this.focus, cx);
+                            this.pick_smartart(design, cx);
+                        }),
+                        style: None,
+                    })
+                    .collect()
+            }
             SPARKLINE_STYLES_BOX => {
                 let count = zcel_core::SPARKLINE_STYLES.len();
                 let at =
@@ -2758,43 +2785,53 @@ impl Workbook {
         let count = previews.len();
         let look = c.look();
         let enabled = c.state.enabled;
-        let cells: Vec<Stateful<Div>> = previews
-            .into_iter()
-            .enumerate()
-            .map(|(i, preview)| {
-                let cell = self.wired(
-                    (control.id, 10 + i),
-                    Access::new(Role::ListBoxOption, preview.name.clone())
-                        .selected(preview.selected)
-                        .place(i, count),
-                    look,
-                    None,
-                    None,
-                    preview.pick,
-                    cx,
-                );
-                controls::tooltip(
-                    controls::gallery_cell(cell, preview.selected, false),
-                    preview.name,
+        let mut cells = previews.into_iter().enumerate().map(|(i, preview)| {
+            let cell = self.wired(
+                (control.id, 10 + i),
+                Access::new(Role::ListBoxOption, preview.name.clone())
+                    .selected(preview.selected)
+                    .place(i, count),
+                look,
+                None,
+                None,
+                preview.pick,
+                cx,
+            );
+            controls::tooltip(
+                controls::gallery_cell(cell, preview.selected, false),
+                preview.name,
+            )
+            .w(px(item_w - 2.))
+            .min_w_0()
+            .mx(px(1.))
+            .h_full()
+            .debug_selector(|| format!("{}-{i}", control.id))
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .when(!enabled, |d| d.opacity(0.5))
+            .when_some(preview.style, |d, name| {
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.open_style_menu(name, event.position, cx);
+                    }),
                 )
-                .w(px(item_w - 2.))
-                .mx(px(1.))
-                .h(gpui::relative(1. / rows as f32))
-                .flex()
-                .items_center()
-                .justify_center()
-                .overflow_hidden()
-                .when(!enabled, |d| d.opacity(0.5))
-                .when_some(preview.style, |d, name| {
-                    d.on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.open_style_menu(name, event.position, cx);
-                        }),
-                    )
-                })
-                .child(preview.picture)
+            })
+            .child(preview.picture)
+        });
+        // Row by row, not wrapped: the cells' widths, rounded to device
+        // pixels, may add up to more than the band's, and the last would
+        // go to a row under it.
+        let lines: Vec<Div> = (0..count.div_ceil(shown))
+            .map(|_| {
+                div()
+                    .flex()
+                    .w_full()
+                    .h(gpui::relative(1. / rows as f32))
+                    .children(cells.by_ref().take(shown))
             })
             .collect();
         let rest = self
@@ -2830,11 +2867,11 @@ impl Workbook {
                 .child(
                     div()
                         .flex()
-                        .flex_wrap()
+                        .flex_col()
                         .flex_none()
                         .w(px(item_w * shown as f32))
                         .h_full()
-                        .children(cells),
+                        .children(lines),
                 )
                 .child(rest)
                 .into_any_element(),
@@ -3692,6 +3729,7 @@ impl Workbook {
             self.ribbon.tabs.select(frame.tab.id);
         }
         self.sync_chart_styles(window);
+        self.sync_smartart_samples(window, cx);
         if self.ribbon.folded.is_some() && self.open_popup(&frame).is_none() {
             self.ribbon.folded = None;
         }

@@ -10,6 +10,7 @@ mod functions;
 mod legacy;
 mod locale;
 mod locale_names;
+mod mend;
 mod parse;
 mod r1c1;
 mod reference_arguments;
@@ -31,10 +32,15 @@ pub use catalog::{Category, FunctionInfo, function_info, functions};
 pub use external::{
     ExternalPlace, ExternalRead, book_file_name, external_reads, map_external_books, map_externals,
 };
+pub(crate) use functions::is_function;
 pub use legacy::{NameIsMany, with_implicit_intersections};
 pub use locale::FormulaLocale;
+pub use mend::Mended;
+pub(crate) use mend::mend;
 pub use shared::{SharedTree, may_be_copy};
-pub use structured::{map_structured, rename_in_structured, structured_to_file};
+pub use structured::{
+    map_structured, map_table_names, rename_in_structured, structured_to_file, tables_from_file,
+};
 
 pub use eval::{
     CellSource, Evaluation, LookupCache, PivotBody, Spilled, Watch, evaluate, evaluate_cell,
@@ -54,7 +60,7 @@ pub use parse::{
     shift_references_wrapping, spill_refs_from_file, spill_refs_to_file, transpose_references,
 };
 pub(crate) use parse::{follow_lines, looks_like_reference, replace_names};
-pub use r1c1::{RefStyle, from_r1c1, to_r1c1};
+pub use r1c1::{A1Text, RefStyle, from_r1c1, to_r1c1};
 pub(crate) use reference_arguments::check_references;
 pub(crate) use relative::RelativeFormula;
 

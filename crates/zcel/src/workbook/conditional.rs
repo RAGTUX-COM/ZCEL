@@ -13,8 +13,8 @@ use gpui::{
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     Border, BorderStyle, CellRef, CellStyle, CellValue, Color, Comparison, ConditionalRule,
-    DataBar, IconSet, IconStyle, Rule, ScalePoint, StylePatch, TextBuffer, TextMatch, Threshold,
-    TimePeriod,
+    DataBar, DateSystem, IconSet, IconStyle, Rule, ScalePoint, StylePatch, TextBuffer, TextMatch,
+    Threshold, TimePeriod,
 };
 
 mod graded;
@@ -205,15 +205,16 @@ impl Pending {
         second: &str,
         period: TimePeriod,
         locale: FormulaLocale,
+        dates: DateSystem,
     ) -> Result<Rule, String> {
         let first = first.trim();
         Ok(match self {
             Self::Compare(op) => Rule::CellIs {
                 op,
-                value: comparand(first, locale)?,
+                value: comparand(first, locale, dates)?,
                 second: op
                     .is_range()
-                    .then(|| comparand(second.trim(), locale))
+                    .then(|| comparand(second.trim(), locale, dates))
                     .transpose()?,
             },
             Self::Text(op) => Rule::Text {
@@ -242,15 +243,16 @@ impl Pending {
 
 /// A value typed for a comparison, as a formula: `=…` is a formula,
 /// numbers and booleans stand for themselves and anything else is text.
-/// A formula is typed in `locale`.
-fn comparand(typed: &str, locale: FormulaLocale) -> Result<String, String> {
+/// A formula is typed in `locale`, and a date is a serial in `dates`.
+fn comparand(typed: &str, locale: FormulaLocale, dates: DateSystem) -> Result<String, String> {
     if typed.is_empty() {
         return Err("Type a value to compare with".into());
     }
     if let Some(f) = typed.strip_prefix('=') {
         return Ok(locale.delocalize(f.trim()).into_owned());
     }
-    Ok(match CellValue::parse_input(typed) {
+    let value = CellValue::parse_input_in(typed, dates).map(|(value, _)| value);
+    Ok(match value {
         Some(CellValue::Number(n)) => zcel_core::format_general(n),
         Some(CellValue::Bool(b)) => if b { "TRUE" } else { "FALSE" }.to_owned(),
         _ => format!("\"{}\"", typed.replace('"', "\"\"")),
@@ -735,7 +737,8 @@ impl Workbook {
         };
         let period = TimePeriod::ALL[ui.period % TimePeriod::ALL.len()].0;
         let locale = self.state.formula_locale();
-        let rule = match pending.rule(ui.first.text(), ui.second.text(), period, locale) {
+        let dates = self.state.book.date_system();
+        let rule = match pending.rule(ui.first.text(), ui.second.text(), period, locale, dates) {
             Ok(rule) => rule,
             Err(e) => {
                 self.notice = Some(Notice::error(e));
@@ -1190,15 +1193,22 @@ mod tests {
     use super::*;
 
     const EN: FormulaLocale = FormulaLocale::EnUs;
+    const D: DateSystem = DateSystem::From1900;
 
     #[test]
     fn typed_values_become_formulas() {
-        assert_eq!(comparand("100", EN).unwrap(), "100");
-        assert_eq!(comparand("1,000", EN).unwrap(), "1000");
-        assert_eq!(comparand("=$B$1*2", EN).unwrap(), "$B$1*2");
-        assert_eq!(comparand("true", EN).unwrap(), "TRUE");
-        assert_eq!(comparand("say \"hi\"", EN).unwrap(), "\"say \"\"hi\"\"\"");
-        assert!(comparand("", EN).is_err());
+        assert_eq!(comparand("100", EN, D).unwrap(), "100");
+        assert_eq!(comparand("1,000", EN, D).unwrap(), "1000");
+        assert_eq!(comparand("3/4/2024", EN, D).unwrap(), "45355");
+        let from_1904 = comparand("3/4/2024", EN, DateSystem::From1904);
+        assert_eq!(from_1904.unwrap(), "43893");
+        assert_eq!(comparand("=$B$1*2", EN, D).unwrap(), "$B$1*2");
+        assert_eq!(comparand("true", EN, D).unwrap(), "TRUE");
+        assert_eq!(
+            comparand("say \"hi\"", EN, D).unwrap(),
+            "\"say \"\"hi\"\"\""
+        );
+        assert!(comparand("", EN, D).is_err());
     }
 
     #[test]
@@ -1206,30 +1216,30 @@ mod tests {
         let today = TimePeriod::Today;
         let between = Pending::Compare(Comparison::Between);
         assert_eq!(
-            between.rule("1", "abc", today, EN).unwrap(),
+            between.rule("1", "abc", today, EN, D).unwrap(),
             Rule::CellIs {
                 op: Comparison::Between,
                 value: "1".into(),
                 second: Some("\"abc\"".into()),
             }
         );
-        assert!(between.rule("1", "", today, EN).is_err());
+        assert!(between.rule("1", "", today, EN, D).is_err());
         let top = Pending::Top {
             bottom: true,
             percent: true,
         };
         assert_eq!(
-            top.rule("15", "", today, EN).unwrap(),
+            top.rule("15", "", today, EN, D).unwrap(),
             Rule::Top {
                 bottom: true,
                 percent: true,
                 rank: 15
             }
         );
-        assert!(top.rule("0", "", today, EN).is_err());
+        assert!(top.rule("0", "", today, EN, D).is_err());
         assert_eq!(
             Pending::Dates
-                .rule("", "", TimePeriod::LastWeek, EN)
+                .rule("", "", TimePeriod::LastWeek, EN, D)
                 .unwrap(),
             Rule::TimePeriod(TimePeriod::LastWeek)
         );
@@ -1241,7 +1251,7 @@ mod tests {
     #[test]
     fn rules_are_shown_and_typed_in_the_formula_language() {
         let de = FormulaLocale::DeDe;
-        assert_eq!(comparand("=SUMME(A1;2,5)", de).unwrap(), "SUM(A1,2.5)");
+        assert_eq!(comparand("=SUMME(A1;2,5)", de, D).unwrap(), "SUM(A1,2.5)");
         let rule = Rule::Expression("IF(A1>0.5,TRUE,FALSE)".into());
         assert_eq!(
             localized(&rule, de).to_string(),

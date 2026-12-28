@@ -11,12 +11,13 @@ use gpui::{
     Context, Div, FocusHandle, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful,
     Window, actions, div, prelude::*, px,
 };
-use zcel_core::{CellRange, Color, IconLook, SheetId, SortKey};
+use zcel_core::{CellRange, CellRef, Color, IconLook, SheetId, SortKey};
 
 use super::controls::Glyph;
 use super::dialog_field::{error_line, glyph_button};
+use super::sort_warning::Asking;
 use super::{Cancel, Confirm, Workbook, colors, controls, dialog, widgets};
-use crate::state::GridState;
+use crate::state::{FilterKind, GridState};
 use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [SortDialog]);
@@ -110,6 +111,9 @@ pub(super) struct SortDialogState {
     sheet: SheetId,
     range: CellRange,
     header: bool,
+    /// The heading row of `range` is over the cells selected, which are
+    /// sorted without it when they have no headings.
+    above: bool,
     case_sensitive: bool,
     /// Sort the columns from left to right, by rows.
     across: bool,
@@ -123,6 +127,16 @@ pub(super) struct SortDialogState {
 }
 
 impl SortDialogState {
+    /// The cells sorted, with their heading row when they have one.
+    pub(super) fn cells(&self) -> CellRange {
+        let r = self.range;
+        if self.above && (self.across || !self.header) {
+            CellRange::new(CellRef::new(r.start.row + 1, r.start.col), r.end)
+        } else {
+            r
+        }
+    }
+
     /// Moves the selected level one place up or down.
     fn move_selected(&mut self, up: bool) {
         let at = self.selected;
@@ -151,9 +165,9 @@ impl SortDialogState {
 
     /// The first column of the range, or its first row when sorting left
     /// to right: what a new level sorts by.
-    const fn first_line(&self) -> u32 {
+    fn first_line(&self) -> u32 {
         if self.across {
-            self.range.start.row
+            self.cells().start.row
         } else {
             self.range.start.col
         }
@@ -195,20 +209,35 @@ impl Workbook {
             self.apply(cx, |_| {});
             return;
         }
-        let Some((range, header)) = self.state.sort_scope() else {
-            self.notice = Some(super::document::Notice::error(
-                "Select a cell in the data to sort",
-            ));
-            cx.notify();
-            return;
+        if !self.asks_to_expand(Asking::SortDialog, window, cx) {
+            self.show_sort_dialog(false, window, cx);
+        }
+    }
+
+    /// Shows the dialog for the cells selected, or with `expand` for the
+    /// data around them.
+    pub(super) fn show_sort_dialog(
+        &mut self,
+        expand: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scope = match self.state.sort_scope(expand) {
+            Ok(scope) => scope,
+            Err(why) => {
+                self.notice = Some(super::document::Notice::error(why));
+                cx.notify();
+                return;
+            }
         };
         self.sort_ui.dialog = Some(SortDialogState {
             sheet: self.state.sheet(),
-            range,
-            header,
+            range: scope.range,
+            header: scope.header,
+            above: scope.above,
             case_sensitive: false,
             across: false,
-            levels: vec![Level::on(self.state.active().col)],
+            levels: vec![Level::on(self.state.sort_column(scope.range))],
             selected: 0,
             options: None,
             error: None,
@@ -256,7 +285,7 @@ impl Workbook {
             self.close_sort_dialog(window, cx);
             return;
         }
-        let (range, header, across) = (d.range, d.header, d.across);
+        let (range, header, across) = (d.cells(), d.header, d.across);
         let mut result = Ok(());
         self.apply(cx, |s| {
             result = if across {
@@ -281,7 +310,7 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let level = d.levels[i];
-        let (range, header, across) = (d.range, d.header, d.across);
+        let (range, header, across) = (d.cells(), d.header, d.across);
         let lead = if i == 0 { "Sort by" } else { "Then by" };
         let labels: Vec<SharedString> = columns.iter().map(|(_, label)| label.clone()).collect();
         let cols: Rc<[u32]> = columns.iter().map(|(col, _)| *col).collect();
@@ -412,13 +441,13 @@ impl Workbook {
                 div().flex().gap_1p5().child(icon).child(place(cx))
             }
             On::Values => {
-                let numeric = self
+                let kind = self
                     .state
-                    .sort_column_is_numeric(range, level.col, header, across);
-                let plain = if numeric {
-                    ["Smallest to Largest", "Largest to Smallest"]
-                } else {
-                    ["A to Z", "Z to A"]
+                    .sort_column_kind(range, level.col, header, across);
+                let plain = match kind {
+                    FilterKind::Number => ["Smallest to Largest", "Largest to Smallest"],
+                    FilterKind::Date => ["Oldest to Newest", "Newest to Oldest"],
+                    FilterKind::Text => ["A to Z", "Z to A"],
                 };
                 // Under them each custom list, from its first entry and
                 // from its last.
@@ -564,7 +593,7 @@ impl Workbook {
             return None;
         }
         let d = self.sort_ui.dialog.as_ref()?;
-        let (range, header, across) = (d.range, d.header, d.across);
+        let (range, header, across) = (d.cells(), d.header, d.across);
         let lines = if across {
             range.start.row..=range.end.row
         } else {
@@ -1091,6 +1120,33 @@ mod tests {
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
         assert_eq!(column(&wb, vcx, "B"), ["Size", "2", "3", "1"]);
+    }
+
+    #[gpui::test]
+    fn dates_go_from_oldest_to_newest(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        vcx.simulate_keystrokes("escape");
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                for (at, day) in [
+                    ("B2", "2026-03-01"),
+                    ("B3", "2025-01-01"),
+                    ("B4", "2026-01-01"),
+                ] {
+                    s.set_cell(at.parse().unwrap(), day).unwrap();
+                }
+                s.select("B2".parse().unwrap(), false);
+            });
+        });
+        vcx.dispatch_action(SortDialog);
+        vcx.run_until_parked();
+        assert_eq!(
+            of(Role::ComboBox, "Order").value.as_deref(),
+            Some("Oldest to Newest")
+        );
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        assert_eq!(column(&wb, vcx, "A"), ["Item", "Apple", "apple", "pear"]);
     }
 
     #[gpui::test]

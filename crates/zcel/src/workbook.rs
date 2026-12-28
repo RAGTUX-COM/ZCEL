@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use zcel_core::{
     Axis, Book, CellRange, CellRef, CellStyle, CellValue, ColWidth, DateSystem, Direction, HAlign,
-    MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, column_name, format_general,
+    MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, format_general,
 };
 
 use crate::state::{GridState, ScrollBar};
@@ -404,6 +404,7 @@ mod document;
 mod drawings;
 mod duplicates;
 mod edit_ranges;
+mod elsewhere;
 mod encryption;
 mod equation;
 mod error_checking;
@@ -487,12 +488,17 @@ mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
+#[cfg(all(windows, any(test, feature = "shots")))]
+#[cfg_attr(not(feature = "shots"), allow(dead_code))]
+pub mod shots;
 mod signature_line;
 mod sizes;
 mod slicer_dialogs;
 mod slicers;
+mod smartart_design;
 mod solver;
 mod sort;
+mod sort_warning;
 mod sparkline_dialog;
 mod sparkline_edit;
 mod special_dialog;
@@ -861,9 +867,13 @@ pub struct Workbook {
     save_waits: bool,
     /// The book is being written to its file.
     saving: bool,
-    /// When the file was last written, as far as this window knows, to
-    /// notice changes made elsewhere.
-    file_modified: Option<std::time::SystemTime>,
+    /// The file as this window read or saved it last, to notice changes
+    /// made elsewhere.
+    file_seen: Option<zcel_io::Stamp>,
+    /// Whether that file is this window's to write.
+    access: elsewhere::Access,
+    /// The file the person opens read-only though somebody else has it.
+    read_only_anyway: Option<elsewhere::ReadOnlyAnyway>,
     /// The task that watches the file for such changes.
     watcher: Option<gpui::Task<()>>,
     /// The reload question is on screen.
@@ -1004,6 +1014,7 @@ pub struct Workbook {
     scroll_seen: Option<(CellRef, f32)>,
     insert_chart_ui: insert_chart::InsertChartUi,
     chart_styles: chart_styles::ChartStylesUi,
+    smartart_samples: smartart_design::SmartArtSamples,
     /// The keyboard's place among the controls of the open dialog.
     dialog_keys: dialog::Keys,
     /// The Allow Edit Ranges dialog.
@@ -1091,7 +1102,9 @@ impl Workbook {
             calculating: None,
             save_waits: false,
             saving: false,
-            file_modified: None,
+            file_seen: None,
+            access: elsewhere::Access::default(),
+            read_only_anyway: None,
             watcher: None,
             reload_prompt_open: false,
             shown_edited: false,
@@ -1186,6 +1199,7 @@ impl Workbook {
             scroll_seen: None,
             insert_chart_ui: insert_chart::InsertChartUi::new(cx),
             chart_styles: chart_styles::ChartStylesUi::default(),
+            smartart_samples: Default::default(),
             dialog_keys: dialog::Keys::default(),
             edit_ranges: edit_ranges::EditRangesUi::new(cx),
         }
@@ -1986,7 +2000,7 @@ impl Workbook {
             .values_in(column)
             .filter_map(|(at, _)| {
                 if self.state.show_formulas() {
-                    self.state.input(at).map(Cow::into_owned)
+                    self.state.formula_in_cell(at)
                 } else {
                     self.state.display(at)
                 }
@@ -2209,7 +2223,7 @@ impl Workbook {
         let (header_w, header_h) = self.header_size();
         let (label, size, axis, index) = match line {
             Line::Column(col) => (
-                column_name(col),
+                self.state.column_heading(col),
                 (self.state.col_width(col), header_h),
                 Axis::Cols,
                 col,
@@ -2450,8 +2464,8 @@ impl Workbook {
     /// a cell with the Text format is text too, shown as typed.
     pub(crate) fn shown_value(&self, cell: CellRef) -> Option<Cow<'_, CellValue>> {
         if self.state.show_formulas() {
-            let input = self.state.input(cell)?;
-            return Some(Cow::Owned(CellValue::Text(input.into_owned())));
+            let input = self.state.formula_in_cell(cell)?;
+            return Some(Cow::Owned(CellValue::Text(input)));
         }
         let value = self.state.value(cell)?;
         if matches!(value, CellValue::Bool(_)) && self.state.checkbox(cell).is_some() {
@@ -2609,7 +2623,8 @@ impl Workbook {
     ) -> impl IntoElement + use<> {
         // Columns are counted in the widest digit of the book's default
         // font and rows are as tall as a line of it, as it is drawn here.
-        self.state.set_font_metrics(styling::book_font_metrics());
+        self.state
+            .set_font_metrics(styling::book_font_metrics(), window.scale_factor());
         if self.state.on_chart_sheet() {
             let height = f32::from(window.viewport_size().height)
                 - self.grid_top()
@@ -2711,8 +2726,9 @@ impl Workbook {
         );
         // Frozen columns first, then the scrolling ones from the origin;
         // hidden columns take no space and headers keep the real letters.
-        // Text spills over empty cells within its own run of columns.
-        let col_runs = [
+        // Text spills over empty cells within its own run of columns, and
+        // past the frozen ones only while no column is scrolled away.
+        let mut col_runs = [
             (0..frozen.cols)
                 .filter(|col| !self.state.is_col_hidden(*col))
                 .take_while(|col| self.state.col_offset(*col) < grid_w)
@@ -2720,6 +2736,10 @@ impl Workbook {
             self.state
                 .cols_on_screen(grid_w - self.state.frozen_width()),
         ];
+        if self.state.origin().col <= frozen.cols {
+            let [first, rest] = &mut col_runs;
+            first.append(rest);
+        }
         // In Page Layout view a page's columns are a run of their own.
         let col_runs: Vec<Vec<u32>> = col_runs
             .into_iter()
@@ -3085,6 +3105,9 @@ impl Workbook {
                     .children(checkbox_layer)
                     .children(picture_layer)
                     .children(sparkline_layer)
+                    // On the cells, so under what is drawn over them.
+                    .children(self.table_handles((grid_w, grid_h), cx))
+                    .children(fill_handle)
                     .children(drawing_layer)
                     .children(self.new_shape_layer())
                     .children(self.objects_layer())
@@ -3098,9 +3121,7 @@ impl Workbook {
                     .children(self.note_marks((grid_w, grid_h), cx))
                     .children(self.trace_layer((grid_w, grid_h)))
                     .children(self.totals_button((grid_w, grid_h), cx))
-                    .children(self.error_button((grid_w, grid_h), cx))
-                    .children(self.table_handles((grid_w, grid_h), cx))
-                    .children(fill_handle),
+                    .children(self.error_button((grid_w, grid_h), cx)),
             );
 
         div()
@@ -3769,6 +3790,7 @@ impl Render for Workbook {
         self.settle_links(window, cx);
         self.settle_shell();
         self.sync_chart_styles(window);
+        self.sync_smartart_samples(window, cx);
         self.watch_shell_keys(window, cx);
         self.watch_menu_keys(window, cx);
         self.menu.bar_top = self.title_bar_height();
@@ -4047,6 +4069,7 @@ impl Workbook {
         let root = Self::picture_actions(root, cx);
         let root = Self::chart_actions(root, cx);
         let root = Self::chart_design_actions(root, cx);
+        let root = Self::on_smartart_design_actions(root, cx);
         let root = Self::on_chart_styles_actions(root, cx);
         let root = Self::pivot_chart_actions(root, cx);
         let root = Self::sparkline_actions(root, cx);
@@ -4149,7 +4172,9 @@ impl Workbook {
             )
             .on_action(
                 cx.listener(|this, _: &format_cells::FormatCells, window, cx| {
-                    this.open_format_cells(window, cx);
+                    if !this.format_selected_object(window, cx) {
+                        this.open_format_cells(window, cx);
+                    }
                 }),
             )
             .on_action(
@@ -4254,8 +4279,8 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &UnhideColumns, _, cx| {
             this.hide_lines(Axis::Cols, false, cx);
         }))
-        .on_action(cx.listener(|this, _: &SortAscending, _, cx| this.sort(false, cx)))
-        .on_action(cx.listener(|this, _: &SortDescending, _, cx| this.sort(true, cx)))
+        .on_action(cx.listener(|this, _: &SortAscending, window, cx| this.sort(false, window, cx)))
+        .on_action(cx.listener(|this, _: &SortDescending, window, cx| this.sort(true, window, cx)))
         .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
     }
 
@@ -5311,6 +5336,9 @@ mod scroll_drag_tests {
 
 #[cfg(test)]
 mod areas_tests;
+
+#[cfg(test)]
+mod entry_tests;
 
 #[cfg(test)]
 mod integration_tests;

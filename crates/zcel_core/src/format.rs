@@ -523,6 +523,11 @@ impl NumberFormat {
             return false;
         }
         let new = kind(typed);
+        // What is typed into the Text format stays text; what Replace puts
+        // there does not, and a date then shows as one.
+        if self.is_text() && matches!(new, Kind::Date | Kind::Time) {
+            return false;
+        }
         new == Kind::Number || new == kind(self) || (chosen && !TYPED.contains(&self.code()))
     }
 
@@ -2303,6 +2308,19 @@ fn format_date(section: &Section, serial: f64, system: DateSystem) -> Rendered {
     };
     if let Some(span) = format_span(section, serial) {
         return span;
+    }
+    // Counted from 1904, a number below zero shows as the date it would be
+    // above it, with a sign.
+    if serial < 0. && system == DateSystem::From1904 {
+        let mut shown = format_date(section, -serial, system);
+        if shown.text == "#####" {
+            return shown;
+        }
+        shown.text.insert(0, '-');
+        if let Some((at, _)) = &mut shown.fill {
+            *at += 1;
+        }
+        return shown;
     }
     let serial_1900 = system.to_1900(serial);
     // `.0`: tenths of a second, usually after the seconds (`ss.0`). The

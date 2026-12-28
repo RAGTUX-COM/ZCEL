@@ -28,7 +28,9 @@ mod metadata;
 mod metafile;
 mod names;
 mod numbers;
+mod on_disk;
 mod outline;
+mod owner_file;
 mod package;
 mod panes;
 mod pdf;
@@ -62,6 +64,8 @@ use std::collections::{HashMap, HashSet};
 
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use encryption::{MAX_PASSWORD, Password};
+pub use on_disk::{Expected, Look, Stamp, Written};
+pub use owner_file::{Held, Taken, is_unseen};
 pub use package::properties::{package_parts, package_parts_in};
 pub use package::signatures::is_signed;
 pub use package::{file_has_macros, has_macros};
@@ -271,6 +275,21 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
 pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Loaded, Error> {
     Format::from_path(path)?;
     load_bytes(path, std::fs::read(path)?, password, path.parent())
+}
+
+/// Like [`load_with_password`], with the file as it was when it was read,
+/// for [`Stamp::look`] to tell whether somebody has written it since.
+pub fn load_seen(
+    path: &Path,
+    password: Option<&Password>,
+) -> Result<(Loaded, Option<Stamp>), Error> {
+    Format::from_path(path)?;
+    // Before it is read, so that a change meanwhile is one.
+    let seen = Stamp::of(path);
+    let bytes = std::fs::read(path)?;
+    let seen = seen.map(|seen| seen.holding(&bytes));
+    let loaded = load_bytes(path, bytes, password, path.parent())?;
+    Ok((loaded, seen))
 }
 
 /// The largest file a link is updated from. One opened by hand may be as
@@ -511,6 +530,12 @@ impl Prepared {
     pub fn write(&self, path: &Path) -> Result<(), Error> {
         replace_file(path, &self.bytes)
     }
+
+    /// Like [`Self::write`], unless the file there is another than
+    /// `expected`: the one the book was read from, or saved as last.
+    pub fn write_over(&self, path: &Path, expected: Expected) -> Result<Written, Error> {
+        on_disk::replace(path, &self.bytes, expected, || ())
+    }
 }
 
 /// What [`save_with`] writes, not written yet.
@@ -591,8 +616,8 @@ pub mod shapes {
 /// SmartArt diagrams changed.
 pub mod diagrams {
     pub use crate::package::drawings::diagrams::{
-        Design, DiagramError, OwnColors, OwnLayout, OwnStyle, follows, is_right_to_left,
-        new_diagram, resized, with_design, with_outline,
+        Design, DesignNow, DiagramError, OwnColors, OwnLayout, OwnStyle, Shown, design_of, follows,
+        is_right_to_left, new_diagram, resized, shown_in, size_at, with_design, with_outline,
     };
 }
 
@@ -769,6 +794,9 @@ const NO_PACKAGE: &str =
 const NOT_READ: &str =
     "what zcel does not show of the workbook, such as macros, since its file could not be read";
 
+/// The columns of a sheet that have a width of their own, with it.
+type SheetWidths = Vec<(u32, zcel_core::ColWidth)>;
+
 /// What of a file of another format could not be read, and which of its
 /// parts are damaged.
 type Unread = (Vec<&'static str>, Vec<String>);
@@ -800,26 +828,9 @@ fn decrypt_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<Vec<u8>, Erro
     .map(|opened| opened.bytes)
 }
 
-/// Writes `bytes` to a temporary file beside `path` and renames it into
-/// place, so `path` is either untouched or complete.
+/// Puts a file with `bytes` at `path`, whatever is there.
 fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    let dir = match path.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => dir,
-        _ => Path::new("."),
-    };
-    let mut temp = tempfile::Builder::new()
-        .prefix(".zcel-")
-        .suffix(".tmp")
-        .tempfile_in(dir)?;
-    temp.write_all(bytes)?;
-    temp.flush()?;
-    // A replaced file keeps its permissions rather than the temporary
-    // file's private ones.
-    if let Ok(meta) = std::fs::metadata(path) {
-        let _ = std::fs::set_permissions(temp.path(), meta.permissions());
-    }
-    temp.persist(path).map_err(|e| Error::Io(e.error))?;
-    Ok(())
+    on_disk::replace(path, bytes, Expected::Anything, || ()).map(drop)
 }
 
 /// `chart`, on `sheet` of `book`, given Excel's chart style `id` (the
@@ -1035,7 +1046,7 @@ fn definition_in_file(book: &Book, name: &zcel_core::DefinedName) -> String {
     if name.is_opaque() {
         definition
     } else {
-        arrays::to_file(&definition)
+        arrays::to_file(&book.tables_to_file(&definition))
     }
 }
 
@@ -1341,6 +1352,22 @@ fn read_package_in(
             report.not_understood(NotUnderstood::Names, None, 1);
         }
     }
+    // A column's formula reads as its cells' do, with `@` where one from
+    // before dynamic arrays took a single value.
+    let mut read_so = Vec::new();
+    for (ti, table) in book.tables().iter().enumerate() {
+        for (i, c) in table.columns.iter().enumerate() {
+            if let Some(src) = c
+                .calculated_formula
+                .as_ref()
+                .filter(|_| !c.calculated_array)
+                && let Some(now) = book.legacy_formula(table.sheet, src)
+            {
+                read_so.push((ti, i, Some(now)));
+            }
+        }
+    }
+    book.set_column_formulas(read_so);
     book.set_table_looks(tables::read_table_looks(&archive));
 
     // Constants go straight into the book as each sheet streams past;
@@ -1497,6 +1524,8 @@ fn read_package_in(
     book.apply_stored(&later, on_file);
     kept_count += book.keep_declined(results);
     report.kept_formulas(kept_count);
+    let (as_displayed, style) = names::read_precision_and_style(&archive);
+    book.set_reference_style(style);
     // After the cells, so a manual-calculation file still computes once.
     if let Some(settings) = names::read_calc_settings(&archive) {
         book.set_calc_settings(settings);
@@ -1665,9 +1694,7 @@ fn read_package_in(
                 let Some(layout) = layouts.get(name) else {
                     continue;
                 };
-                for &(col, width) in &layout.widths {
-                    book.put_col_width(sheet, col, Some(width));
-                }
+                book.put_col_widths(sheet, layout.widths.iter().copied());
                 for &(row, height) in &layout.row_heights {
                     book.set_row_height(sheet, row, Some(height));
                 }
@@ -1791,6 +1818,10 @@ fn read_package_in(
             }
         }
         None => report.unreadable("conditional formatting"),
+    }
+    // Once the cells have their formats, which it rounds the formulas to.
+    if as_displayed {
+        book.read_precision_as_displayed();
     }
     let links = book.external_books().iter();
     let read_links = links.filter(|b| !b.path.is_empty()).count();
@@ -1928,6 +1959,9 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     // Package entries of the sheets with groups, and what of them the
     // writer does not write; see `outline`.
     let mut collapsed_sheets: Vec<(String, outline::Collapsed)> = Vec::new();
+    // The columns' widths by the worksheet's part, and what others have
+    // there; the writer would round them.
+    let mut width_sheets: Vec<(String, SheetWidths, f32)> = Vec::new();
     // And of the sheets hidden from some row on, with that row.
     let mut hidden_rests: Vec<(String, u32)> = Vec::new();
     // Package entries of the sheets with data tables, which are declared
@@ -1986,12 +2020,18 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             }
         }
         for (col, width) in book.col_widths(sheet) {
-            // The writer stores widths as pixels of a 7-pixel digit, so a
-            // width that is a whole number of sevenths is written exactly.
+            // Only what tells the writer which columns are alike: it
+            // stores pixels of a 7-pixel digit, and hides a column of none.
+            // `with_widths` puts the widths in as they are.
             // MAX_COLS is 16 384, so every column fits in a u16.
-            let pixels = (f64::from(width) * 7.).round() as u32;
+            let pixels = (f64::from(width) * 7.).round().max(1.) as u32;
             worksheet.set_column_width_pixels(col as u16, pixels)?;
         }
+        width_sheets.push((
+            format!("xl/worksheets/sheet{}.xml", index + 1),
+            book.col_width_settings(sheet).collect(),
+            outline::usual_width(col_default),
+        ));
         // Hidden after the widths, which the writer keeps for them.
         for col in book.hidden_cols(sheet) {
             worksheet.set_column_hidden(col as u16)?;
@@ -2167,7 +2207,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         })
         .collect();
     let bytes = package::with_name_details(&bytes, &details)?;
-    let bytes = package::with_calc_settings(&bytes, book.calc_settings())?;
+    let bytes = package::with_calc_settings(&bytes, book)?;
     // The writer has no hyperlinks for cells that hold a number or a
     // formula, nor for ranges, so they are all written into the package.
     let links: Vec<&[(zcel_core::CellRange, zcel_core::Hyperlink)]> = book
@@ -2271,6 +2311,15 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, m)| m);
+        // Only a sheet that says something of its columns.
+        let widths = width_sheets
+            .iter()
+            .find(|(s, ..)| s == name)
+            .filter(|_| {
+                let head = xml.find("<sheetData").map_or("", |at| &xml[..at]);
+                marks.is_some() || head.contains("<cols>")
+            })
+            .map(|(_, widths, usual)| (widths, *usual));
         let tables = data_table_sheets
             .iter()
             .find(|(s, _)| s == name)
@@ -2290,6 +2339,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             None if flags.is_some()
                 || col_default.is_some()
                 || marks.is_some()
+                || widths.is_some()
                 || rest.is_some()
                 || numbered
                 || tables.is_some() =>
@@ -2308,6 +2358,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         };
         let xml = match marks {
             Some(marks) => marks.write(&xml),
+            None => xml,
+        };
+        let xml = match widths {
+            Some((widths, usual)) => outline::with_widths(&xml, widths, usual),
             None => xml,
         };
         let xml = match rest {
