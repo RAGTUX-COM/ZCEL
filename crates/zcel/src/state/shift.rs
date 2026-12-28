@@ -131,6 +131,9 @@ impl GridState {
             }
         }
         let (whole_cols, whole_rows) = self.whole_lines();
+        if !whole_rows && !whole_cols && self.shown_areas().is_some() {
+            return Err(super::past_filter::FILTERED_CELLS);
+        }
         if whole_rows || whole_cols {
             let axis = if whole_cols { Axis::Cols } else { Axis::Rows };
             let result = if insert {

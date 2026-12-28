@@ -20,6 +20,7 @@ mod xlsb;
 mod xml;
 
 pub(crate) use ods::write as write_ods;
+pub(crate) use xls::has_project as xls_has_macros;
 pub(crate) use xls::write as write_xls;
 pub(crate) use xlsb::write as write_xlsb;
 
@@ -103,7 +104,9 @@ mod tests {
     /// Each .xls workbook of the twins, those of Excel 5.0/95 too, with the
     /// name of its stream and what is in it.
     fn old_workbooks() -> impl Iterator<Item = (Vec<u8>, &'static str, Vec<u8>)> {
-        let names = ["looks", "rules", "formulas", "objects"];
+        let names = [
+            "looks", "rules", "formulas", "objects", "controls", "tables",
+        ];
         let older = ["looks95", "rules95", "formulas95", "objects95"];
         let older = older.into_iter().chain(["links95", "gone95", "texts95"]);
         let names = names.map(|name| (name, "/Workbook")).into_iter();

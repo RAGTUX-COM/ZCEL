@@ -19,9 +19,9 @@ use zcel_core::{
 use zip::ZipArchive;
 
 use super::{
-    CONTENT_TYPES, Child, Doc, Rels, Tag, Types, WORKBOOK, WORKBOOK_ORDER, WORKBOOK_RELS, children,
-    entry_names, escape, malformed, merge_children, required, rewrite_zip, split_element, text,
-    zip_error,
+    CONTENT_TYPES, Child, Doc, Rel, Rels, Tag, Types, WORKBOOK, WORKBOOK_ORDER, WORKBOOK_RELS,
+    children, entry_names, escape, malformed, merge_children, required, rewrite_zip, split_element,
+    text, zip_error,
 };
 use crate::Error;
 use crate::archive::Archive;
@@ -338,6 +338,8 @@ fn read_book(archive: &Archive, part: &str, dir: Option<&str>) -> Option<Externa
     let (mut ids, mut book) = parse_book(&xml);
     let place = |id: Option<String>| {
         let rel = rels.by_id(&id?)?;
+        // One with no place is in no folder.
+        let dir = dir.filter(|_| !is_missing(&rel));
         Some(target_path(&rel.target, dir))
     };
     book.path = place(ids.remove("externalBook"))?;
@@ -749,6 +751,12 @@ fn put_child(workbook: &mut Doc, name: &str, xml: Vec<String>) {
         .collect();
 }
 
+/// Whether nothing says where the workbook `rel` leads to is: it was never
+/// saved, and all there is of it is a name.
+fn is_missing(rel: &Rel) -> bool {
+    rel.kind.ends_with("/xlPathMissing")
+}
+
 /// The file name of the workbook a link part leads to.
 fn part_file_name(zip: &mut ZipArchive<Cursor<&[u8]>>, part: &str) -> String {
     let link = text(zip, part).map(|xml| parse_book(&xml).0);
@@ -780,6 +788,7 @@ fn led_to(
             Some("relativeUrl") => targets.relative.as_ref(),
             _ => None,
         };
+        let dir = dir.filter(|_| !is_missing(&rel));
         let there = target_path(&rel.target, dir).eq_ignore_ascii_case(path);
         let target = wanted.filter(|_| !there).unwrap_or(&rel.target);
         changed |= *target != rel.target;

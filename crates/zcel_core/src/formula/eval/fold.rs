@@ -8,6 +8,9 @@
 
 use std::cmp::Ordering;
 
+pub(super) use crate::collation::compare as cmp_text;
+use crate::collation::compare;
+
 /// Whether folding `text` char by char could differ from `str::to_lowercase`.
 fn has_capital_sigma(text: &str) -> bool {
     !text.is_ascii() && text.contains('Σ')
@@ -58,28 +61,10 @@ impl FoldedText {
         with_folded(text, |chars| chars.eq(self.lower.chars()))
     }
 
-    /// How `text` orders against this ignoring case: `text.to_lowercase()`
-    /// compared with the folded text.
+    /// How `text` orders against this, ignoring case.
     pub fn cmp_text(&self, text: &str) -> Ordering {
-        if self.ascii && text.is_ascii() {
-            return text
-                .bytes()
-                .map(|b| b.to_ascii_lowercase())
-                .cmp(self.lower.bytes());
-        }
-        with_folded(text, |chars| chars.cmp(self.lower.chars()))
+        compare(text, &self.lower)
     }
-}
-
-/// Orders two texts as `a.to_lowercase().cmp(&b.to_lowercase())` does.
-pub(super) fn cmp_text(a: &str, b: &str) -> Ordering {
-    if a.is_ascii() && b.is_ascii() {
-        return a
-            .bytes()
-            .map(|c| c.to_ascii_lowercase())
-            .cmp(b.bytes().map(|c| c.to_ascii_lowercase()));
-    }
-    with_folded(a, |a| with_folded(b, |b| a.cmp(b)))
 }
 
 /// A hash of text that ignores case: texts whose `to_lowercase` agree hash
@@ -163,11 +148,11 @@ mod tests {
         for a in SAMPLES {
             let folded = FoldedText::new(a);
             for b in SAMPLES {
-                let want = a.to_lowercase().cmp(&b.to_lowercase());
-                assert_eq!(cmp_text(a, b), want, "{a:?} {b:?}");
-                assert_eq!(folded.cmp_text(b), want.reverse(), "{a:?} {b:?}");
-                assert_eq!(folded.eq(b), want.is_eq(), "{a:?} {b:?}");
-                if want.is_eq() {
+                let same = a.to_lowercase() == b.to_lowercase();
+                assert_eq!(cmp_text(a, b).is_eq(), same, "{a:?} {b:?}");
+                assert_eq!(folded.cmp_text(b), cmp_text(b, a), "{a:?} {b:?}");
+                assert_eq!(folded.eq(b), same, "{a:?} {b:?}");
+                if same {
                     assert_eq!(fold_hash(a), fold_hash(b), "{a:?} {b:?}");
                 }
                 let chars: String = with_folded(b, |c| c.collect());

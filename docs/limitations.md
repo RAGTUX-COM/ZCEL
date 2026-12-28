@@ -91,9 +91,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2003, and zcel does not write all of it. Before the file is written zcel
   asks, and names those of these that the workbook has:
   - What the format holds and zcel does not write yet:
-    form and ActiveX controls, embedded objects,
-    tables and PivotTables (their cells stay, as plain values and formats;
-    a formula that names a table's column reads its cells), macros,
+    ActiveX controls, embedded objects,
+    PivotTables (their cells stay, as plain values and formats),
     connections, scenarios, how sheets were consolidated, custom views,
     the sort a sheet remembers, pictures in headers and footers and behind
     a sheet, phonetic guides, custom document properties, custom XML data,
@@ -135,10 +134,24 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     of a chart so long the looks and labels of its later points. Excel 2007
     and later show the others with their looks and fonts; an older Excel shows the
     nearest of 56 colors and no effects, which zcel does not ask about.
+  - Of form controls: the last lines of a list that has its own lines and
+    not those of cells, past the some 8,000 bytes a record has for them
+    (Excel writes them all, and then cannot open its own file), and links
+    to cells the format cannot name. The macro of a group is not kept; an
+    `.xlsx` has no place for it either. Controls that only the drawing with
+    the notes' boxes has, which are those of an `.xlsb` and those Excel 2007
+    wrote, are left out.
+  - Of tables: those past the last row or column, their alternative texts,
+    and sorts by icons newer than Excel 2007. A formula that names a
+    table's column reads its cells, in Excel's `.xls` files too. Excel
+    2003 and older show plain cells.
   - The theme's color in part of a cell's text is written as the color it
     is now, which zcel does not ask about.
   - A password to open is refused: zcel reads the old encryption and does
     not write it.
+  - Of macros, which are kept: the signatures Office added in 2014 and
+    2020 beside the first kind, which is written. Macros stay in the
+    file byte by byte and are not run.
   Functions newer than Excel 2003 are written as Excel writes them, and
   work again in a newer Excel. The Compatibility Checker lists what older
   versions of Excel would not show.
@@ -212,7 +225,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   title of a chart that is the name of its only series becomes words, and no
   longer changes with the series; a chart series that reads a name reads the
   cells the name stands for, or keeps its last values where the name is of no
-  cells, as in Excel's `.ods`. Some of a chart is written in words only
+  cells, as in Excel's `.ods`; a cell with an empty text in it is an empty one
+  when the file is opened, so that COUNTA no longer counts it, and Excel reads
+  a tab in a text as a space, both as in its own `.ods`. Some of a chart is
+  written in words only
   LibreOffice and zcel know, and Excel passes over it as it does in
   LibreOffice's files: turned text, where a data label was moved to, a title
   or legend that lies over the plot, how far a trendline goes past the
@@ -265,9 +281,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   LibreOffice's that go round against the clock go round with it here.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
-  `.xlsx` you save does not contain: form
-  and ActiveX controls, tables and PivotTables (their cells stay, as plain
-  values and formats), macros, connections and queries, custom views,
+  `.xlsx` you save does not contain:
+  ActiveX controls, PivotTables and tables of SharePoint or of an XML map
+  (their cells stay, as plain values and formats), connections and queries, custom views,
   scenarios, how sheets were consolidated, the sort a sheet remembers,
   phonetic guides, pictures in headers and footers and behind a sheet,
   embedded objects, dialog sheets, custom document properties, custom XML
@@ -275,7 +291,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   of a shared workbook. SmartArt and linked pictures of cells become
   pictures, and a picture linked to a file does not follow the file. The
   message shown on
-  opening names those the file has. Text properties of the document are
+  opening names those the file has. Macros are kept in an `.xlsm`, but for
+  those of Excel 5.0 and 95. Text properties of the document are
   read when they are in Unicode, in the Western European code page or in
   plain ASCII, and the hyperlink base and the mark as final are not read.
   A formula zcel cannot decode keeps its value. Pictures in the format of
@@ -689,7 +706,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   An .ods file has no place for the style. A LAMBDA or LET name called `r`
   or `c` stays that name where it is known; the formula's own row beside it
   is written `R[0]`. Excel writes `R` for both, and refuses such a formula
-  when it is typed in R1C1.
+  when it is typed in R1C1. In a workbook in A1 a cell, a name and Go To
+  take R1C1 references as well, as in Excel; the formulas of conditional
+  formats and data validation refuse them, where Excel takes them.
 - **Ranges picked for a dialog.** While a box that takes a reference has
   the keyboard, the sheet under the dialog can be used: a press, a drag,
   Shift, Ctrl for one more area, a header and the arrows write into the
@@ -970,6 +989,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 
 ## Editing and UI
 
+- **The order of texts.** Sorting, comparing with `<`, filters, criteria
+  and lookups in sorted lists put texts in the order Excel has on a
+  computer set to English: accents and case count after the letters, and
+  hyphens and apostrophes last. Excel follows the system's language
+  (Swedish has å, ä and ö after z), which zcel does not. Chinese
+  characters go by their code points, where Excel goes by strokes or
+  sounds. Excel takes `ß` for equal to `ss` and `é` for equal to the same
+  letter written as two characters; to zcel they are neighbours, but not
+  equal.
+- **Filtered lists.** Delete, Clear, Ctrl+Enter, the Fill commands,
+  formats and deleting rows take the rows that show, as in Excel. Copy
+  and the format painter still take the hidden rows along, and rows are
+  inserted for every row selected, hidden ones too, where Excel counts
+  those that show. Deleting single cells across hidden rows is refused;
+  Excel offers to delete the sheet's whole rows instead.
 - **Sorting and copying.** Notes, sparklines and hyperlinks are copied,
   cut, filled and sorted as in Excel, but a transposed paste leaves
   sparklines out (Excel refuses it), and a copy pasted into another
@@ -1239,7 +1273,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sheet in view only; what Excel does was not measured. What named a
   table or a column of it that was deleted keeps the name, shows an error
   and is saved with it, where Excel writes `#REF!`; Excel opens such a
-  file without complaint. A table's name typed in other letters (`sales`) keeps them,
+  file without complaint. A row added at a table's end is taken in by the
+  formulas of its totals row that name all of its rows by their place; Excel
+  does so in every formula and name of the workbook. A table's name typed in other letters (`sales`) keeps them,
   as names do, where Excel writes the table's own. Where a
   table is to move down for its header row and a merged cell lies across its columns below, zcel refuses where Excel
   unmerges it. A table style's element takes a font style and colour, borders and a

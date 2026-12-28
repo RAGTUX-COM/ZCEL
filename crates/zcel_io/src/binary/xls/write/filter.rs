@@ -1,7 +1,7 @@
 //! A sheet's AutoFilter: what each column is filtered by, in the record
 //! Excel 97 has for it or in those of Excel 2007.
 
-use super::super::super::filters::{DYNAMIC, operator};
+use super::super::super::filters::{DYNAMIC, date_group, operator};
 use super::super::super::model::icon_set_name;
 use super::super::super::source::{is_set, number, whole};
 use super::super::super::xlsb::{Range, SORTING};
@@ -64,7 +64,7 @@ const NEWER: usize = 2;
 
 /// A column's filter of Excel 2007.
 #[derive(Default)]
-struct Newer {
+pub(super) struct Newer {
     /// By a cell's colour, its text's or its icon.
     by: u32,
     dynamic: u32,
@@ -102,7 +102,7 @@ impl Writer<'_> {
                 newer = Some(Newer::default());
             }
             if let Some(newer) = newer {
-                put_newer(index, hidden, cells, &newer, &mut columns);
+                put_newer(index, hidden, cells, None, &newer, &mut columns);
             }
         }
         if filtered {
@@ -117,7 +117,7 @@ impl Writer<'_> {
 
     /// Writes the older record of a filter; gives back what needs a newer
     /// one, before which Excel has an older one of nothing.
-    fn condition(
+    pub(super) fn condition(
         &mut self,
         node: &Node,
         index: u16,
@@ -174,16 +174,7 @@ impl Writer<'_> {
                     newer.values.push(Condition::blank(BLANK).0.to_vec());
                 }
                 for date in dates.iter().take(MOST_VALUES) {
-                    let mut data = Vec::new();
-                    for name in ["year", "month", "day", "hour", "minute", "second"] {
-                        data.u16(whole(date, name).unwrap_or(0));
-                    }
-                    data.u32(0);
-                    let grouping = date.get("dateTimeGrouping").unwrap_or("year");
-                    let kinds = ["year", "month", "day", "hour", "minute", "second"];
-                    let kind = kinds.iter().position(|k| *k == grouping);
-                    data.u32(kind.unwrap_or(0) as u32);
-                    newer.values.push(data);
+                    newer.values.push(date_group(date));
                     newer.dates += 1;
                 }
             }
@@ -228,8 +219,7 @@ impl Writer<'_> {
             "iconFilter" => {
                 newer.by = 3;
                 let name = node.get("iconSet").unwrap_or("3TrafficLights1");
-                let set = (0..17).find(|i| icon_set_name(*i) == Some(name));
-                let Some(set) = set else {
+                let Some(set) = icon_set(name) else {
                     self.lost.add("filters by icons newer than Excel 2007");
                     return None;
                 };
@@ -267,7 +257,21 @@ impl Writer<'_> {
     }
 }
 
-fn put_newer(index: u16, hidden: bool, cells: Range, newer: &Newer, out: &mut Records) {
+/// The number of a set of icons of Excel 2007.
+pub(super) fn icon_set(name: &str) -> Option<u32> {
+    (0..17).find(|i| icon_set_name(*i) == Some(name))
+}
+
+/// The newer records of a column of the filter of the sheet, or of the
+/// table with the number `table`.
+pub(super) fn put_newer(
+    index: u16,
+    hidden: bool,
+    cells: Range,
+    table: Option<u32>,
+    newer: &Newer,
+    out: &mut Records,
+) {
     let head = |kind: u16| {
         let mut data = Vec::new();
         data.u16(kind);
@@ -284,10 +288,10 @@ fn put_newer(index: u16, hidden: bool, cells: Range, newer: &Newer, out: &mut Re
     let here = u32::from(newer.by != 0);
     data.u32(newer.values.len() as u32 - newer.dates + here);
     data.u32(newer.dates);
-    // It is the sheet's own, of no table and no view.
-    data.u16(8);
+    // Whether it is the sheet's own, and that it is of no view.
+    data.u16(if table.is_none() { 8 } else { 0 });
     data.u32(0);
-    data.u32(u32::MAX);
+    data.u32(table.unwrap_or(u32::MAX));
     data.extend([0; 16]);
     data.extend(&newer.look);
     out.put(0x087E, &data);

@@ -261,8 +261,9 @@ pub(super) fn expression(text: &str) -> Result<String, Foreign> {
                     return Err(Foreign::OtherFile);
                 } else {
                     // Without the signs Excel takes a name for one of many
-                    // values.
+                    // values. A function given by its name is none.
                     let own = name.starts_with("_xlpm.")
+                        || name.starts_with("_xleta.")
                         || name.eq_ignore_ascii_case("TRUE")
                         || name.eq_ignore_ascii_case("FALSE");
                     if !own {
@@ -531,6 +532,10 @@ mod tests {
             (
                 "1+_xlfn.BETA.DIST(A1,MAX(1,8),10,TRUE,1,3)*2",
                 "1+BETADIST([.A1];MAX(1;8);10;1;3;TRUE)*2",
+            ),
+            (
+                "_xlfn.GROUPBY(A1:A3,B1:B3,_xleta.SUM)",
+                "COM.MICROSOFT.GROUPBY([.A1:.A3];[.B1:.B3];_xleta.SUM)",
             ),
             ("CEILING(A1,2)", "COM.MICROSOFT.CEILING([.A1];2)"),
             ("_xlfn.CEILING.MATH(4.3)", "CEILING(4.3)"),
