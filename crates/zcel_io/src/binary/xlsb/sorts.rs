@@ -1,5 +1,5 @@
 //! The sorting a sheet, a filter or a table remembers, and the scenarios of
-//! a sheet, written as the XML .xlsx has.
+//! a sheet and how it was consolidated, written as the XML .xlsx has.
 
 use std::fmt::Write;
 
@@ -181,6 +181,93 @@ impl Scenarios {
             return String::new();
         }
         self.out + "</scenarios>"
+    }
+}
+
+/// The functions that consolidate, by number.
+pub(super) const FUNCTIONS: [&str; 11] = [
+    "average",
+    "countNums",
+    "count",
+    "max",
+    "min",
+    "product",
+    "stdDev",
+    "stdDevp",
+    "sum",
+    "var",
+    "varp",
+];
+/// The settings of a consolidation, by their bits.
+pub(super) const CONSOLIDATING: [&str; 3] = ["leftLabels", "topLabels", "link"];
+
+/// What a sheet remembers of Consolidate while its records are read.
+#[derive(Default)]
+pub(super) struct Consolidation {
+    settings: Option<String>,
+    sources: Vec<String>,
+    /// Something of it could not be read.
+    pub broken: bool,
+}
+
+impl Consolidation {
+    pub(super) fn record(&mut self, kind: u16, r: &mut Bytes) {
+        self.broken |= self.read(kind, r).is_none();
+    }
+
+    fn read(&mut self, kind: u16, r: &mut Bytes) -> Option<()> {
+        match kind {
+            495 => {
+                let function = FUNCTIONS.get(usize::from(r.u8()?))?;
+                let flags = r.u8()?;
+                let mut out = String::new();
+                if *function != "sum" {
+                    out += &attr("function", function);
+                }
+                for (bit, name) in CONSOLIDATING.into_iter().enumerate() {
+                    out += &flag(name, flags >> bit & 1 != 0);
+                }
+                self.settings = Some(out);
+            }
+            499 => {
+                let (named, builtin) = (r.u8()? != 0, r.u8()? != 0);
+                let range = [r.u32()?, r.u32()?, r.u32()?, r.u32()?];
+                let (name, sheet) = (r.wide()?, r.wide()?);
+                let mut out = String::from("<dataRef");
+                if named {
+                    let prefix = if builtin { "_xlnm." } else { "" };
+                    let name = escape_excel(&name, &[]);
+                    out += &attr("name", format!("{prefix}{name}"));
+                } else {
+                    out += &attr("ref", range_of(range));
+                }
+                if !sheet.is_empty() {
+                    out += &attr("sheet", escape_excel(&sheet, &[]));
+                }
+                // The workbook it is in, which Excel says of its own, too.
+                if let Some(id) = r.wide_or_none()?.filter(|id| !id.is_empty()) {
+                    out += &attr("r:id", escape_excel(&id, &[]));
+                }
+                self.sources.push(out + "/>");
+            }
+            _ => {}
+        }
+        Some(())
+    }
+
+    /// `<dataConsolidate>`, or nothing without one.
+    pub(super) fn xml(self) -> String {
+        let Some(settings) = self.settings else {
+            return String::new();
+        };
+        let count = self.sources.len();
+        let sources = self.sources.concat();
+        if count == 0 {
+            return format!("<dataConsolidate{settings}/>");
+        }
+        format!(
+            r#"<dataConsolidate{settings}><dataRefs count="{count}">{sources}</dataRefs></dataConsolidate>"#
+        )
     }
 }
 

@@ -1,13 +1,14 @@
 //! The sorting a sheet, a filter or a table remembers and the scenarios of
-//! a sheet as records: the way back from `../sorts.rs`.
+//! a sheet and how it was consolidated as records: the way back from `../sorts.rs`.
 
 use super::super::super::source::{Lost, is_set, rect, rects, whole};
 use super::super::super::xml::Node;
-use super::super::sorts::{BY, SETTINGS, STROKES};
+use super::super::CONSOLIDATED;
+use super::super::sorts::{BY, CONSOLIDATING, FUNCTIONS, SETTINGS, STROKES};
 use super::records::{Put, Records};
 use super::rules::icon_set;
 use crate::cells::unescape_excel;
-use zcel_core::MAX_SCENARIO_CELLS;
+use zcel_core::{MAX_COLS, MAX_ROWS, MAX_SCENARIO_CELLS};
 
 /// The sort `node`; `None`, with nothing written, when there is something
 /// in it that no record says.
@@ -147,4 +148,63 @@ fn scenario(node: &Node, lost: &mut Lost) -> Option<Records> {
     }
     out.mark(503);
     Some(out)
+}
+
+/// How the sheet was consolidated: by what, and from where.
+pub(super) fn consolidation(node: &Node, out: &mut Records, lost: &mut Lost) {
+    let function = node.get("function").unwrap_or("sum");
+    let Some(function) = FUNCTIONS.iter().position(|name| *name == function) else {
+        lost.add(CONSOLIDATED);
+        return;
+    };
+    let mut flags = 0;
+    for (bit, name) in CONSOLIDATING.into_iter().enumerate() {
+        flags |= u8::from(is_set(node, name, false)) << bit;
+    }
+    // Excel writes in the third bit, as it should, whether the results are
+    // linked, and reads that from the fourth, where it leaves anything.
+    flags |= (flags & 4) << 1;
+    out.put(495, &[function as u8, flags]);
+    let sources: Vec<Vec<u8>> = node
+        .child("dataRefs")
+        .into_iter()
+        .flat_map(|list| list.all("dataRef"))
+        .filter_map(|source| {
+            let source = data_source(source);
+            if source.is_none() {
+                lost.add(CONSOLIDATED);
+            }
+            source
+        })
+        .collect();
+    if !sources.is_empty() {
+        out.put(497, &(sources.len() as u32).to_le_bytes());
+        for source in sources {
+            out.put(499, &source);
+        }
+        out.mark(498);
+    }
+    out.mark(496);
+}
+
+fn data_source(node: &Node) -> Option<Vec<u8>> {
+    let text = |name: &str| node.get(name).map(unescape_excel);
+    let mut data = Vec::new();
+    match text("name") {
+        Some(name) => {
+            let builtin = name.strip_prefix("_xlnm.");
+            data.extend([1, u8::from(builtin.is_some())]);
+            // Fixed numbers, where one that is no name has its cells.
+            data.range([MAX_ROWS, MAX_ROWS, MAX_COLS, MAX_COLS]);
+            data.wide(builtin.unwrap_or(&name));
+        }
+        None => {
+            data.extend([0, 0]);
+            data.range(rect(node.get("ref")?)?);
+            data.wide("");
+        }
+    }
+    data.wide(&text("sheet").unwrap_or_default());
+    data.wide(node.get("r:id").unwrap_or_default());
+    Some(data)
 }

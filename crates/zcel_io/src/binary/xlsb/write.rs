@@ -16,6 +16,7 @@ mod slicers;
 mod sorts;
 mod styles;
 mod tokens;
+mod views;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -264,8 +265,10 @@ struct Writer<'a> {
     lost: Lost,
     /// A cell says that its formula's results spill.
     dynamic: bool,
-    /// The shared strings, read when there are arrays.
+    /// The shared strings, read when there are arrays or data tables.
     texts: Option<Vec<String>>,
+    /// The number each sheet has, by its place.
+    numbers: Vec<u32>,
 }
 
 /// A name of the workbook's own.
@@ -337,6 +340,10 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         lost,
         dynamic: false,
         texts: None,
+        numbers: sheets
+            .iter()
+            .map(|(node, _)| whole(node, "sheetId").unwrap_or(1))
+            .collect(),
     };
     writer.links.sheets = sheets
         .iter()
@@ -408,7 +415,10 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
             binary => {
                 let root = part(&archive, name).unwrap_or_default();
                 let data = match binary {
-                    "chartsheet" => writer.chart_sheet(&root),
+                    "chartsheet" => {
+                        let place = places_of.get(&name.to_ascii_lowercase());
+                        writer.chart_sheet(&root, place.copied().unwrap_or(0))
+                    }
                     "comments" => writer.comments(&root),
                     "table" => {
                         let place = root
@@ -792,6 +802,7 @@ impl Writer<'_> {
                 match r.read_until(b'>', &mut tag) {
                     Ok(0) | Err(_) => return false,
                     Ok(_) if tag.windows(9).any(|w| w == b"t=\"array\"") => return true,
+                    Ok(_) if tag.windows(13).any(|w| w == b"t=\"dataTable\"") => return true,
                     Ok(_) => {}
                 }
             }
@@ -864,10 +875,7 @@ impl Writer<'_> {
                     Item::Open(tag) if tag.name == "si" => {
                         pull.refill();
                         let node = pull.node(tag);
-                        if node.child("rPh").is_some() {
-                            self.lost.add(super::PHONETIC);
-                        }
-                        out.put(19, &self.fonts.rich(&node, false));
+                        out.put(19, &self.fonts.rich(&node, false, &mut self.lost));
                         if out.0.len() > 1 << 20 {
                             zip.write_all(&out.0)?;
                             out.0.clear();
@@ -907,10 +915,7 @@ impl Writer<'_> {
             data.extend([0; 16]);
             out.put(635, &data);
             if let Some(text) = note.child("text") {
-                if text.child("rPh").is_some() {
-                    self.lost.add(super::PHONETIC);
-                }
-                out.put(637, &self.fonts.rich(text, true));
+                out.put(637, &self.fonts.rich(text, true, &mut self.lost));
             }
             out.mark(636);
         }
@@ -1056,9 +1061,6 @@ impl Writer<'_> {
         out.put(128, &data);
         if let Some(node) = root.child("fileSharing") {
             file_sharing(node, &mut out);
-        }
-        if root.child("customWorkbookViews").is_some() {
-            self.lost.add("custom views");
         }
         let node = root.child("workbookPr").unwrap_or(&nothing);
         let mut data = Vec::new();
@@ -1219,6 +1221,7 @@ impl Writer<'_> {
         }
         data.u16(flags);
         out.put(157, &data);
+        views::book_views(root, &mut out, &mut self.lost);
         out.0.extend(&end.0);
         out.mark(132);
         out.0

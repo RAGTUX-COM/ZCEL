@@ -5949,9 +5949,11 @@ found") come back from zcel's save with nothing dropped, and
   Done 2026-12-27: PivotTables and their caches, by `binary/xlsb/pivots.rs`.
   Slicers and timelines since the same day (`binary/xlsb/slicers.rs`),
   scenarios and remembered sorts too (`binary/xlsb/sorts.rs`).
+  Phonetic guides, custom views and what Consolidate remembers as well
+  (`binary/xlsb/views.rs`, `sorts.rs`).
   Left: connections, drawing form controls
-  (they are only in the VML, which a save keeps), custom views,
-  checkboxes in cells, phonetic guides, the accounts of protected
+  (they are only in the VML, which a save keeps),
+  checkboxes in cells, the accounts of protected
   ranges.
 - **L** ~~`.xls` (BIFF8 in a compound file; shares the compound-file reader
   with the item above).~~ Done 2026-12-24 but for drawings and tables:
@@ -8589,8 +8591,7 @@ under "Not planned" with its reason.
   with it, out of the drawing too (`tests/xlsb_slicers.rs`). Scenarios
   and remembered sorts are written in the records Excel writes, byte for
   byte (`tests/xlsb_sorts.rs`, `make-xlsb-sorts.ps1`). Left: PivotTables
-  on outside data or a Data Model, data connections, custom views,
-  phonetic guides, and the sort the AutoFilter of a sheet remembers, which
+  on outside data or a Data Model, data connections, and the sort the AutoFilter of a sheet remembers, which
   zcel's `.xlsx` loses as well. Read a second time the same day, and
   fixed: records nested without end overflowed the stack; names a
   formula lists, records several caches share and caches and sheets the
@@ -8599,6 +8600,19 @@ under "Not planned" with its reason.
   table has a `!` in its name became a plain one without a word. Of
   scenarios, Excel cuts values after 255 letters and refuses more than 32
   cells, in `.xlsx` too; it takes names and comments of any length.
+  Phonetic guides of cells, notes and sheets, custom views of worksheets
+  and chart sheets, and what a sheet remembers of Data > Consolidate,
+  which was lost without a word, are read and written since the same day
+  (`tests/xlsb_sheets.rs`, `make-xlsb-sheets.ps1`), alike from both
+  formats Excel saved, and Excel says the same of what zcel wrote. Excel
+  itself reads from the wrong bit whether a consolidation is linked; zcel
+  sets both, so that Excel gets it right. Opening the `.xlsb` and the
+  `.xlsx` of the same 987 workbooks in Excel and comparing the values it
+  shows found two more faults, both fixed: the mark of a text that a filter
+  compares by order was missing, so Excel filtered PivotTables wrongly
+  when it refreshed them, and it took no value of a data table that was
+  not written as a formula's result is. Excel drops the guides of notes
+  when it opens a file of either format.
 - **L** ~~Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
   corpus without repair.~~ Done 2026-12-24: `binary/ods/write.rs` and
   the files under it write the format from the same package, in the
@@ -8624,7 +8638,7 @@ under "Not planned" with its reason.
   name is besides its formula, in the records Excel 365 writes
   (`tests/save_xlsb.rs`); a chart series reading a name is written in the
   `.ods` with its cells or its values; the questions name the rest.
-  Phonetic guides in notes of an `.xlsb` are named since 2026-12-27.
+  Phonetic guides in notes of an `.xlsb` are kept since 2026-12-27.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.

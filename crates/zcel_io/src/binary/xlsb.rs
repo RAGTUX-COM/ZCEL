@@ -5,6 +5,7 @@
 mod pivots;
 mod slicers;
 mod sorts;
+mod views;
 mod write;
 
 pub(crate) use write::write;
@@ -14,7 +15,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 use slicers::Kept;
-use sorts::{Scenarios, Sorting};
+use sorts::{Consolidation, Scenarios, Sorting};
+use views::{VIEWS, Views};
 
 use super::Converted;
 use super::extended::{Extended, guid};
@@ -32,6 +34,7 @@ use crate::package::damage::{Reading, read, types_for};
 use crate::package::{CONTENT_TYPES, Doc, escape};
 
 const PHONETIC: &str = "phonetic guides";
+const CONSOLIDATED: &str = "what a sheet remembers of Consolidate";
 pub(super) const SORTING: &str = "the sorting a table or a sheet remembers";
 
 const BINARY: &str = "application/vnd.ms-excel.";
@@ -620,6 +623,7 @@ impl Converter {
         let mut views = String::new();
         let mut calculation = String::new();
         let mut caches = String::new();
+        let mut custom = String::new();
         // The parts the workbook names, by the relationship.
         let mut relations: HashMap<String, Option<String>> = HashMap::new();
         for r in self.parts.relationships(&main) {
@@ -767,7 +771,11 @@ impl Converter {
                         }
                     }
                     397 => {
-                        self.missing.insert("custom views");
+                        let view = views::book_view(&mut r);
+                        if view.is_none() {
+                            self.missing.insert(VIEWS);
+                        }
+                        custom += &view?;
                     }
                     _ => {}
                 }
@@ -913,6 +921,7 @@ impl Converter {
             &wrap("externalReferences", &references),
             &wrap("definedNames", &defined),
             &calculation,
+            &wrap("customWorkbookViews", &custom),
             &wrap("pivotCaches", &caches),
             &wrap("extLst", &extensions),
             "</workbook>",
@@ -1093,14 +1102,16 @@ impl Converter {
 
     fn strings(&mut self, name: &str) -> String {
         let mut out = format!("{DECLARATION}<sst {MAIN}>");
+        let mut missed = false;
         for (kind, mut r) in known(self.parts.get(name).unwrap_or_default()) {
             if kind == 19 {
-                if r.0.first().is_some_and(|flags| flags & 2 != 0) {
-                    self.missing.insert(PHONETIC);
-                }
-                let text = read_rich(&mut r).unwrap_or_default();
-                let _ = write!(out, "<si>{}</si>", text.xml(&self.fonts));
+                let (text, whole) = string_xml(&mut r, &self.fonts);
+                missed |= !whole;
+                let _ = write!(out, "<si>{text}</si>");
             }
+        }
+        if missed {
+            self.missing.insert(PHONETIC);
         }
         out + "</sst>"
     }
@@ -1108,7 +1119,7 @@ impl Converter {
     // Notes.
 
     fn comments(&mut self, name: &str) -> String {
-        let mut phonetic = false;
+        let mut missed = false;
         let mut authors = String::new();
         let mut list = String::new();
         let mut open = false;
@@ -1131,9 +1142,9 @@ impl Converter {
                     );
                 }
                 637 if open => {
-                    phonetic |= r.0.first().is_some_and(|flags| flags & 2 != 0);
-                    let text = read_rich(&mut r).unwrap_or_default();
-                    let _ = write!(list, "<text>{}</text>", text.xml(&self.fonts));
+                    let (text, whole) = string_xml(&mut r, &self.fonts);
+                    missed |= !whole;
+                    let _ = write!(list, "<text>{text}</text>");
                 }
                 636 if std::mem::take(&mut open) => list += "</comment>",
                 _ => {}
@@ -1142,7 +1153,7 @@ impl Converter {
         if open {
             list += "</comment>";
         }
-        if phonetic {
+        if missed {
             self.missing.insert(PHONETIC);
         }
         format!(
@@ -1642,12 +1653,16 @@ impl Converter {
 
     // Sheets.
 
-    fn chart_sheet(&self, name: &str) -> String {
+    fn chart_sheet(&mut self, name: &str) -> String {
         let data = self.parts.get(name).unwrap_or_default();
         let mut color = String::new();
         let mut sheet = SheetXml::default();
         let (mut view, mut protection) = (String::new(), String::new());
+        let mut custom = Views::default();
         for (kind, mut r) in known(data) {
+            if custom.record(kind, &mut r) {
+                continue;
+            }
             let _ = (|| -> Option<()> {
                 match kind {
                     651 => {
@@ -1674,29 +1689,15 @@ impl Converter {
                         protection = out + "/>";
                     }
                     652 => {
-                        let paper = r.u32()?;
-                        r.take(8)?;
-                        let copies = r.u32()?;
-                        let first_page = i32::from(r.u16()?);
-                        let flags = r.u16()?;
-                        // The bits a chart sheet has, where others have them.
-                        let bit = |from: u16, to: u16| (flags >> from & 1) << to;
-                        sheet.page = Page {
-                            paper,
-                            scale: 100,
-                            first_page,
-                            wide: 1,
-                            tall: 1,
-                            copies,
-                            flags: bit(0, 1) | bit(2, 3) | bit(3, 6) | bit(4, 7) | bit(5, 4),
-                            printer: r.wide_or_none().flatten().filter(|id| !id.is_empty()),
-                        }
-                        .xml();
+                        sheet.page = chart_page(&mut r)?;
                     }
                     _ => sheet_end(&mut sheet, kind, &mut r)?,
                 }
                 Some(())
             })();
+        }
+        if custom.broken {
+            self.missing.insert(VIEWS);
         }
         [
             DECLARATION,
@@ -1704,6 +1705,7 @@ impl Converter {
             &view,
             r#" workbookViewId="0"/></sheetViews>"#,
             &protection,
+            &custom.xml(),
             &sheet.margins,
             &sheet.page,
             &sheet.header_footer,
@@ -1860,6 +1862,8 @@ impl Converter {
         let mut sorting: Option<Sorting> = None;
         let mut sorted = true;
         let mut scenarios = Scenarios::default();
+        let mut consolidation = Consolidation::default();
+        let mut custom = Views::default();
         let mut rules = Conditional::default();
         let mut extended = Extended::default();
         // The ranges with a hash come again without it.
@@ -1872,6 +1876,7 @@ impl Converter {
                     145 => in_rows = false,
                     146 => in_rows = true,
                     _ if !in_rows => {}
+                    _ if !newer && custom.record(kind, &mut r) => {}
                     35 => {
                         newer = true;
                         version = r.u8()?;
@@ -1940,6 +1945,13 @@ impl Converter {
                         r#"<mergeCell ref="{}"/>"#,
                         range_of(read_range(&mut r)?)
                     )),
+                    537 => {
+                        let font = r.u16()?;
+                        let (kind, place) = (r.u32()? as usize, r.u32()? as usize);
+                        if kind < 4 && place < 4 {
+                            sheet.phonetic = guide_look(font, kind, place);
+                        }
+                    }
                     461..=472 | 564 => rules.record(self, kind, r)?,
                     64 => {
                         let flags = r.u32()?;
@@ -1980,6 +1992,7 @@ impl Converter {
                         }
                         sheet.links += &format!("<hyperlink{out}/>");
                     }
+                    495..=499 => consolidation.record(kind, &mut r),
                     kind if Scenarios::KINDS.contains(&kind) => scenarios.record(kind, &mut r),
                     530 => sorting = Some(Sorting::new(&mut r)?),
                     532 | ICON_KEY => sorting.as_mut()?.key(&mut r, kind == ICON_KEY),
@@ -2019,9 +2032,17 @@ impl Converter {
         }
         sheet.conditional = rules.xml();
         sheet.extensions = extended.xml();
-        if !sorted {
+        if !sorted || custom.unsorted {
             self.missing.insert(SORTING);
         }
+        if custom.broken {
+            self.missing.insert(VIEWS);
+        }
+        if consolidation.broken {
+            self.missing.insert(CONSOLIDATED);
+        }
+        sheet.consolidation = consolidation.xml();
+        sheet.custom = custom.xml();
         if scenarios.broken {
             self.missing.insert("scenarios");
         }
@@ -2076,6 +2097,28 @@ pub(super) fn column(r: &mut Bytes) -> Option<String> {
     }
     out += &flag("collapsed", flags & 0x1000 != 0);
     Some(out + "/>")
+}
+
+/// `<pageSetup>` of a chart sheet.
+fn chart_page(r: &mut Bytes) -> Option<String> {
+    let paper = r.u32()?;
+    r.take(8)?;
+    let copies = r.u32()?;
+    let first_page = i32::from(r.u16()?);
+    let flags = r.u16()?;
+    // The bits a chart sheet has, where others have them.
+    let bit = |from: u16, to: u16| (flags >> from & 1) << to;
+    let page = Page {
+        paper,
+        scale: 100,
+        first_page,
+        wide: 1,
+        tall: 1,
+        copies,
+        flags: bit(0, 1) | bit(2, 3) | bit(3, 6) | bit(4, 7) | bit(5, 4),
+        printer: r.wide_or_none().flatten().filter(|id| !id.is_empty()),
+    };
+    Some(page.xml())
 }
 
 /// The names of the checks a cell can be spared, in the order of their
@@ -2398,6 +2441,63 @@ fn read_rich(r: &mut Bytes) -> Option<Rich> {
         }
     }
     Some(Rich { text, runs })
+}
+
+/// The text of a string or a note with its phonetic guides, and whether
+/// there are none that could not be read.
+fn string_xml(r: &mut Bytes, fonts: &[Font]) -> (String, bool) {
+    let guided = r.0.first().is_some_and(|flags| flags & 2 != 0);
+    let Some(rich) = read_rich(r) else {
+        return (Rich::default().xml(fonts), !guided);
+    };
+    let text = rich.xml(fonts);
+    if !guided {
+        return (text, true);
+    }
+    match guides_xml(r, rich.text.encode_utf16().count()) {
+        Some(guides) => (text + &guides, true),
+        None => (text, false),
+    }
+}
+
+/// The phonetic guides of a string with `size` characters.
+fn guides_xml(r: &mut Bytes, size: usize) -> Option<String> {
+    let words: Vec<u16> = r.wide()?.encode_utf16().collect();
+    let count = r.u32()?;
+    // Where each begins in the words of all, and what it stands over.
+    let mut guides = Vec::new();
+    for _ in 0..count {
+        let [start, over, long] = [r.u16()?, r.u16()?, r.u16()?].map(usize::from);
+        guides.push((start.min(words.len()), over, over + long));
+    }
+    if guides.is_empty() && !words.is_empty() {
+        // One over all of the text says no more than its words.
+        guides.push((0, 0, size));
+    }
+    // Said without a guide, too: how one would look.
+    let (font, look) = (r.u16()?, r.u16()?);
+    let mut out = String::new();
+    // Each starts after the last, or a file could say the same words over
+    // and over.
+    let mut done = 0;
+    for (i, &(start, from, to)) in guides.iter().enumerate() {
+        let start = start.max(done);
+        let end = guides.get(i + 1).map_or(words.len(), |next| next.0);
+        let end = end.max(start);
+        done = end;
+        let (from, to) = (from.min(size), to.min(size));
+        let guide = Rich {
+            text: String::from_utf16_lossy(&words[start..end]),
+            runs: Vec::new(),
+        };
+        let _ = write!(
+            out,
+            r#"<rPh sb="{from}" eb="{to}">{}</rPh>"#,
+            guide.xml(&[])
+        );
+    }
+    let look = usize::from(look);
+    Some(out + &guide_look(font, look & 3, look >> 2 & 3))
 }
 
 /// The look of a conditional format or a table's element: a list of
@@ -3331,18 +3431,51 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn phonetic_guides_are_missed() {
-        let string = |flags: u8| [vec![flags], text("a")].concat();
-        for (flags, missed) in [(0, false), (1, false), (2, true)] {
-            let mut converter = converter(records(&[(19, &string(flags))]));
-            converter.strings("xl/part.bin");
-            assert_eq!(converter.missing.contains(PHONETIC), missed);
+    fn phonetic_guides_are_read_or_missed() {
+        let string = |guides: &[u8]| [vec![2], text("東京都"), guides.to_vec()].concat();
+        let read = |guides: &[u8]| {
+            let mut converter = converter(records(&[(19, &string(guides))]));
+            let strings = converter.strings("xl/part.bin");
             // The same in a note.
-            let note = [(635, &[0; 36][..]), (637, &string(flags)), (636, &[])];
+            let note = [(635, &[0; 36][..]), (637, &string(guides)), (636, &[])];
             let mut notes = self::converter(records(&note));
-            notes.comments("xl/part.bin");
+            let list = notes.comments("xl/part.bin");
+            let missed = converter.missing.contains(PHONETIC);
             assert_eq!(notes.missing.contains(PHONETIC), missed);
+            let start = strings.find("<si>").unwrap() + 4;
+            let strings = strings[start..].trim_end_matches("</si></sst>").to_owned();
+            assert!(list.contains(&strings));
+            (strings, missed)
+        };
+        let halves = |all: &[u16]| all.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<_>>();
+        let whole = [
+            text("ab c"),
+            numbers(&[2]),
+            halves(&[0, 0, 2, 2, 2, 1, 0, 0x3A]),
+        ]
+        .concat();
+        let guides = r#"<rPh sb="0" eb="2"><t>ab</t></rPh><rPh sb="2" eb="3"><t xml:space="preserve"> c</t></rPh><phoneticPr fontId="0" alignment="center"/>"#
+            .replace("fontId=\"0\"", "fontId=\"0\" type=\"Hiragana\"");
+        assert_eq!(read(&whole), (format!("<t>東京都</t>{guides}"), false));
+        for cut in [0, 5, whole.len() - 1] {
+            assert_eq!(read(&whole[..cut]), ("<t>東京都</t>".into(), true));
         }
+        // One guide over all of it.
+        let one = [text("ab"), numbers(&[0]), halves(&[0, 0x35])].concat();
+        let guide = r#"<rPh sb="0" eb="3"><t>ab</t></rPh><phoneticPr fontId="0"/>"#;
+        assert_eq!(read(&one), (format!("<t>東京都</t>{guide}"), false));
+        // How one would look where there is none, and guides that would
+        // say the same words again.
+        let none = [text(""), numbers(&[0]), halves(&[1, 0x35])].concat();
+        let look = r#"<t>東京都</t><phoneticPr fontId="1"/>"#;
+        assert_eq!(read(&none), (look.into(), false));
+        let mut again = [text(&"x".repeat(1000)), numbers(&[1000])].concat();
+        for _ in 0..500 {
+            again.extend(halves(&[0, 0, 9, 1000, 0, 9]));
+        }
+        again.extend(halves(&[0, 0x35]));
+        let (again, _) = read(&again);
+        assert_eq!(again.matches('x').count(), 1000);
     }
 
     #[test]
@@ -3356,6 +3489,44 @@ pub(super) mod tests {
         assert!(!converter.missing.contains(SORTING));
         converter.sheet("xl/part.bin");
         assert!(converter.missing.contains(SORTING));
+    }
+
+    /// How a sheet looks in a view and how it was consolidated are named
+    /// when they cannot be read, and a view that is never ended still is
+    /// one.
+    #[test]
+    fn a_sheets_views_and_consolidation_are_read_or_missed() {
+        let view = [
+            &[7; 16][..],
+            &numbers(&[1, 50, 64, 0x2000_003C, 0, 0, 0, 0]),
+        ]
+        .concat();
+        let read = |list: &[(u16, &[u8])]| {
+            let list = [&[(145, &[][..]), (146, &[])], list].concat();
+            let mut converter = converter(records(&list));
+            let sheet = converter.sheet("xl/part.bin");
+            assert_whole(&sheet);
+            (sheet, converter.missing)
+        };
+        let named = |missed: &BTreeSet<&'static str>, what| missed.iter().eq([&what]);
+        let (sheet, missed) = read(&[(422, &[]), (423, &view)]);
+        assert!(missed.is_empty(), "{missed:?}");
+        assert!(sheet.contains(r#"-0707-070707070707}" scale="50"></customSheetView>"#));
+        // One that is cut short, a selection in one that is, and a sort.
+        let (sheet, missed) = read(&[(422, &[]), (423, &view[..30]), (424, &[]), (425, &[])]);
+        assert!(!sheet.contains("customSheetView"));
+        assert!(named(&missed, VIEWS), "{missed:?}");
+        let (sheet, missed) = read(&[(423, &view), (152, &[1]), (424, &[])]);
+        assert!(sheet.contains("customSheetView") && !sheet.contains("<selection"));
+        assert!(named(&missed, VIEWS), "{missed:?}");
+        let (_, missed) = read(&[(423, &view), (161, &[0; 16]), (530, &[]), (531, &[])]);
+        assert!(named(&missed, SORTING), "{missed:?}");
+        // One of a function there is none of.
+        let (sheet, missed) = read(&[(495, &[8, 0xF4]), (496, &[])]);
+        assert!(sheet.contains(r#"<dataConsolidate link="1"/>"#) && missed.is_empty());
+        let (sheet, missed) = read(&[(495, &[11, 0]), (496, &[])]);
+        assert!(!sheet.contains("dataConsolidate"));
+        assert!(named(&missed, CONSOLIDATED), "{missed:?}");
     }
 
     /// A workbook can name a cache or a sheet as often as it likes: what

@@ -472,6 +472,8 @@ ordinary code changes meet the optimised build before a tag.
   as `.xlsb`.
 - Scenarios, and the sorting a table or sheet remembers, are read from
   `.xlsb` workbooks and written to them.
+- Custom views and phonetic guides, those of notes too, are read from
+  `.xlsb` workbooks and written to them, where both were left out.
 - `.xls` workbooks (Excel 97 to 2003) are read with their formats and
   styles, widths and heights, notes, hyperlinks, conditional formats,
   validation, filters, protection, names, print settings and document
@@ -931,6 +933,10 @@ ordinary code changes meet the optimised build before a tag.
 - A link to a workbook whose path names no drive (`/Reports/Sales.xlsx`)
   is taken to be on the drive zcel was started from, and asked about
   before it is read when that drive is another computer's.
+- A crafted `.xlsb` file could end zcel when it was opened, with unsaved
+  work, by nesting the records of a PivotTable without end, and hang it or
+  use memory without bound by naming one list of records, one sheet or one
+  formula's names over and over.
 - Small crafted `.xls` and `.xlsb` files could make zcel hang or use
   memory without bound: with formulas nested thousands deep, arrays of
   billions of empty rows, thousands of sheets, notes or links to other
@@ -998,8 +1004,15 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
-- Saving as `.xlsb` and opening such a file say when phonetic guides in
-  notes are left out, which went without a word.
+- In `.xlsb` files zcel saved, Excel filtered a PivotTable by something
+  else than its label filter said when that compares by order (greater
+  than, less than, between and the like) and the table was refreshed, and
+  showed `#VALUE!` in a data table until it was calculated again.
+- What a sheet remembers of Data > Consolidate is kept in `.xlsb` files,
+  where opening and saving one left it out without a word.
+- A PivotChart whose table has an exclamation mark in its name stays one
+  when the workbook is saved as `.xlsb`. A scenario that never had a
+  comment is read from such a file.
 - Scenarios and the settings of Data > Consolidate are read from every
   sheet: on one with cells they were passed over, and the next save left
   them out of the file.

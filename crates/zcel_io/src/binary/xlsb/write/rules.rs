@@ -98,7 +98,11 @@ fn condition(node: &Node, out: &mut Records) {
                     data.f64(value);
                 } else {
                     data.extend([6, sign]);
-                    data.extend([0; 8]);
+                    // Whether the letters are compared for their order, not
+                    // as a pattern: without it Excel filters by something
+                    // else when it applies the filter again.
+                    data.push(u8::from(!matches!(sign, 2 | 5)));
+                    data.extend([0; 7]);
                     data.wide(&value);
                 }
                 out.put(174, &data);
@@ -173,7 +177,7 @@ fn head(cells: Option<&[Range]>, formulas: &[Tokens]) -> Vec<u8> {
 }
 
 /// A GUID from its text; `None` for what is none.
-fn guid(text: &str) -> Option<Vec<u8>> {
+pub(super) fn guid(text: &str) -> Option<Vec<u8>> {
     let hex: String = text.chars().filter(char::is_ascii_hexdigit).collect();
     if hex.len() != 32 {
         return None;
@@ -880,5 +884,36 @@ fn messages(node: &Node, out: &mut Vec<u8>) {
     for name in ["errorTitle", "error", "promptTitle", "prompt"] {
         let text = node.get(name).filter(|t| !t.is_empty());
         out.wide_or_none(text.map(unescape_excel).as_deref());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::slicers::parsed;
+    use super::*;
+
+    /// A text a filter compares cells with for their order is marked as
+    /// Excel marks it, and one that is a pattern is not.
+    #[test]
+    fn texts_a_filter_compares_are_marked() {
+        for (operator, start) in [
+            ("greaterThan", [6, 4, 1]),
+            ("greaterThanOrEqual", [6, 6, 1]),
+            ("lessThan", [6, 1, 1]),
+            ("lessThanOrEqual", [6, 3, 1]),
+            ("equal", [6, 2, 0]),
+            ("notEqual", [6, 5, 0]),
+        ] {
+            let filters = format!(
+                r#"<customFilters><customFilter operator="{operator}" val="Figs"/></customFilters>"#
+            );
+            let filters = parsed(&filters).unwrap();
+            let mut out = Records::default();
+            condition(&filters, &mut out);
+            // After the records of both elements' heads.
+            let at = out.0.windows(3).position(|w| w == start);
+            assert!(at.is_some(), "{operator}: {:?}", out.0);
+            assert_eq!(out.0[at.unwrap() + 3..][..7], [0; 7], "{operator}");
+        }
     }
 }
