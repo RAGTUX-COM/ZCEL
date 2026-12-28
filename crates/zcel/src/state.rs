@@ -196,10 +196,6 @@ pub use what_if::GoalSeekRefusal;
 use styling::FormatLayers;
 pub use styling::{DEFAULT_FONT_POINTS, Edges, FontToggle, Line, Zone};
 
-/// Width of a column nobody has resized, in characters as files store
-/// them when a digit of the default font is 7 pixels wide: Excel's 8.43
-/// digits plus cell padding, which is 64 pixels.
-pub const DEFAULT_COL_CHARS: f32 = 9.140_625;
 /// What a cell spends besides its text, in pixels: two of padding on each
 /// side plus the gridline, as in Excel.
 pub const CELL_CHROME: f32 = 5.;

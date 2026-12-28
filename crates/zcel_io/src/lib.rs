@@ -763,6 +763,9 @@ const NO_PACKAGE: &str =
 const NOT_READ: &str =
     "what zcel does not show of the workbook, such as macros, since its file could not be read";
 
+/// The columns of a sheet that have a width of their own, with it.
+type SheetWidths = Vec<(u32, zcel_core::ColWidth)>;
+
 /// What of a file of another format could not be read, and which of its
 /// parts are damaged.
 type Unread = (Vec<&'static str>, Vec<String>);
@@ -1901,7 +1904,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     let mut collapsed_sheets: Vec<(String, outline::Collapsed)> = Vec::new();
     // The columns' widths by the worksheet's part, and what others have
     // there; the writer would round them.
-    let mut width_sheets: Vec<(String, Vec<(u32, zcel_core::ColWidth)>, f32)> = Vec::new();
+    let mut width_sheets: Vec<(String, SheetWidths, f32)> = Vec::new();
     // And of the sheets hidden from some row on, with that row.
     let mut hidden_rests: Vec<(String, u32)> = Vec::new();
     // Package entries of the sheets with data tables, which are declared

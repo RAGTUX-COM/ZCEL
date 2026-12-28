@@ -1084,6 +1084,12 @@ ordinary code changes meet the optimised build before a tag.
 - Sheets with a Standard Width of their own print, and go into a PDF file,
   with columns of that width.
 - A column whose edge is dragged and put back keeps the width it had.
+- Ctrl+1 with a chart, picture or shape selected opens its Format pane, and
+  with a form control Format Control; it opened Format Cells, whose OK
+  changed the cells behind the object.
+- The fill handle is no longer drawn over a chart or shape that covers it.
+- Text in the last frozen column runs on over empty cells beside it while
+  the sheet is not scrolled.
 - Column widths of Excel files saved on a scaled screen are written back as
   they were read; zcel rounded them to the pixels of a screen at 100%, and
   dropped the ones as wide as a default column there.

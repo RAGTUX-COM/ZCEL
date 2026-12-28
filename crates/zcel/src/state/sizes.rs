@@ -465,7 +465,7 @@ fn same(sizes: &[f32]) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::DEFAULT_COL_CHARS;
+    use zcel_core::print::DEFAULT_COL_CHARS;
 
     /// A state whose default font has Calibri 11's 7-pixel digit, as the
     /// widths below assume.

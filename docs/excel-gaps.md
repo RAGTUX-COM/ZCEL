@@ -507,6 +507,19 @@ Setup cut at the box's edge. Left:
 - The pictures of the Sparkline styles stand on grey squares in the dark
   theme while the gallery is disabled.
 
+Looked at in the second reading (the same day), at 100, 150 and 175%,
+light and dark: a sheet with every cell style, a chart selected and its
+Format pane, the form controls, and the questions asked on saving `.xls`
+and `.ods`. Mended: Ctrl+1 with a chart or shape selected opened Format
+Cells on the cells behind it; the fill handle was drawn over a chart
+standing on it; a title in a frozen column was cut at the freeze line
+though nothing was scrolled away. Left:
+
+- Text of a column scrolled out of sight does not run on into the empty
+  cells beside it that are still in sight, as it does in Excel (S).
+- Dragging the edge of one of several selected columns or rows sizes that
+  one only, and no tip says the size (S).
+
 ### Counts of the 0.5 plan
 
 | Group | S | M | L | Items |

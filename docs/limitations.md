@@ -930,7 +930,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   here and there. zcel's text is not fitted to whole pixels, so at 100%,
   125% and 150% an amount that just fills its column can be hashes
   (`1,000.00 €` in a column nobody has resized). Page Layout view and
-  pictures of cells count columns as a screen at 100% does. Row heights follow Excel's rule over the font's own tables
+  pictures of cells count columns as a screen at 100% does. A column
+  narrower than 8 pixels is drawn 8 wide, though its file keeps the
+  width. Dragging a column's edge shows no tip with the width, and with
+  several columns selected sizes the one dragged; Excel sizes them all.
+  A `<col>` in a file with no width at all hides its column in Excel and
+  not in zcel; Excel writes none. A drawing stands as far into its
+  column as the file says and no further than the column's edge, as in
+  Excel, so one moved to the edge of a column on one screen may stand a
+  pixel off it on another. Row heights follow Excel's rule over the font's own tables
   where the font's file is found; the fonts Office downloads when a
   workbook names them (Aptos among them) and fonts that are not
   installed are measured as the system draws them, and may come out a
