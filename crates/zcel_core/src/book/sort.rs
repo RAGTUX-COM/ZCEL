@@ -152,6 +152,8 @@ pub struct SortUndo {
     /// The sheet's groups and hidden rows, as they were, when the sort
     /// moved grouped rows.
     lines: Option<Box<super::outline::SortedLines>>,
+    /// Where the drawings that went with their rows were.
+    drawings: Vec<(crate::DrawingId, crate::Anchor)>,
 }
 
 impl SortUndo {
@@ -445,7 +447,7 @@ impl Book {
 
     /// Moves the cells of `range` in each row of `dest` to the row it
     /// gives, with what goes along with them: `outlined` the rows' groups,
-    /// `rules` their data validation. The rows only trade places: `dest`
+    /// `rules` their data validation and drawings. The rows only trade places: `dest`
     /// gives each of its rows once. [`Book::undo_sort`] puts them back.
     pub(super) fn move_rows(
         &mut self,
@@ -494,6 +496,13 @@ impl Book {
             .filter(|(at, _)| in_moved(at))
             .map(|(at, n)| (*at, n.clone()))
             .collect();
+
+        let drawings = if rules {
+            self.sorted_drawings(sheet, range, dest)
+        } else {
+            Vec::new()
+        };
+        let drawings = self.swap_anchors(sheet, drawings);
 
         let taken: Vec<(CellRef, Cell)> = cells
             .iter()
@@ -610,6 +619,7 @@ impl Book {
             notes,
             links,
             lines,
+            drawings,
         }
     }
 
@@ -630,7 +640,9 @@ impl Book {
             notes,
             links,
             lines,
+            drawings,
         } = undo;
+        self.swap_anchors(sheet, drawings);
         let in_rows =
             |at: &CellRef| range.contains_col(at.col) && rows.binary_search(&at.row).is_ok();
         let current: Vec<CellRef> = self
@@ -980,6 +992,46 @@ mod tests {
             let sorted = book.sort(s, range("A2", "D5"), &by_a);
             assert_eq!(sorted.is_ok(), moves, "{input}");
         }
+    }
+
+    /// Drawings in one row go with it, however they are placed.
+    #[test]
+    fn drawings_in_a_row_move_with_it() {
+        use crate::{Anchor, DrawingKind, EMU_PER_PIXEL, Follows, Marker, Picture};
+        let px = |n: i64| n * EMU_PER_PIXEL;
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        for (row, key) in (2..).zip(["d", "b", "a", "c"]) {
+            book.set_input(s, at(&format!("A{row}")), key).unwrap();
+        }
+        let two = |row, to| Anchor::TwoCell {
+            from: Marker::new(1, px(2), row, px(2)),
+            to: Marker::new(1, px(40), to, px(12)),
+            follows: Follows::MoveAndSize,
+            size: None,
+        };
+        let one = |row| Anchor::OneCell {
+            from: Marker::new(1, px(2), row, px(2)),
+            size: (px(20), px(10)),
+        };
+        let at_y = |y| Anchor::Absolute {
+            pos: (px(70), px(y)),
+            size: (px(20), px(10)),
+        };
+        // Rows from 0, 20 pixels each: `a` is in 3 and goes to 1.
+        let before = [two(3, 3), one(3), at_y(62), two(1, 2), two(9, 9)];
+        let after = [two(1, 1), one(1), at_y(22), two(1, 2), two(9, 9)];
+        let ids = before.map(|anchor| {
+            let gif = Picture::from_bytes(b"GIF89a\x05\0\x04\0".to_vec(), None);
+            let kind = DrawingKind::picture(Arc::new(gif.unwrap()));
+            book.add_drawing(s, anchor, kind, None).unwrap()
+        });
+        let anchors = |book: &Book| ids.map(|id| book.drawing(s, id).unwrap().anchor);
+        let range = CellRange::new(at("A2"), at("C5"));
+        let undo = book.sort(s, range, &[SortKey::ascending(0)]).unwrap();
+        assert_eq!(anchors(&book), after);
+        book.undo_sort(undo);
+        assert_eq!(anchors(&book), before);
     }
 
     /// A formula zcel only keeps reads its own row's cells where it goes.

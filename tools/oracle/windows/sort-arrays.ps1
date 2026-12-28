@@ -35,5 +35,24 @@ try {
         }
         "$($case[0]): $said$($cells -join ' | ')"
     }
+    # Drawings on the row of b (row 3, which goes to row 3 of a and up): one
+    # in a cell, one over two cells across, one over two rows; and a rule.
+    foreach ($placement in 2, 1, 3, 1, 2) {
+        [void] $s.Cells.Clear()
+        foreach ($old in @($s.Shapes)) { $old.Delete() }
+        $r = 1
+        foreach ($k in 'K', 'd', 'b', 'a', 'c') { $s.Range("A$r").Value2 = $k; $s.Range("B$r").Formula = "$r"; $r++ }
+        $made = foreach ($where in 'B4', 'C5:D5', 'E2:E3', 'G4') {
+            $c = $s.Range($where)
+            $shape = $s.Shapes.AddShape(1, $c.Left + 2, $c.Top + 2, $c.Width - 4, $c.Height - 4)
+            $shape.Placement = $placement
+            @{ shape = $shape; from = $where }
+        }
+        [void] $s.Range('B4').FormatConditions.Add(1, 5, '=0')
+        [void] $s.Range('A2:E5').Sort($s.Range('A2'), 1, [Type]::Missing, [Type]::Missing, 1, [Type]::Missing, 1, 2)
+        $now = foreach ($m in $made) { "$($m.from) to $($m.shape.TopLeftCell.Address($false, $false)):$($m.shape.BottomRightCell.Address($false, $false))" }
+        $rules = foreach ($i in 1..$s.Cells.FormatConditions.Count) { $s.Cells.FormatConditions.Item($i).AppliesTo.Address($false, $false) }
+        "drawings of placement ${placement}: $($now -join ', '); the rule of B4 is on $($rules -join ' '); keys $((2..5 | ForEach-Object { $s.Range("A$_").Text }) -join '')"
+    }
     $wb.Close($false)
 } finally { Stop-OwnExcel $x }
