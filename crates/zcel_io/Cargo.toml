@@ -55,6 +55,12 @@ winsafe = { version = "0.0.29", default-features = false, features = ["kernel"] 
 calamine = "0.40.0"
 divan = "0.1.21"
 
+[target."cfg(windows)".dev-dependencies]
+# Windows' own reader of PDF, to hold a printed page against
+# (`tests/printed_page.rs`): safe calls, and already in the graph through
+# gpui-pre at this version. MIT OR Apache-2.0.
+windows = { version = "0.62.2", features = ["Data_Pdf", "Storage_Streams"] }
+
 [[bench]]
 name = "engine"
 harness = false

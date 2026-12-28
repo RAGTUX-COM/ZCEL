@@ -757,9 +757,11 @@ PC and Browse, the folder, the file name, the type (the types zcel
 writes) and Save, over a list of folders (the workbook's own, Documents,
 Desktop, and those of the recent files) in place of Excel's listing of
 the folder's files; Print has the settings column and the preview, the
-combo boxes one line high (24) where Excel's are two (48), and what
-zcel leaves to the system's print dialog (Copies, Printer, Pages,
-Collated) shown disabled; Export has Create PDF. An item under the
+combo boxes one line high (24) where Excel's are two (48), the
+printer's state in small print under its box, a wrong number of copies or
+pages said under the pages, and, on macOS and Linux, what zcel leaves to
+the system's print dialog (Copies, Printer, Pages, Sides, Collated) shown
+disabled; Export has Create PDF. An item under the
 pointer is `bg1_selected`, zcel's choice where Excel's showed nothing.
 The icons are the Fluent ones the ribbon already embeds (`grid` for
 Home, `document_one_page` for New, `book_open` for Open), not Excel's

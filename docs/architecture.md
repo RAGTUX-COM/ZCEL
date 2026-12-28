@@ -200,6 +200,54 @@ PDF export (`crates/zcel_io/src/pdf.rs`, `pdf/*`) writes the pages that
 `zcel_core::print` paginates and lays out (fills, lines and text in points)
 as PDF 1.7 by hand, embedding subsets of system fonts found with `fontdb`.
 
+### Printing on Windows
+
+zcel paints each page itself, at the printer's own resolution, and asks
+the printer's driver only to put bitmaps on the paper. The ways there are
+to print were compared before that was chosen:
+
+| Way | For it | Against it |
+| --- | --- | --- |
+| GDI, letters and lines as GDI calls | Every driver takes it; small jobs; letters stay letters in a printer that makes a PDF | GDI finds fonts by name, so a face could differ from the one the page was laid out in; it has no transparency on printers, so pages with any need a second way; some twenty calls, each unsafe |
+| GDI, bitmaps (chosen) | Every driver takes it, back to a fax; letters, clips, pictures and transparency are painted by one piece of safe code that a test can hold against the PDF; one drawing call | Larger jobs; a printer that makes a PDF gets pictures of letters, which cannot be searched (Export as PDF writes letters) |
+| XPS Print API, or an XPS package handed to the spooler | Letters, fonts and transparency in the file | A second writer as large as the PDF's; COM by hand; drivers that are not XPS drivers get it turned into GDI calls by Windows, each in its way |
+| Direct2D print control | The same through Direct2D | Direct3D, Direct2D, DirectWrite and WIC by COM, for the same XPS underneath |
+| Windows.Data.Pdf | Reads the PDF zcel has already | It draws on a screen's surfaces or into an image and prints nothing: it still needs one of the others. It is what the test compares with |
+| A program that prints PDF files | Nothing to build | Windows 11 has none: Edge does not offer the verb Print. This is what zcel did before |
+
+`zcel_io/src/raster/paper.rs` paints a page's items a band of 256 lines at
+a time and gives each band as the smallest bitmap that holds it: of what
+is not white, and of 1, 4 or 8 bits a dot where the colours are few, which
+on a sheet they mostly are. A page of letters is some hundred kilobytes
+and not the hundred megabytes its dots would take. Edges are not
+softened, because a laser printer makes specks of grey; GDI does not
+soften letters on a printer either. From 1200 dots to the inch on, across
+or down, a dot painted is several of the printer's, and never larger than
+a 600th of an inch. A page larger than the paper the driver has settled on
+is made smaller to fit. `zcel_io/tests/printed_page.rs`
+compares pages with the same pages of the PDF as Windows.Data.Pdf draws
+them.
+
+`zcel/src/workbook/printers.rs` knows printers by two traits: `Printers`
+lists them, says what one can do and starts a job, and `Job` takes the
+pages. What a job sends in which order (copies, collation, the back of the
+last sheet of a copy, whole copies of pages that lie differently), what is
+asked of the driver (`Asked`, and `Mode`,
+which writes it into the driver's DEVMODE as numbers at their places) and
+every message are above the traits and tested without Windows. Below them
+are `printers/spooler.rs`, which is safe code, and `printers/gdi.rs`, an
+audited module that allows `unsafe`. The book is copied when the button is
+pressed, which costs little (see Cell storage), so the job prints what was
+there then; it runs on a background thread, and Cancel is heard between two
+bands.
+
+No test can print. The functions that start a print job, and the whole of
+`spooler.rs`, are not compiled into a test build or into the build that
+pictures zcel (`cfg(not(any(test, feature = "shots")))`), so there is
+nothing there to call by mistake; a test has the printers it made itself,
+or none. A test reads the sources for a call that would start a job
+anywhere else.
+
 A shape (`crates/zcel_core/src/shape.rs`) is what its file says of it: a
 geometry, a fill, a line and text, or a group of shapes, read by
 `package/shapes.rs`. `Object::draw` turns it, for a size in pixels, into

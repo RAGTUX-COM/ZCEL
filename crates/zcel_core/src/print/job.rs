@@ -1,5 +1,5 @@
-//! What one print or export takes in: the sheet shown, the selection on
-//! it, or every visible sheet of the workbook in tab order, each sheet
+//! What one print or export takes in: the sheet shown, those grouped with
+//! it, the selection on it, or every visible sheet of the workbook in tab order, each sheet
 //! paginated with its own setup. Pages of a whole workbook are numbered
 //! straight on from sheet to sheet, as Excel numbers them; a sheet that
 //! sets its own first page number starts there, and those after it go on
@@ -16,6 +16,8 @@ pub enum PrintWhat {
     /// The sheet shown, as its setup (and print area) says.
     #[default]
     Sheet,
+    /// These sheets, in tab order: those whose tabs are selected.
+    Sheets(Vec<SheetId>),
     /// Only these cells of the sheet shown, its print area set aside; each
     /// area on pages of its own.
     Selection(Vec<CellRange>),
@@ -39,6 +41,12 @@ pub struct JobPart {
 pub fn print_job(book: &Book, shown: SheetId, what: PrintWhat) -> Vec<JobPart> {
     let sheets: Vec<(SheetId, PageSetup)> = match what {
         PrintWhat::Sheet => vec![(shown, book.print_setup(shown).into_owned())],
+        PrintWhat::Sheets(of) => book
+            .visible_sheet_ids()
+            .into_iter()
+            .filter(|id| of.contains(id))
+            .map(|id| (id, book.print_setup(id).into_owned()))
+            .collect(),
         PrintWhat::Selection(areas) => {
             let mut setup = book.print_setup(shown).into_owned();
             setup.print_area = areas;
@@ -163,6 +171,17 @@ mod tests {
                 .iter()
                 .any(|i| matches!(i, Item::Text { text, .. } if text == "4 of 4 Two"))
         );
+    }
+
+    #[test]
+    fn grouped_sheets_print_in_tab_order_numbered_straight_on() {
+        let (mut book, first, second) = book();
+        let third = book.add_sheet(Some("Three"), None).unwrap();
+        book.set_input(third, CellRef::new(0, 0), "c").unwrap();
+        let parts = print_job(&book, third, PrintWhat::Sheets(vec![third, first]));
+        let of: Vec<_> = parts.iter().map(|p| (p.sheet, p.first_page)).collect();
+        assert_eq!(of, [(first, 1), (third, 3)]);
+        assert!(!of.iter().any(|(sheet, _)| *sheet == second));
     }
 
     /// The headers of three sheets of 2, 3 and 2 pages printed as one job,

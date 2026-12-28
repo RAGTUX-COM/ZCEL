@@ -536,7 +536,10 @@ impl Workbook {
                 self.leave_info(cx);
             }
             match page {
-                Item::Print => self.enter_print_page(),
+                Item::Print => {
+                    self.enter_print_page();
+                    self.look_for_printers(cx);
+                }
                 Item::SaveAs => self.enter_save_as(),
                 Item::New => {
                     self.backstage.templates = super::templates::folder()

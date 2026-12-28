@@ -22,6 +22,7 @@ use decodes::Decodes;
 pub use adjust::with_effects;
 pub(crate) use adjust::{Original, adjusted};
 pub use guard::is_guarded;
+pub use paper::{Device, Tile, page_tiles};
 pub use smaller::{picture_color, smaller_picture};
 pub use svg::{DrawnSvg, Fineness, draw_svg};
 
@@ -29,6 +30,7 @@ mod adjust;
 mod decodes;
 mod effects;
 mod guard;
+mod paper;
 mod smaller;
 mod svg;
 
@@ -121,6 +123,8 @@ fn draw_with(
         pixels: Pixmap::new(width, height)?,
         to_image: Affine::scale(scale, scale).then(Affine::translate(-left, -top)),
         scale,
+        smooth: true,
+        dots: ScreenDots::default(),
         decodes,
         fonts,
     };
@@ -192,8 +196,30 @@ struct Canvas<'a> {
     /// From the marks' pixels to the image's.
     to_image: Affine,
     scale: f64,
+    /// Whether edges are softened, as on a screen. A printer has dots
+    /// enough without, and makes a grey edge a row of specks.
+    smooth: bool,
+    dots: ScreenDots,
     decodes: &'a mut Decodes,
     fonts: &'a FontBook,
+}
+
+/// The dots of patterns, which are pixels of a screen: how many of the
+/// image's pixels each is, and where the image's first pixel is among those
+/// of the whole, when it is a part.
+#[derive(Clone, Copy)]
+struct ScreenDots {
+    size: f64,
+    from: (f64, f64),
+}
+
+impl Default for ScreenDots {
+    fn default() -> Self {
+        Self {
+            size: 1.,
+            from: (0., 0.),
+        }
+    }
 }
 
 fn transform(map: Affine) -> Transform {
@@ -455,12 +481,12 @@ pub(crate) fn outline_from(
     )
 }
 
-fn solid(color: Rgba) -> tiny_skia::Paint<'static> {
+fn solid(color: Rgba, smooth: bool) -> tiny_skia::Paint<'static> {
     let mut paint = tiny_skia::Paint::default();
     let part = |shift: u32| (color.rgb >> shift & 0xff) as u8;
     let alpha = (color.alpha.clamp(0., 1.) * 255.).round() as u8;
     paint.set_color_rgba8(part(16), part(8), part(0), alpha);
-    paint.anti_alias = true;
+    paint.anti_alias = smooth;
     paint
 }
 
@@ -512,14 +538,19 @@ impl Canvas<'_> {
             return;
         };
         if let Paint::Solid(color) = paint {
-            self.pixels
-                .fill_path(&path, &solid(*color), FillRule::Winding, to_image, None);
+            self.pixels.fill_path(
+                &path,
+                &solid(*color, self.smooth),
+                FillRule::Winding,
+                to_image,
+                None,
+            );
             return;
         }
         let Some(mut mask) = Mask::new(width, height) else {
             return;
         };
-        mask.fill_path(&path, FillRule::Winding, true, to_image);
+        mask.fill_path(&path, FillRule::Winding, self.smooth, to_image);
         let Some(back) = self.to_image.inverse() else {
             return;
         };
@@ -567,7 +598,9 @@ impl Canvas<'_> {
                 }
                 (Paint::Pattern { .. }, _) => {
                     // Dots are pixels of the screen, whatever the zoom.
-                    straight(paint.color_at((f64::from(x), f64::from(y))))
+                    let ScreenDots { size, from } = self.dots;
+                    let dot = |v: u32, from: f64| (f64::from(v) + from) / size;
+                    straight(paint.color_at((dot(x, from.0), dot(y, from.1))))
                 }
                 _ => straight(paint.color_at(at)),
             };
@@ -600,7 +633,7 @@ impl Canvas<'_> {
                 && let Some((line, to_image)) =
                     fillable(&line, Transform::identity(), (width, height))
             {
-                let paint = solid(Rgba::solid(0x80_8080));
+                let paint = solid(Rgba::solid(0x80_8080), true);
                 self.pixels
                     .fill_path(&line, &paint, FillRule::Winding, to_image, None);
             }
@@ -652,11 +685,11 @@ impl Canvas<'_> {
             around.close();
             let around = around.finish()?;
             if let Some((around, to)) = fillable(&around, transform(self.to_image), size) {
-                mask.fill_path(&around, FillRule::Winding, true, to);
+                mask.fill_path(&around, FillRule::Winding, self.smooth, to);
             }
             Some(mask)
         });
-        let paint = solid(color);
+        let paint = solid(color, self.smooth);
         for glyph in glyphs(self.fonts, text, font, spacing) {
             let to_image = transform(glyph.place.then(place).then(self.to_image));
             let size = (self.pixels.width(), self.pixels.height());
