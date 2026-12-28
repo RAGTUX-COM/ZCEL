@@ -7805,6 +7805,14 @@ and every chart element Excel can add can be added.
   when no two dates are nearer than 28 days, and years from 365. Left: what
   `docs/limitations.md` says the pane leaves off, of which soft edges, inner shadows, pictures and
   patterns, and the units of an axis of dates matter most.
+  Series and points set one after the other, 2026-12-28: Excel 365, hidden,
+  opened the 31 files `zcel_io/tests/chart_series_points.rs` makes and read
+  the fills, lines, glows and labels as set. It refused the two whose labels
+  read cells with an empty cache, which is left out now. Saving labels from
+  cells was linear (100,000 took 36 s in release, and a million would have
+  taken six minutes): the part is written and read a time less, and such
+  labels are made from one, 22 s. Of what remains most is that the part,
+  some 940 bytes a label, is read again several times.
   Axes of dates were compared with 150 charts Excel 365 drew, 2026-12-27:
   `zcel_io/tests/chart_dates.rs` holds the labels and columns of 23 of them
   (`make-chart-dates.ps1`). How Excel picks labels was worked out from
@@ -8818,6 +8826,32 @@ under "Not planned" with its reason.
   sheet's drawings at a command it does not know, so zcel keeps shades and
   arcs out of `draw:enhanced-path`. Excel leaves out a pie without a second
   axis, which every pie of zcel's was.
+  Charts: done 2026-12-27. `ods/write/chart.rs` and `ods/chart.rs`, with
+  the files under them, write and read the looks, labels, points,
+  trendlines, error bars, axes and places of charts and how those in three
+  dimensions stand. `make-ods-charts.ps1` had Excel 365 save 43 charts as
+  `.ods` and read them again; each is written in Excel's form where it has
+  one, and else in LibreOffice's (its published source was read; the
+  program was not at hand). `ods_charts.rs` compares the charts of 17
+  workbooks before and after, and holds that each difference is named in
+  the question and nothing else is; it also holds zcel's reading of Excel's
+  file against Excel's own. Excel opened zcel's `.ods` of eleven workbooks of
+  charts and gave back what it gives of its own. Decided: where Excel and
+  the standard disagree zcel writes what Excel reads (bubbles, filled
+  radars, angles of pies) and reads by the program the file names. The
+  first slice: OpenDocument counts from the right against the clock, with 90
+  at the top, and so does LibreOffice; Excel writes and reads the same
+  attribute counted from the top. An angle with its unit (`90deg`) is the
+  top for both, and is what zcel writes for a pie that starts there.
+  Read a second time 2026-12-28, with 40 workbooks and 45 more charts of
+  Excel's (`make-ods-charts-more.ps1`): an `.xlsx` made from an `.ods` with
+  columns and dots, or a ring and dots, in one chart was one Excel refuses;
+  slices beside other series went missing in Excel. A chart saved as `.ods`
+  is held to stay as it is when it is saved again, as `.ods` or as `.xlsx`.
+  No form of a pie's angle was found that Excel and LibreOffice both read
+  right: LibreOffice reads the angle of the plot area alone, and so does
+  Excel, whatever the chart or the series says. Left: callouts and
+  labels from cells have forms in LibreOffice that Excel does not read.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.
@@ -9466,7 +9500,7 @@ places at every scale.
 
 Exit: hands trained on Excel do not stop.
 
-- **M** D1. Excel's keys. Do nothing now: Ctrl+[ and ], Ctrl+' and
+- **M** ~~D1. Excel's keys. Do nothing now: Ctrl+[ and ], Ctrl+' and
   Ctrl+Shift+', Ctrl+Shift+*, Ctrl+Shift+& and _, Ctrl+2, 3 and 4,
   Ctrl+6, Ctrl+., Ctrl+/ and \, Shift+F4 and F5, F3, Alt+F1, Ctrl+F2,
   Ctrl+F4, Ctrl+Tab, Ctrl+F9 and F10, Alt+PageUp and PageDown,
@@ -9475,7 +9509,16 @@ Exit: hands trained on Excel do not stop.
   Most have their command already. Decide: Ctrl+G as Excel's on Windows
   and Linux, Cmd+G stays on macOS. Test: a table of keys and commands
   held against Microsoft's list. Files: `zcel/src/workbook.rs`
-  (bindings), `state.rs` (End mode), `docs/shortcuts.md`.
+  (bindings), `state.rs` (End mode), `docs/shortcuts.md`.~~ Done
+  2026-12-28: `workbook/excel_keys.rs` has the bindings and
+  `state/keys.rs` what they do; the table of Microsoft's list is in
+  `excel_keys/tests.rs` (`every_published_key_runs_its_command`), with the
+  keys zcel has nothing for and why. Decided: Linux has the same keys as
+  Windows, Ctrl+Q included; Ctrl+= stays Zoom In, which Excel has nothing
+  on; Ctrl+- and Ctrl+Shift+= ask before they move cells, since deleting
+  whole rows lost what stood beside them. Left: Quick Analysis (D11),
+  Scroll Lock (GPUI does not report it), and what `docs/limitations.md`
+  lists under Keys.
 - **M** D2. HTML on the clipboard. Excel puts a table with its formats on
   the clipboard and reads one from a browser, Word or mail. zcel has text
   and pictures only, and says it waits on GPUI. A crate that writes HTML
@@ -9486,11 +9529,22 @@ Exit: hands trained on Excel do not stop.
   from Excel and a browser as fixtures; the test clipboard, never the
   user's. Files: `zcel/src/workbook/clipboard.rs`, a new
   `zcel_io/src/html.rs`.
-- **M** D3. F4 and Ctrl+Y repeat the last command (Excel, by its
+- **M** ~~D3. F4 and Ctrl+Y repeat the last command (Excel, by its
   documentation): a format, an insertion, a deletion, a paste. zcel's F4
   only turns `$` in an entry. Needs: the last command kept as something
   that can run again at the selection. Test: bold, fill, insert row,
-  each repeated elsewhere. Files: `zcel/src/state.rs`, `workbook.rs`.
+  each repeated elsewhere. Files: `zcel/src/state.rs`, `workbook.rs`.~~
+  Done 2026-12-28: a command says in its first line that it can be
+  repeated (`GridState::repeated`, `state/repeat.rs`), and is kept with
+  what it was asked for: bold repeats as bold on, a decimal place as the
+  format it gave, as Excel's Repeat did (`tools/oracle/windows/repeat.ps1`,
+  run on 24 of its commands). What several commands of a dialog did repeats
+  together, in one undo step. The tests of `workbook/repeat.rs` go through
+  the kinds by F4 and Ctrl+Y. A filter is not repeated, as in Excel. Left:
+  sorting, and what is done to a drawing. The repeated paste is after
+  Excel's documentation, as measuring it takes the clipboard; decided on
+  review that it does nothing once something else was copied, and that a
+  command of which only a part can be repeated is not repeated at all.
 - **M** D4. The small helpers at the cell: the Paste Options, AutoFill
   Options and Insert Options buttons, the menu of a drag with the right
   button, Shift+drag to insert, and Sort, Filter, Pick From Drop-down
@@ -9538,10 +9592,20 @@ Exit: hands trained on Excel do not stop.
   Needs: the count off the window's thread and after a pause; the text of
   a large copy made there too. Test: `zcel_io/benches/grid.rs`. Files:
   `zcel/src/workbook/find.rs`, `clipboard.rs`.
-- **S** D10. Go To and the Name Box take several areas (`A1,C3`) and
+- **S** ~~D10. Go To and the Name Box take several areas (`A1,C3`) and
   names with them; both refuse now. Test: the selection of `A1,C3:D4`.
   Files: `zcel/src/state/navigation.rs`, `state/areas.rs`,
-  the name box.
+  the name box.~~ Done 2026-12-28: `Book::areas_meant_by` reads them and
+  `state/names.rs` goes there; tests
+  `several_areas_are_gone_to_with_names_among_them` and, by keys, the one
+  in `workbook/go_to.rs`. Left: an intersection typed with a space.
+- **S** ~~Dragging the edge of one of several selected columns or rows
+  sizes them all, a double click fits them all, and a tip says the size.~~
+  Done 2026-12-28: `GridState::end_col_resize` and `end_row_resize` in
+  `state/sizes.rs`, the tip in `workbook/line_sizes.rs`, whose tests drag
+  with the mouse: areas apart, the whole sheet, columns dragged shut, one
+  undo step. The tip's words are Excel's as they are commonly seen; they
+  were not read off a running Excel.
 - **M** D11. Quick Analysis (Ctrl+Q and the button at the corner of a
   selection): formats, charts, totals, tables and sparklines, all of
   which zcel has. After D1. Files: a new

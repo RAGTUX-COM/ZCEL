@@ -678,7 +678,7 @@ impl ChartDialog {
                 // One not typed into stays as it was: read from a cell
                 // it keeps its cache, and an automatic one stays so.
                 Field::Title if self.chart.title_input() == *text => {}
-                Field::Title => chart.set_title(text),
+                Field::Title => chart.set_title(&in_full(book, sheet, text)),
                 Field::Axis(axis, f) => {
                     if !self.shows(*field) || self.chart.axis_input(axis, f) == *text {
                         continue;
@@ -689,8 +689,12 @@ impl ChartDialog {
                         AxisPart::SecondaryValue => "Secondary axis",
                         AxisPart::SecondaryCategory => "Secondary category axis",
                     };
+                    let full = match f {
+                        AxisField::Title => in_full(book, sheet, text),
+                        _ => text.clone(),
+                    };
                     chart
-                        .set_axis_input(axis, f, text)
+                        .set_axis_input(axis, f, &full)
                         .map_err(|e| format!("{name}: {e}"))?;
                 }
                 Field::View(f) => {
@@ -715,8 +719,14 @@ impl ChartDialog {
                     if source_input(was) == *text {
                         continue;
                     }
+                    let typed = match part {
+                        // A bare reference for cells is taken as one.
+                        SeriesPart::Name => text.clone(),
+                        _ if text.trim().is_empty() => String::new(),
+                        _ => format!("={}", text.trim().trim_start_matches('=')),
+                    };
                     chart
-                        .set_series_input(n, part, text)
+                        .set_series_input(n, part, &in_full(book, sheet, &typed))
                         .map_err(|e| format!("{label}: {e}"))?;
                     let reads = |s: Option<&Source>| {
                         s.and_then(|s| s.formula.as_deref())
@@ -743,6 +753,16 @@ impl ChartDialog {
         }
         Ok(chart)
     }
+}
+
+/// What was typed, a reference in it with its sheet: Excel does not follow
+/// the cells of one without. What names no cells stays as it is.
+fn in_full(book: &zcel_core::Book, sheet: SheetId, typed: &str) -> String {
+    typed
+        .trim()
+        .strip_prefix('=')
+        .and_then(|f| book.chart_reference_in_full(sheet, f.trim()))
+        .map_or_else(|| typed.to_owned(), |full| format!("={full}"))
 }
 
 /// Where the series of `index` is among the chart's.
@@ -1980,7 +2000,22 @@ mod tests {
         bubbles.set_type(ChartType::Surface);
         assert_eq!(bubbles.chart.chart_type(), Some(ChartType::Bubble));
 
-        d.buffer = TextBuffer::new("=SUM(1)".to_owned());
+        // Typed without its sheet, it is of the sheet the chart is on.
+        type_in(&mut d, Field::Title, "=A1");
+        type_in(&mut d, Field::Series(0, SeriesPart::Values), "B2:B3");
+        type_in(&mut d, Field::Series(0, SeriesPart::Name), "=B1");
+        let full = d.result(&book, sheet).unwrap();
+        let read = &full.plots[0].series[0];
+        for (source, formula) in [
+            (&full.title, "Sheet1!$A$1"),
+            (&read.values, "Sheet1!$B$2:$B$3"),
+            (&read.name, "Sheet1!$B$1"),
+        ] {
+            let read = source.as_ref().and_then(|s| s.formula.as_deref());
+            assert_eq!(read, Some(formula));
+        }
+
+        type_in(&mut d, Field::Series(0, SeriesPart::Values), "=SUM(1)");
         assert!(d.result(&book, sheet).is_err(), "not a range");
         d.buffer = TextBuffer::new(String::new());
         assert!(d.result(&book, sheet).is_err(), "values are needed");

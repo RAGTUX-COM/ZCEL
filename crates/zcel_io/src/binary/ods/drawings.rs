@@ -105,6 +105,9 @@ impl Sheet<'_> {
     }
 }
 
+/// A chart's part and its pictures: their ids and their names.
+type Part = (String, Vec<(String, String)>);
+
 /// The parts of all sheets' drawings.
 #[derive(Default)]
 pub(super) struct Drawings {
@@ -119,7 +122,9 @@ pub(super) struct Drawings {
     sizes: HashMap<String, Option<(f64, f64)>>,
     /// Columns and rows gone over to find where shapes are.
     steps: usize,
-    charts: HashMap<usize, Option<String>>,
+    charts: HashMap<usize, Option<Part>>,
+    /// Which program wrote the file, once that is known.
+    by: Option<chart::By>,
     chart_count: usize,
     chart_bytes: usize,
     drawing_count: usize,
@@ -343,15 +348,14 @@ impl Drawings {
 
     /// The number of the chart part for the object at `href`.
     fn chart(&mut self, archive: &Archive, href: &str, lost: &mut Lost) -> Option<usize> {
-        let name = format!("{}/content.xml", inside(href)?.trim_end_matches('/'));
-        let xml = self
-            .charts
-            .entry(archive.index_of(&name)?)
-            .or_insert_with(|| {
-                let whole = super::pulled(archive, &name, |pull| pull.all())?;
-                chart::part(&whole)
-            })
-            .clone()?;
+        let folder = inside(href)?.trim_end_matches('/').to_owned();
+        let name = format!("{folder}/content.xml");
+        let entry = archive.index_of(&name)?;
+        if !self.charts.contains_key(&entry) {
+            let read = self.read_chart(archive, &folder, lost);
+            self.charts.insert(entry, read);
+        }
+        let (xml, images) = self.charts.get(&entry)?.clone()?;
         self.chart_bytes += xml.len();
         if self.chart_bytes > MAX_CHARTS {
             lost.add("some charts");
@@ -359,9 +363,54 @@ impl Drawings {
         }
         self.chart_count += 1;
         let n = self.chart_count;
+        if !images.is_empty() {
+            let relations = chart::relations(&images);
+            self.files.push((
+                format!("xl/charts/_rels/chart{n}.xml.rels"),
+                relations.into_bytes(),
+            ));
+        }
         self.parts
             .push((format!("xl/charts/chart{n}.xml"), "drawingml.chart", xml));
         Some(n)
+    }
+
+    /// The part of the chart whose document is in `folder`.
+    fn read_chart(&mut self, archive: &Archive, folder: &str, lost: &mut Lost) -> Option<Part> {
+        let by = *self.by.get_or_insert_with(|| {
+            let meta = super::pulled(archive, "meta.xml", |pull| pull.all());
+            let name = meta
+                .as_ref()
+                .and_then(|m| m.child("office:document-meta"))
+                .and_then(|m| m.child("office:meta"))
+                .and_then(|m| m.child("meta:generator"))
+                .map(|g| g.text());
+            match name.as_deref().map(str::trim) {
+                Some("zcel") => chart::By::Zcel,
+                Some(name) if name.starts_with("MicrosoftOffice/") => chart::By::Excel,
+                _ => chart::By::Other,
+            }
+        });
+        let whole = super::pulled(archive, &format!("{folder}/content.xml"), |p| p.all())?;
+        let named = super::pulled(archive, &format!("{folder}/styles.xml"), |p| p.all());
+        let mut images: Vec<(String, String)> = Vec::new();
+        let xml = chart::part(
+            &whole,
+            named.as_ref(),
+            by,
+            &mut |href| {
+                let name = self.image(archive, &format!("{folder}/{href}"))?;
+                let known = images.iter().find(|(_, n)| *n == name);
+                if let Some((id, _)) = known {
+                    return Some(id.clone());
+                }
+                let id = format!("rId{}", images.len() + 1);
+                images.push((id.clone(), name));
+                Some(id)
+            },
+            lost,
+        )?;
+        Some((xml, images))
     }
 
     /// The name among the media of the picture at `href`.

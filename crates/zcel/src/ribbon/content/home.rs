@@ -601,7 +601,7 @@ pub const HOME: Tab = Tab {
                     act!(wb::InsertLines),
                     |_| {
                         vec![
-                            MenuItem::action("Insert Cells\u{2026}", wb::InsertLines),
+                            MenuItem::action("Insert Cells\u{2026}", ra::InsertCells),
                             MenuItem::action("Insert Cells, Shift Right", wb::InsertCellsRight),
                             MenuItem::action("Insert Cells, Shift Down", wb::InsertCellsDown),
                             MenuItem::action("Insert Sheet Rows", wb::InsertRows),
@@ -619,7 +619,7 @@ pub const HOME: Tab = Tab {
                     act!(wb::DeleteLines),
                     |_| {
                         vec![
-                            MenuItem::action("Delete Cells\u{2026}", wb::DeleteLines),
+                            MenuItem::action("Delete Cells\u{2026}", ra::DeleteCells),
                             MenuItem::action("Delete Cells, Shift Left", wb::DeleteCellsLeft),
                             MenuItem::action("Delete Cells, Shift Up", wb::DeleteCellsUp),
                             MenuItem::action("Delete Sheet Rows", wb::DeleteRows),

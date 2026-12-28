@@ -408,6 +408,7 @@ mod encryption;
 mod equation;
 mod error_checking;
 mod evaluate;
+mod excel_keys;
 mod filter;
 mod filter_dates;
 mod final_mark;
@@ -431,6 +432,8 @@ mod header_picture;
 mod insert_chart;
 mod inspect;
 mod keyboard;
+mod keyboard_layout;
+mod line_sizes;
 mod link_sources;
 mod links;
 mod menu;
@@ -473,6 +476,7 @@ mod prompt;
 mod protection;
 mod recent;
 mod recovery;
+mod repeat;
 pub(crate) mod ribbon_actions;
 mod ribbon_view;
 mod rich;
@@ -554,6 +558,7 @@ pub use arrange::window_closed;
 #[cfg(windows)]
 pub use document::open_handed_off;
 pub use document::{Notice, open_path_in_new_window, open_window, quit};
+pub use keyboard_layout::bind_keys;
 pub use print::clear_printed;
 pub use prompt::install as draw_prompts;
 pub use recovery::{guard_against_crashes, restore_all};
@@ -1296,7 +1301,9 @@ impl Workbook {
     /// Runs `f` on the grid state and re-renders, dialog or no dialog.
     fn apply(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
         let revision = self.state.revision();
+        self.state.begin_command();
         f(&mut self.state);
+        self.state.end_command();
         if self.state.revision() != revision {
             self.notice = None;
         }
@@ -1365,6 +1372,19 @@ impl Workbook {
                 ScrollDelta::Lines(p) => p.y,
                 ScrollDelta::Pixels(p) => f32::from(p.y) / 20.,
             };
+            // With Shift they scroll across, the wheel turned up to the
+            // left.
+            if event.modifiers.shift && !cfg!(target_os = "macos") {
+                // Windows gives a wheel turned with Shift as sideways.
+                let dx = match event.delta {
+                    ScrollDelta::Lines(p) => p.x,
+                    ScrollDelta::Pixels(p) => f32::from(p.x) / 20.,
+                };
+                let turned = if dy == 0. { dx } else { dy };
+                let cols = self.state.across(-(turned * ROWS_PER_LINE).round() as i64);
+                self.look(cx, |s| s.scroll_by(0, cols));
+                return;
+            }
             if dy.abs() >= 0.2 {
                 self.look(cx, |s| s.zoom_by(if dy > 0. { 1 } else { -1 }));
             }
@@ -1734,8 +1754,8 @@ impl Workbook {
             // Pressed and let go: what a drag hides beside it comes back.
             Drag::Drawing { .. } => self.released_drawing(cx),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
-                (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
-                (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
+                (Line::Column(col), SizeBefore::Col(before)) => s.end_col_resize(col, before),
+                (Line::Row(row), SizeBefore::Row(before)) => s.end_row_resize(row, before),
                 _ => {}
             }),
             _ => {}
@@ -1799,7 +1819,23 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
+        let (axis, number) = match line {
+            Line::Column(col) => (Axis::Cols, col),
+            Line::Row(row) => (Axis::Rows, row),
+        };
         if event.click_count >= 2 {
+            // One of several selected: all of them are fitted.
+            if let Some(areas) = self.state.sized_with(axis, number) {
+                self.update(cx, |s| {
+                    s.as_part(|s| {
+                        s.over_lines(areas, |s| match axis {
+                            Axis::Cols => commands::fit_columns(s, window),
+                            Axis::Rows => s.fit_selected_rows(),
+                        });
+                    });
+                });
+                return;
+            }
             match line {
                 Line::Column(col) => {
                     let width = self.fitted_width(col, window);
@@ -1812,10 +1848,6 @@ impl Workbook {
             }
             return;
         }
-        let axis = match line {
-            Line::Column(_) => Axis::Cols,
-            Line::Row(_) => Axis::Rows,
-        };
         if !self.state.may_resize(axis) {
             self.apply(cx, |_| {});
             return;
@@ -1857,6 +1889,11 @@ impl Workbook {
                     | Drag::Margin { .. }
             ) {
                 cx.notify();
+            }
+            // The button was let go where the window did not hear of it:
+            // the size there is is what was asked for.
+            if matches!(self.drag, Drag::Resize { .. }) {
+                self.end_drag((false, false), cx);
             }
             self.drag = Drag::None;
             self.shape_tools.let_go();
@@ -2014,10 +2051,15 @@ impl Workbook {
             self.apply(cx, |_| {});
             return;
         }
-        let axis = axis.unwrap_or(match self.state.whole_lines() {
-            (true, false) => Axis::Cols,
-            _ => Axis::Rows,
-        });
+        let axis = match (axis, self.state.whole_lines()) {
+            (Some(axis), _) => axis,
+            (None, (false, false)) => Axis::Rows,
+            // Whole lines selected.
+            (None, _) => {
+                self.refusable(cx, |s| s.edit_whole_lines(insert));
+                return;
+            }
+        };
         let mut result = Ok(());
         self.update(cx, |s| {
             result = if insert {
@@ -4007,7 +4049,6 @@ impl Workbook {
             SelectWordRight => |s| s.word_step(true, true),
             DeleteWordBack => GridState::delete_word_back,
             GoToStart => GridState::go_home,
-            SelectAll => GridState::select_all,
             FormatGeneral => |s| s.set_number_format(NumberFormat::general()),
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
@@ -4064,7 +4105,9 @@ impl Workbook {
                 this.edit_active(GridState::insert_newline, window, cx);
             }))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| {
-                if this.menu_open() {
+                if this.cancel_resize(cx) {
+                    // The edge let go is where it was.
+                } else if this.menu_open() {
                     this.close_menu(cx);
                 } else {
                     this.update(cx, GridState::escape);
@@ -4099,6 +4142,9 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &SelectRow, window, cx| {
                 this.grid_only(window, cx, |s| s.select_whole(Axis::Rows));
+            }))
+            .on_action(cx.listener(|this, _: &SelectAll, window, cx| {
+                this.select_all_or_arguments(window, cx);
             }))
             .on_action(cx.listener(|this, _: &SelectColumn, window, cx| {
                 this.grid_only(window, cx, |s| s.select_whole(Axis::Cols));
@@ -4269,6 +4315,7 @@ impl Workbook {
         let root = Self::on_break_actions(root, cx);
         let root = Self::on_view_mode_actions(root, cx);
         let root = Self::on_page_layout_actions(root, cx);
+        let root = Self::on_repeat(root, cx);
         let root = Self::on_merge_actions(root, cx);
         let root = Self::on_autosum_actions(root, cx);
         let root = Self::on_format_painter_actions(root, cx);
@@ -4293,6 +4340,7 @@ impl Workbook {
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);
         let root = Self::on_error_actions(root, cx);
+        let root = Self::on_excel_key_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.theme_actions(root, cx);
@@ -4533,6 +4581,7 @@ impl Workbook {
         l.system_bar_search = keyboard::drawing(Part::Shell, || self.system_bar_search(window, cx));
         l.top.extend(self.window_edges(window));
         l.top.extend(layer(|| self.name_box_grip_layer(cx)));
+        l.top.extend(self.resize_tip(window, cx));
         l.top.extend(self.waiting_cover(cx));
     }
 }
@@ -4541,7 +4590,10 @@ impl Workbook {
 pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     use gpui::KeyBinding;
     let ctx = Some(CONTEXT);
-    let mut bindings = vec![
+    // First, so that menus and tips show the better known of two keys:
+    // GPUI gives them the one bound last.
+    let mut bindings = excel_keys::key_bindings();
+    bindings.extend([
         KeyBinding::new("up", MoveUp, ctx),
         KeyBinding::new("down", MoveDown, ctx),
         KeyBinding::new("left", MoveLeft, ctx),
@@ -4566,7 +4618,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new("home", Home, ctx),
         KeyBinding::new("shift-home", SelectHome, ctx),
         KeyBinding::new("end", End, ctx),
-    ];
+    ]);
     bindings.extend([
         KeyBinding::new("shift-end", SelectEnd, ctx),
         KeyBinding::new("shift-f10", ContextMenu, ctx),
@@ -4614,7 +4666,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-a")), SelectAll, ctx),
         KeyBinding::new(leak(format!("{m}-z")), Undo, ctx),
         KeyBinding::new(leak(format!("{m}-shift-z")), Redo, ctx),
-        KeyBinding::new(leak(format!("{m}-y")), Redo, ctx),
+        KeyBinding::new(leak(format!("{m}-y")), Redo, Some(TEXT_CONTEXT)),
         KeyBinding::new(leak(format!("{m}-c")), Copy, ctx),
         KeyBinding::new(leak(format!("{m}-x")), Cut, ctx),
         KeyBinding::new(leak(format!("{m}-v")), Paste, ctx),
@@ -4628,10 +4680,6 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         // Excel's key for Save As on Windows.
         KeyBinding::new("f12", SaveAs, ctx),
         KeyBinding::new(leak(format!("{m}-w")), CloseWindow, ctx),
-        // Shift+= is reported as either key depending on the platform.
-        KeyBinding::new(leak(format!("{m}-shift-=")), InsertLines, ctx),
-        KeyBinding::new(leak(format!("{m}-+")), InsertLines, ctx),
-        KeyBinding::new(leak(format!("{m}--")), DeleteLines, ctx),
         // Shift+9 and Shift+0 are reported as either key depending on
         // the platform.
         KeyBinding::new(leak(format!("{m}-9")), HideRows, ctx),
@@ -4641,15 +4689,12 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-shift-0")), UnhideColumns, ctx),
         KeyBinding::new(leak(format!("{m}-)")), UnhideColumns, ctx),
         KeyBinding::new(leak(format!("{m}-f")), Find, ctx),
-        KeyBinding::new(leak(format!("{m}-g")), FindNext, ctx),
-        KeyBinding::new(leak(format!("{m}-shift-g")), FindPrevious, ctx),
         KeyBinding::new(leak(format!("{m}-shift-l")), ToggleFilter, ctx),
         KeyBinding::new(
             leak(format!("{m}-alt-l")),
             advanced_filter::ReapplyFilter,
             ctx,
         ),
-        KeyBinding::new(leak(format!("{m}-q")), Quit, None),
     ]);
     // Number formats on Cmd/Ctrl+Shift+~ and 1 to 6, as in other
     // spreadsheets. Shift+digit is reported as either key depending on
@@ -4665,14 +4710,29 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     format_keys!(
         "`", "~" => FormatGeneral,
         "1", "!" => FormatNumber,
-        "2", "@" => FormatTime,
-        "3", "#" => FormatDate,
-        "4", "$" => FormatCurrency,
         "5", "%" => FormatPercent,
         "6", "^" => FormatScientific,
     );
+    // Excel for Windows has other commands or other formats on these keys
+    // (`excel_keys.rs`).
+    if cfg!(target_os = "macos") {
+        bindings.extend([
+            KeyBinding::new("cmd-shift-=", InsertLines, ctx),
+            KeyBinding::new("cmd-+", InsertLines, ctx),
+            KeyBinding::new("cmd--", DeleteLines, ctx),
+            KeyBinding::new("cmd-g", FindNext, ctx),
+            KeyBinding::new("cmd-shift-g", FindPrevious, ctx),
+            KeyBinding::new("cmd-q", Quit, None),
+        ]);
+        format_keys!(
+            "2", "@" => FormatTime,
+            "3", "#" => FormatDate,
+            "4", "$" => FormatCurrency,
+        );
+    }
     bindings.extend(styling::key_bindings());
     bindings.extend(formula_aids::key_bindings());
+    bindings.extend(repeat::key_bindings());
     bindings.extend(clipboard::key_bindings());
     bindings.extend(autosum::key_bindings());
     bindings.extend(function_dialogs::key_bindings());
@@ -4956,30 +5016,36 @@ mod tests {
     fn no_shortcut_shadows_another() {
         // gpui runs the binding added last, so a second binding of the
         // same keys silently takes them over.
+        // Where the grid has the keyboard and where text is typed are
+        // apart, and each may have its own command on a key.
         let mut seen = std::collections::HashMap::new();
+        let context = |c: &str| gpui::KeyBindingContextPredicate::parse(c).unwrap();
+        let (grid, text) = (context(super::GRID_CONTEXT), context(super::TEXT_CONTEXT));
         for binding in super::key_bindings() {
+            let places: &[&str] = match binding.predicate() {
+                Some(p) if *p == grid => &["grid"],
+                Some(p) if *p == text => &["text"],
+                _ => &["grid", "text"],
+            };
             let keys: Vec<_> = binding
                 .keystrokes()
                 .iter()
                 .map(|k| k.unparse(gpui::OperatingSystem::Windows))
                 .collect();
             let action = binding.action().name();
-            // Alt+Shift+Left and Right are Excel's Ungroup and Group on the
-            // grid, and select by word where text is typed: contexts
-            // apart (`alt_shift_arrows_group_on_the_grid_alone`).
-            if action.ends_with("::PivotGroup") || action.ends_with("::PivotUngroup") {
-                continue;
-            }
-            // So are the lines of SmartArt, where they set a line's level
-            // as in Excel's text pane (`diagrams::key_bindings`).
+            // Alt+Shift+Left and Right set the level of a line of SmartArt
+            // in a context of its own, as in Excel's text pane
+            // (`diagrams::key_bindings`).
             if action.ends_with("::DemoteLine") || action.ends_with("::PromoteLine") {
                 continue;
             }
-            if let Some(earlier) = seen.insert(keys.clone(), action) {
-                assert_eq!(
-                    earlier, action,
-                    "{keys:?} is bound to both {earlier} and {action}"
-                );
+            for place in places {
+                if let Some(earlier) = seen.insert((keys.clone(), *place), action) {
+                    assert_eq!(
+                        earlier, action,
+                        "{keys:?} is bound to both {earlier} and {action}"
+                    );
+                }
             }
         }
     }

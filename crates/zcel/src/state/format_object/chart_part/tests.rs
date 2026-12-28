@@ -301,6 +301,30 @@ fn the_options_of_a_value_axis() {
     assert_eq!(c.value_axis.labels, LabelSide::Low);
 }
 
+/// Excel refuses a workbook with a chart that has one.
+#[test]
+fn a_logarithmic_axis_has_no_end_at_zero_or_below() {
+    let mut p = Pane::new(ChartType::Column);
+    p.on(P::Axis(1));
+    p.put(ChartWhat::Low, Value::Number(0.));
+    p.put(ChartWhat::High, Value::Number(100.));
+    let c = p.put(ChartWhat::Log, Value::On(true));
+    let axis = &c.value_axis;
+    assert_eq!(
+        (axis.min, axis.max, axis.log),
+        (None, Some(100.), Some(10.))
+    );
+    for (end, value) in [
+        (ChartWhat::Low, 0.),
+        (ChartWhat::Low, -5.),
+        (ChartWhat::High, 0.),
+    ] {
+        assert!(!p.s.set_format(&mut p.memory, What::Chart(end), Value::Number(value)));
+    }
+    let c = p.put(ChartWhat::Low, Value::Number(0.1));
+    assert_eq!(c.value_axis.min, Some(0.1));
+}
+
 #[test]
 fn the_number_format_of_an_axis_is_that_of_the_cells_until_set() {
     let mut p = Pane::new(ChartType::Column);

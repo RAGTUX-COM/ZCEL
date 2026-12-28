@@ -239,7 +239,7 @@ impl Workbook {
             .rev()
             .find(|drawing| {
                 // One that is hidden is not there to be pressed.
-                if drawing.hidden {
+                if !self.state.drawing_shown(drawing) {
                     return false;
                 }
                 // One that scrolls passes under the frozen cells.

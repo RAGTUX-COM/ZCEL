@@ -175,6 +175,9 @@ impl GridState {
     /// Clear Contents: empties the selected cells, keeping their
     /// formatting, checkboxes among it.
     pub fn clear_contents(&mut self) {
+        if self.repeated(Self::clear_contents).is_some() {
+            return;
+        }
         if self.editor.is_some() {
             return;
         }
@@ -188,6 +191,9 @@ impl GridState {
     /// formatting, number formats, merged cells, conditional formats,
     /// notes, threaded comments and hyperlinks, as one undoable step.
     pub fn clear_all(&mut self) {
+        if self.repeated(Self::clear_all).is_some() {
+            return;
+        }
         if self.editor.is_some() || !self.commit() {
             return;
         }

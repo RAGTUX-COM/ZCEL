@@ -83,8 +83,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   an undo step, and authors are one text, split by semicolons, rather
   than a list of people. Comments of several lines are shown on one, and
   become one line when they are edited.
-- **Workbook Statistics.** It has no shortcut: Excel's Ctrl+Shift+G is
-  Find Previous in zcel.
 - **Formats of very large blocks.** A format on whole columns or rows, or
   on a block that reaches the end of the sheet, is saved whole. One on
   another block of more than 500,000 cells is saved only as far as the
@@ -142,7 +140,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   smaller to fit stay as small as they are. A picture kept as drawn lines
   (SVG) is only the image beside them. Of pictures, the form one is cut to and
   recolouring other than brightness, contrast, greyscale and black and white
-  at the half are left out. Names of tables in formulas become cells,
+  at the half are left out. Of charts these are left out: glows, reflections,
+  soft edges and 3-D looks, colours of marks other than their series', the
+  mark that is a dot (which becomes a dash), end caps left off error bars, a
+  legend entry that looks different from the others, the depth and height of
+  a 3-D chart, drop lines, data tables, callouts, that a label is read from
+  cells (its text stays), display units and smaller steps of an axis that the
+  larger ones are no multiple of, and logarithms of another base than ten; a
+  pattern becomes a picture of it. Names of tables in formulas become cells,
   conditional formats stop at the first rule that holds, formulas that spill
   become arrays of the size they had, threads of comments become notes, and a
   sheet only a macro can show becomes a hidden one. Colour scales, data bars
@@ -150,13 +155,30 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Saving in place asks each time, as Excel does; Save As asks only when
   something is left out, and names each of the things above that the workbook
   has, where Excel does not ask. Not named in the question, since nearly every
-  workbook has them or little is lost: theme colours become plain ones; what
-  of a chart is neither its kind, its cells, its titles, its legend, its axes
-  nor its colours is left out (shadows, glows, transparency, the kinds of
-  markers, turned text, slices pulled out, callouts, and labels with words of
-  their own or from cells); a chart series that reads a name reads the
+  workbook has them or little is lost: theme colours become plain ones; the
+  title of a chart that is the name of its only series becomes words, and no
+  longer changes with the series; a chart series that reads a name reads the
   cells the name stands for, or keeps its last values where the name is of no
-  cells, as in Excel's `.ods`. A cell with an error is written as Excel writes
+  cells, as in Excel's `.ods`. Some of a chart is written in words only
+  LibreOffice and zcel know, and Excel passes over it as it does in
+  LibreOffice's files: turned text, where a data label was moved to, a title
+  or legend that lies over the plot, how far a trendline goes past the
+  points, all trendlines of a series but one, that error bars are along the
+  horizontal values (Excel draws them along the vertical ones), blurred shadows, and that a
+  pie has a second one or a bar beside it. Marks that are triangles are
+  so in LibreOffice and zcel; Excel gives the series the mark it would have
+  by itself, and writes no triangles into its own `.ods` either. Not named,
+  because Excel puts them into nearly every chart: how the lines from slices
+  to their labels look; and because no chart shows them: the categories of
+  any series but the first against its axes. Where Excel and the standard
+  disagree zcel writes a chart as Excel does, so that these look in
+  LibreOffice as they do in a file of Excel's: the horizontal and vertical
+  values of bubbles are exchanged, a pie or doughnut that does not start at the
+  top starts a quarter turn from where it should (no form of the angle was
+  found that both read right: Excel reads one without a unit, counts it from
+  the top and takes one with a unit for none), and a filled radar chart is one of lines
+  that are not drawn (with the standard's own name for it in a file, Excel
+  can no longer save the workbook). A cell with an error is written as Excel writes
   it, with a kind of value (`error`) that ODF does not list. That a shape,
   picture or chart sizes with its cells or is not printed is written for
   LibreOffice and zcel; Excel passes over it, and the drawing keeps its size.
@@ -180,7 +202,14 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   of Excel's presets by name nor a rectangle becomes a freeform, as in Excel.
   Named there too: the lines a shape is hatched with become the pattern
   nearest to them, and a gradient of LibreOffice's that is oval or square one
-  that is round or rectangular.
+  that is round or rectangular. Of charts these are named and left out:
+  subtitles and footers, data tables, shapes drawn in a chart, pictures that
+  mark points, lines at the mean of a series, moving averages that are not of
+  the points before, curves that go in steps, the ends of a date axis in a
+  file of Excel's, which Excel does not read as it wrote them, and a surface
+  among series of other kinds, with which Excel opens no workbook. A radar that shares the second axes with
+  other series is put on the first, for the same reason. The slices of a pie of
+  LibreOffice's that go round against the clock go round with it here.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,
@@ -849,13 +878,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   ways of its own, and a block whose series would read cells that are
   apart (`A1:A3,C1:C3,A5,C5`), where Excel writes a reference of several
   areas into each series. Notes, Add Watch, error checking's menu and
-  Ctrl+Shift+Enter work on the area with the active cell alone. While a formula is typed, Ctrl+click points at a
-  cell as a plain click does and does not add a comma and a second
-  reference. Go To and the Name Box select one area: a name or reference
-  of several (`A1,C3`) is not gone to. F8's Extend Selection stays on
-  until F8 or Escape; whether Excel ends it at other moments was not
-  checked. The line round each area is Excel's grey, but Excel also
-  leaves a white line inside it on every side, and draws the active
+  Ctrl+Shift+Enter work on the area with the active cell alone. While a
+  formula is typed, Ctrl+click points at a cell as a plain click does
+  and does not add a comma and a second reference. F4 and Ctrl+Y do not
+  repeat a sort, typing, AutoSum, a size dragged with the mouse, or what
+  was done to a drawing or a chart, nor anything while one is selected.
+  They repeat what was done in any window on the same workbook, but not
+  what was done in another workbook.
+  Go To and the Name Box take several areas with commas, but not the
+  cells two references share (`A1:C3 B2:D4`). F8's Extend Selection
+  stays on until F8 or Escape; whether Excel ends it at other moments
+  was not checked. The line round each area is Excel's grey, but Excel
+  also leaves a white line inside it on every side, and draws the active
   cell's green line a pixel inside the cell.
 - **Indent, Comma Style and Accounting.** Increase Indent and Decrease
   Indent step each cell from its own indent, as Excel's do, while the
@@ -1001,8 +1035,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (`1,000.00 €` in a column nobody has resized). Page Layout view and
   pictures of cells count columns as a screen at 100% does. A column
   narrower than 8 pixels is drawn 8 wide, though its file keeps the
-  width. Dragging a column's edge shows no tip with the width, and with
-  several columns selected sizes the one dragged; Excel sizes them all.
+  width. While several columns are sized together the one dragged follows
+  the pointer, and the others take its width when the edge is let go.
   A `<col>` in a file with no width at all hides its column in Excel and
   not in zcel; Excel writes none. A drawing stands as far into its
   column as the file says and no further than the column's edge, as in
@@ -1231,6 +1265,18 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   descriptions. The Function Library's menus name the functions in
   English whatever the formula language.
 - **Go To Special.** Objects, Precedents and Dependents are disabled. Last cell does not count cells that are only formatted.
+- **Keys.** Quick Analysis (Ctrl+Q) is not there; the key says so in the
+  status bar. Ctrl+6 hides the drawings of the window it is pressed in and
+  is not saved with the workbook, where Excel saves it. Ctrl+F2 edits the
+  cell as F2 does and does not go to the formula bar. Ctrl+Shift+' puts a
+  date that a formula gives in as its number. Insert and Delete Cells
+  offer the way that suits the selection's shape first; which one Excel
+  offers was not measured. Paste Name (F3) has no Paste List. Scroll Lock does nothing (waiting
+  on GPUI, which does not report it). F1, Ctrl+F7, Ctrl+F8, Ctrl+Alt+P,
+  Ctrl+Shift+F10 and the keys of macros, Power Query and Copilot do
+  nothing. Shift and the wheel over an outline do not fold it. On a
+  French keyboard Ctrl+6 deletes cells, as Ctrl+- does: the key is the
+  one of the `-`, which cannot be told from that of the numeric keypad.
 - **Formula bar.** The bar grows with an entry of several lines even when it
   is not expanded, which Excel's does not, and has no scroll arrows.
 - **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and

@@ -20,6 +20,15 @@ impl GridState {
     /// them all, so it clears what the cells had. A cell's checkbox is no
     /// part of a style and stays.
     pub fn apply_cell_style(&mut self, style: Option<&NamedStyle>) {
+        if self
+            .repeated({
+                let style = style.cloned();
+                move |s| s.apply_cell_style(style.as_ref())
+            })
+            .is_some()
+        {
+            return;
+        }
         if !self.commit() {
             return;
         }

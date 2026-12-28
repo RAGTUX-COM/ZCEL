@@ -347,6 +347,19 @@ impl PartFormat {
         }
     }
 
+    /// Says what it left to the others, that of `text` and `around`: no
+    /// fill or outline, and the colour and the size of the words.
+    fn keep(&mut self, text: &Lettering, around: &Surface) {
+        if around.fill == Paint::None && self.gradient.is_none() {
+            self.fill.get_or_insert(None);
+        }
+        if around.line.is_none() {
+            self.line.get_or_insert(None);
+        }
+        self.color.get_or_insert(Ink::rgb(text.color));
+        self.size.get_or_insert(text.size / PX);
+    }
+
     /// Each thing it sets.
     fn edits(&self) -> Vec<FormatEdit> {
         [
@@ -1405,6 +1418,20 @@ impl Chart {
         if new.is_empty() {
             return;
         }
+        // One with a look of its own keeps it, as in Excel, and so has no
+        // box. That is said, for the file to have it when it is new there:
+        // what is left unsaid is that of the others.
+        let mut formats = std::mem::take(&mut self.formats);
+        for (part, format) in &mut formats {
+            if let Part::DataLabel { series, point } = *part
+                && new.contains(&series)
+                && !format.reset
+                && let Some((text, around)) = was.labels_of(series, Some(point))
+            {
+                format.keep(&text, &around);
+            }
+        }
+        self.formats = formats;
         let mut look = self.look().clone();
         for index in new {
             let Some((plot, at)) = self.series_at(index) else {

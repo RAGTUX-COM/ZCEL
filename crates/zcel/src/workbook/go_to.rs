@@ -340,6 +340,20 @@ mod tests {
         });
         assert!(!open);
         assert_eq!(selection, range((1, 1), (4, 2)));
+        // Several with commas select them all, from the Name Box too.
+        for keys in ["ctrl-g", "alt-f3"] {
+            if cfg!(target_os = "macos") && keys == "ctrl-g" {
+                continue;
+            }
+            wb.update(vcx, |wb, _| wb.state.select(CellRef::new(8, 8), false));
+            vcx.simulate_keystrokes(keys);
+            vcx.simulate_input("A1,C3:D4,Totals");
+            vcx.simulate_keystrokes("enter");
+            vcx.run_until_parked();
+            let areas = wb.read_with(vcx, |wb, _| wb.state.areas());
+            let totals = range((2, 2), (3, 3));
+            assert_eq!(areas, [range((0, 0), (0, 0)), totals, totals], "{keys}");
+        }
         // A name of the list fills Reference, and OK goes to its cells.
         vcx.simulate_keystrokes("f5");
         vcx.run_until_parked();
