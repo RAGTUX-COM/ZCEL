@@ -23,8 +23,8 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use zcel_core::chart::{
-    AxisOptions, Blanks, Chart, ChartForm, ChartType, Crossing, DataTable, Grouping, LabelSide,
-    LegendPos, Plot, PlotKind, Series, Source, TickMark, of_point,
+    AxisKind, AxisOptions, Blanks, Chart, ChartForm, ChartType, Crossing, DataTable, DateUnit,
+    Grouping, LabelSide, LegendPos, Plot, PlotKind, Series, Source, TickMark, of_point,
 };
 use zcel_core::{Book, DateSystem, SheetId};
 
@@ -680,11 +680,81 @@ fn category_axis(opts: &AxisOptions, side: Side, data: &Data<'_>) -> String {
         .map(|f| format!(r#"<c:numFmt formatCode="{}" sourceLinked="0"/>"#, esc(f)))
         // Those of the cells.
         .unwrap_or_else(|| r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#.to_owned());
-    format!(
+    let xml = format!(
         r#"<c:catAx>{}{format}{}<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>"#,
         axis_common(CATEGORY_AXIS, opts, side, data),
         ticks(opts, VALUE_AXIS)
-    )
+    );
+    of_kind(&xml, opts, data, "").unwrap_or(xml)
+}
+
+/// A category axis as one of `kind`: of dates when it is told to be or its
+/// categories are.
+fn of_kind(xml: &str, opts: &AxisOptions, data: &Data<'_>, decls: &str) -> Option<String> {
+    let kind = opts.kind;
+    let (mut tag, _) = super::split_element(xml)?;
+    let unit = data
+        .chart
+        .date_unit(&data.book.chart_data(data.sheet, data.chart));
+    let dated = kind == AxisKind::Date || (kind == AxisKind::Auto && unit.is_some());
+    let name = if dated { "dateAx" } else { "catAx" };
+    let own = local(&tag.name).to_owned();
+    tag.name = format!("{}{name}", tag.name.strip_suffix(own.as_str())?);
+    let mut kids = children(xml);
+    let gone: &[&str] = match dated {
+        true => &["lblAlgn", "tickLblSkip", "tickMarkSkip", "noMultiLvlLbl"],
+        false => &[
+            "baseTimeUnit",
+            "majorUnit",
+            "majorTimeUnit",
+            "minorUnit",
+            "minorTimeUnit",
+        ],
+    };
+    kids.retain(|k| local(&k.name) != "auto" && !gone.contains(&local(&k.name)));
+    let auto = u8::from(kind == AxisKind::Auto);
+    let mut own = vec![("auto", auto.to_string())];
+    if dated {
+        let named = |unit: DateUnit| match unit {
+            DateUnit::Days => "days".to_owned(),
+            DateUnit::Months => "months".to_owned(),
+            DateUnit::Years => "years".to_owned(),
+        };
+        own.push(("baseTimeUnit", named(unit.unwrap_or(DateUnit::Days))));
+        for (size, unit, of, time) in [
+            (
+                "majorUnit",
+                opts.major_unit,
+                opts.major_time,
+                "majorTimeUnit",
+            ),
+            (
+                "minorUnit",
+                opts.minor_unit,
+                opts.minor_time,
+                "minorTimeUnit",
+            ),
+        ] {
+            if let Some(unit) = unit {
+                own.push((size, num(unit)));
+                own.extend(of.map(|of| (time, named(of))));
+            }
+        }
+    } else {
+        own.push(("lblAlgn", "ctr".to_owned()));
+        own.push(("noMultiLvlLbl", "0".to_owned()));
+    }
+    for (name, val) in own {
+        if kids.iter().any(|k| local(&k.name) == name) {
+            continue;
+        }
+        let end = styles::AXIS.iter().position(|n| *n == name).unwrap_or(0);
+        let at = edits::after(&kids, &styles::AXIS[..end], kids.len());
+        let xml = declared(&format!(r#"<c:{name} val="{val}"/>"#), decls);
+        kids.insert(at, child(&format!("c:{name}"), xml));
+    }
+    let inner: String = kids.iter().map(|k| k.xml.as_str()).collect();
+    Some(tag.to_xml(&inner))
 }
 
 /// Whether the plots on the primary or the secondary axes show each
@@ -1634,6 +1704,10 @@ fn reconciled(
         pair(&mut slots, old.categories.as_ref(), new.categories.as_ref());
         pair(&mut slots, old.values.as_ref(), new.values.as_ref());
         pair(&mut slots, old.sizes.as_ref(), new.sizes.as_ref());
+        fn cells(series: &Series) -> Option<&Source> {
+            series.detail.labels.as_ref()?.cells.as_ref()
+        }
+        pair(&mut slots, cells(old), cells(new));
     }
     formulas.append(&mut slots.0);
     sources.append(&mut slots.1);

@@ -431,6 +431,7 @@ impl Workbook {
                 | DrawingKind::Control(_)
                 | DrawingKind::Diagram(_)
                 | DrawingKind::Embedded(_)
+                | DrawingKind::Signature(_)
                 | DrawingKind::Other(_) => None,
             }
             .unwrap_or_else(|| placeholder(&drawing).into_any_element());
@@ -647,6 +648,8 @@ impl Workbook {
                 MenuItem::separator(),
             ]
         });
+        let signature = self.state.selected_signature_line();
+        let signature = signature.map(|_| super::signature_line::line_menu());
         let picture = (!several && self.on_picture()).then(|| {
             [
                 MenuItem::submenu(gpui::Menu {
@@ -693,6 +696,7 @@ impl Workbook {
             edit.into_iter()
                 .chain(format)
                 .flatten()
+                .chain(signature.into_iter().flatten())
                 .chain(diagram.into_iter().flatten())
                 .chain(copies.into_iter().flatten())
                 .chain(picture.into_iter().flatten())
@@ -820,6 +824,11 @@ impl Workbook {
         // A double click on a chart opens it for editing.
         if handle.is_none() && event.click_count == 2 && self.state.selected_chart().is_some() {
             self.open_chart_dialog(window, cx);
+            return;
+        }
+        // On a signature line, where Excel signs, it asks for the setup.
+        if handle.is_none() && event.click_count == 2 && self.state.signature_line(id).is_some() {
+            self.set_up_signature_line(id, window, cx);
             return;
         }
         if handle.is_none() && event.click_count == 2 && self.edit_smartart(id, window, cx) {
@@ -1074,6 +1083,10 @@ fn drawing_access(drawing: &Drawing, selected: bool) -> Access {
                 access.description(chart.title_input())
             }
             DrawingKind::Embedded(_) => access.description("Embedded object"),
+            // Who is to sign, which the picture of it shows.
+            DrawingKind::Signature(line) if !line.setup.signer.is_empty() => {
+                access.description(line.setup.signer.clone())
+            }
             _ => access,
         }
     };
@@ -1087,6 +1100,7 @@ fn kind_in_words(kind: &DrawingKind) -> Option<String> {
     Some(match kind {
         DrawingKind::Shape(object) => object_in_words(object).to_owned(),
         DrawingKind::Picture(_) => "image".to_owned(),
+        DrawingKind::Signature(_) => "signature line".to_owned(),
         DrawingKind::Diagram(_) => "smartart diagram".to_owned(),
         DrawingKind::Chart(chart) => match chart.form() {
             Some(form) => format!("chart: {}", form.name().to_lowercase()),
@@ -1599,6 +1613,7 @@ pub(super) fn placeholder(drawing: &Drawing) -> Div {
         DrawingKind::Slicer(_) => "Slicer",
         DrawingKind::Embedded(_) => "Embedded object",
         DrawingKind::Timeline(_) => "Timeline",
+        DrawingKind::Signature(_) => "Signature line",
         DrawingKind::Shape(_) | DrawingKind::Control(_) => "Shape",
         DrawingKind::Diagram(_) => "SmartArt",
         DrawingKind::Other(kind) => match &**kind {

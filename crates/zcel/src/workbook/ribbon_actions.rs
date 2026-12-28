@@ -113,6 +113,7 @@ pub use super::pivots::{
 };
 pub use super::print::{OpenPageSetup, PageSetupOn, Tab as PageSetupPage};
 pub use super::protection::{ProtectSheet, ProtectWorkbook, UnprotectSheet, UnprotectWorkbook};
+pub use super::screenshot::screenshot_menu;
 pub use super::select_objects::SelectObjects;
 pub use super::selection_pane::ToggleSelectionPane;
 pub use super::series_dialog::{FillJustify, FillLeft, FillSeries, FillUp, FlashFill};
@@ -123,6 +124,7 @@ pub use super::shape_tools::{
     align_menu, group_menu, inches, outline_menu, rotate_menu,
 };
 pub use super::sheet_group::FillAcrossWorksheets;
+pub use super::signature_line::{InsertSignatureLine, signature_menu};
 pub use super::sizes::{ColumnWidthDialog, DefaultWidthDialog, RowHeightDialog};
 pub use super::slicers::{
     FilterConnections, InsertSlicer, ReportConnections, SlicerSettingsDialog, SlicerStyles,

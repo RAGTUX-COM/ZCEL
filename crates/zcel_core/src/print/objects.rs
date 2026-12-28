@@ -461,6 +461,7 @@ pub(super) fn objects(
                 | DrawingKind::Diagram(_)
                 | DrawingKind::Control(_)
                 | DrawingKind::Embedded(_)
+                | DrawingKind::Signature(_)
                 | DrawingKind::Other(_) => {}
             }
         }
@@ -537,6 +538,37 @@ mod tests {
         // 0.75 in, two rows of 15 pt.
         assert!((rect.x - (0.7 * 72. + 96.)).abs() < 0.01, "{rect:?}");
         assert!((rect.y - (0.75 * 72. + 30.)).abs() < 0.01, "{rect:?}");
+    }
+
+    #[test]
+    fn a_signature_line_prints_its_signer_unless_it_is_not_to() {
+        use crate::signature::{SignatureLine, SignatureSetup};
+        let mut book = Book::new();
+        let sheet = book.first_sheet();
+        book.set_input(sheet, at("A1"), "x").unwrap();
+        let setup = SignatureSetup {
+            signer: "Ada Example".to_owned(),
+            ..SignatureSetup::default()
+        };
+        let anchor = Anchor::OneCell {
+            from: Marker::new(1, 0, 1, 0),
+            size: (256 * EMU_PER_PIXEL, 128 * EMU_PER_PIXEL),
+        };
+        let kind = DrawingKind::Signature(Arc::new(SignatureLine::new(setup)));
+        let id = book.add_drawing(sheet, anchor, kind, None).unwrap();
+        let said = |book: &Book| {
+            let marks = pages(book)[0].clone().into_iter().find_map(|i| match i {
+                Item::Drawn { marks, .. } => Some(marks),
+                _ => None,
+            })?;
+            let is_signer = |m: &crate::shape::mark::Mark| matches!(m, crate::shape::mark::Mark::Text { text, .. } if text == "Ada Example");
+            Some(marks.iter().any(is_signer))
+        };
+        assert_eq!(said(&book), Some(true));
+        let mut drawing = book.drawing(sheet, id).unwrap().clone();
+        drawing.rules.prints = false;
+        book.set_drawing(sheet, drawing);
+        assert_eq!(said(&book), None);
     }
 
     #[test]

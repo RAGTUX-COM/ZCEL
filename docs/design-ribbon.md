@@ -1462,7 +1462,6 @@ its icon.
 | Home | Styles | Conditional Formatting | compose: table + data_bar_horizontal |
 | Insert | Tables | PivotTable | compose: table + arrow_rotate_clockwise |
 | Insert | Illustrations | SmartArt... | draw our own |
-| Insert | Illustrations | Screenshot | compose: window + camera |
 | Insert | Charts | Recommended Charts | compose: data_bar_vertical + lightbulb |
 | Insert | Charts | Insert Combo Chart | compose: data_bar_vertical + data_line |
 | Insert | Sparklines | Line | draw our own |
@@ -1470,7 +1469,6 @@ its icon.
 | Insert | Sparklines | Win/Loss | draw our own |
 | Insert | Filters | Slicer... | drawn: `zcel_slicer` |
 | Insert | Filters | Timeline | compose: calendar + filter |
-| Insert | Text | Signature Line | compose: pen + line_horizontal_1 |
 | Insert | Text | Object... | compose: document + add |
 | Page Layout | Themes | Themes | compose: color + text_font |
 | Page Layout | Page Setup | Print Area | compose: print + select_object |
@@ -1607,8 +1605,8 @@ group by group, as Excel draws them at 2,000 px. Columns:
   when a toggle draws the filled variant while on, "accent" for the
   colour bar, or what to do when Fluent has none (see "Icons").
 
-Counts over the 480 controls: 413 run a zcel command, 39 are missing
-(17 shown disabled, 22 left out with their groups), and 28 are out of
+Counts over the 480 controls: 415 run a zcel command, 37 are missing
+(15 shown disabled, 22 left out with their groups), and 28 are out of
 scope. (A test derives these from the table and the content,
 `the_counts_over_the_mapping_table_are_derived_from_it`; the table had
 130, 195 and 25 when it was drawn up on 2026-12-14.)
@@ -1695,7 +1693,7 @@ KeyTip N.
 | 7 |  | Icons | button | large | N, N S | out of scope (online library) | left out | n/a |
 | 8 |  | 3D Models | split | small | N, S 3 | out of scope (online library) | left out | n/a |
 | 9 |  | SmartArt... | button | small | N, M 1 | `diagrams::InsertSmartArt`, a dialog of five layouts | yes | zcel `smartart` 32/16 |
-| 10 |  | Screenshot | dropdown | small | N, S C | missing | disabled | compose: window + camera |
+| 10 |  | Screenshot | dropdown | small | N, S C | menu: Available Windows... (`screenshot::ScreenshotWindow`), Screen Clipping (`screenshot::ScreenClipping`) | yes | `zcel_screenshot` 32/16 |
 | 11 | Controls | Checkbox | button | large | N, C B | `checkboxes::InsertCheckbox` | yes | `checkbox_checked` 24→32/16 |
 | 12 | Charts | Recommended Charts | button | large | N, R | `insert_chart::InsertChartDialog` (the Insert Chart dialog; zcel has no Recommended Charts page) | yes | compose: data_bar_vertical + lightbulb |
 | 13 |  | Insert Column or Bar Chart | dropdown | small | N, C 1 | menu: the column and bar subtypes (`insert_chart::InsertChart`), More Column Charts | yes | `data_bar_vertical` 16 |
@@ -1719,7 +1717,7 @@ KeyTip N.
 | 31 | Text | Text Box | toggle | large | N, X | `shape_tools::DrawTextBox`; toggled until the box is drawn | yes | `textbox` 32/16, filled |
 | 32 |  | Header & Footer... | button | large | N, H 1 | `page_layout::InsertHeaderFooter`: Page Layout view, with the header of the active cell's page open to type in, as in Excel | yes | `document_header_footer` 32/16 |
 | 33 |  | WordArt | dropdown | large | N, W | `picture_tools::InsertWordArt`, the 20 styles; the words are selected in the new shape | yes | `text_effects` 24→32/20→16 |
-| 34 |  | Signature Line | split | large | N, G | missing | disabled | compose: pen + line_horizontal_1 |
+| 34 |  | Signature Line | split | large | N, G | `signature_line::InsertSignatureLine`; menu: Microsoft Office Signature Line (the same command), Add Signature Services (missing) | yes | `signature` 32/16 |
 | 35 |  | Object... | button | large | N, J | missing | disabled | compose: document + add |
 | 36 | Symbols | Equation | split | large | N, E | `InsertEquation`; menu: Insert New Equation (`InsertEquation`), Ink Equation (missing) | yes | `math_formula` 32/16 |
 | 37 |  | Symbol... | button | large | N, U | `symbol::InsertSymbol`; in an entry too, as in Excel | yes | `math_symbols` 32/16 |
@@ -2010,7 +2008,7 @@ KeyTip J C. Shown while the selection is a chart.
 
 | # | Group | Control | Kind | Size | KeyTip | zcel | Shown | Icon |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Chart Layouts | Add Chart Element | dropdown | large | J C, A | `chart_design::PickChartElement` for each element; Data Callout missing | yes | compose: data_bar_vertical + add |
+| 1 | Chart Layouts | Add Chart Element | dropdown | large | J C, A | `chart_design::PickChartElement` for each element | yes | compose: data_bar_vertical + add |
 | 2 |  | Quick Layout | dropdown | large | J C, L | `chart_design::QuickLayout` for each layout of the kind | yes | draw our own |
 | 3 | Chart Styles | Change Colors | dropdown | large | J C, H | `charts::EditChart` (its palette is Excel's Change Colors) | yes | `color` 32/16 |
 | 4 |  | Quick Styles | gallery | inline | J C, S | `chart_styles::ChartStylesGallery` (the chart in each style, in the ribbon and in a dialog) | yes | none (gallery of previews) |

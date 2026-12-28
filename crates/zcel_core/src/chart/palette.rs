@@ -11,6 +11,8 @@
 //! Excel writes each colour out in the series as a scheme colour with its
 //! changes (`<a:schemeClr val="accent1"><a:shade val="65000"/>`).
 
+use crate::shape::color::{ColorChange, ShapeColor};
+
 /// A theme colour a palette names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scheme {
@@ -51,6 +53,23 @@ impl Tone {
             Scheme::Dark1 => 0x000000,
         };
         changed(base, self.lum_mod, self.lum_off, self.shade, self.tint)
+    }
+
+    /// It as a colour picked for a shape is said.
+    pub(super) fn picked(&self) -> ShapeColor {
+        let part = |v: u32| f64::from(v) / 100_000.;
+        let mut color = ShapeColor::theme(match self.scheme {
+            Scheme::Accent(i) => 4 + i,
+            Scheme::Dark1 => 1,
+        });
+        let changes = [
+            self.lum_mod.map(|v| ColorChange::LumMod(part(v))),
+            self.lum_off.map(|v| ColorChange::LumOff(part(v))),
+            self.shade.map(|v| ColorChange::Shade(part(v))),
+            self.tint.map(|v| ColorChange::Tint(part(v))),
+        ];
+        color.changes.extend(changes.into_iter().flatten());
+        color
     }
 
     /// The `a:schemeClr` element naming it.

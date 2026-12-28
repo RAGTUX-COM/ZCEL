@@ -133,6 +133,7 @@ pwsh tools/oracle/windows/test-own-excel.ps1 [-Excel]   # tests what keeps the s
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/read-smartart.ps1 -Log a.log -ScriptArgs "a.xlsx"  # the SmartArt Excel reads: layout, looks, lines and places
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
+pwsh tools/oracle/windows/make-signature-lines.ps1 [-Check file]  # signature lines, or what Excel reads of those of a workbook
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
 pwsh tools/oracle/windows/measure-row-heights.ps1       # Excel's default row height under each theme's body font, into tools/themes/row-heights.tsv
 pwsh tools/oracle/windows/make-function-cases.ps1 [-Family name]  # Excel computes the cases of function-cases/*.txt
@@ -157,7 +158,9 @@ pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/protected-obj
 pwsh tools/oracle/windows/make-chart-part-formats.ps1   # charts before and after a part is formatted (fill, outline, text), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
 pwsh tools/oracle/windows/make-chart-part-formats-more.ps1   # the same of more parts and formats: boxes of titles, single labels, trendlines, error bars, data tables, fonts, colours of the theme, parts added to a dark chart, fixtures/excel-oracle; -Check file too
 pwsh tools/oracle/windows/make-chart-part-options.ps1   # charts before and after an option of a part is set (units, tick marks, display units, gap, secondary axis, what labels say), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
+pwsh tools/oracle/windows/make-chart-part-looks.ps1   # charts before and after the later looks of a part are set (markers, pie angle and explosion, transparency, gradients, labels with their own text and from cells, turned text, the type of a category axis, effects, data callouts), fixtures/excel-oracle; -Check file reads the same of a file zcel wrote
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/chart-format-pane.ps1 -Log log.txt -Seconds 600   # the pages, sections and controls of Excel's Format pane for each part of a chart (Excel is shown, on a private desktop)
+pwsh tools/oracle/windows/make-chart-dates.ps1   # charts over dates, the labels Excel gives their axis and where it puts their columns, fixtures/excel-oracle (chart-dates.xlsx and .txt)
 pwsh tools/oracle/windows/make-chart-part-layouts.ps1   # charts before and after a title, the legend, the plot area or a label is moved or sized, and where Excel has each part, fixtures/excel-oracle; -Check file says where the parts of a file zcel wrote are
 pwsh tools/oracle/windows/make-metafiles.ps1 [-Images dir] # .emf and .wmf files of our own scenes, and Excel's drawing of each as text, fixtures/metafiles
 pwsh tools/oracle/windows/make-wordart.ps1 [-Out dir] [-Pdf dir]  # letters with every fill, outline, effect and transform, wordart.xlsx; measure-wordart.py dir turns the PDFs into wordart.measured.txt
@@ -170,6 +173,11 @@ pwsh tools/oracle/windows/make-splits.ps1 -Folder dir  # sheets split into panes
 pwsh tools/oracle/windows/make-new-book-theme.ps1        # a new book in the Office 2013 - 2022 theme
 pwsh tools/oracle/windows/make-encrypted.ps1            # Excel makes the encrypted workbooks of fixtures/encrypted
 pwsh tools/oracle/windows/make-other-formats.ps1 -Out dir  # the same workbooks saved as .xlsx, .xlsb, .xls and .ods, and what Excel reads of the last two, for fixtures/twins
+pwsh tools/oracle/windows/make-xlsb-pivots.ps1 [-Out dir] [-Only pattern]  # workbooks with PivotTables, slicers and timelines saved as .xlsb, for fixtures/xlsb
+pwsh tools/oracle/windows/make-xlsb-sorts.ps1 [-Out dir]  # remembered sorts and scenarios saved as .xlsx and .xlsb, for fixtures/xlsb
+pwsh tools/oracle/windows/make-xlsb-sheets.ps1 [-Out dir]  # phonetic guides, custom views and consolidated sheets saved as .xlsx and .xlsb, for fixtures/xlsb
+pwsh tools/oracle/windows/make-xlsb-connections.ps1 [-Out dir]  # data connections, query tables and a PivotTable of a connection (make-xlsb-connections.py writes them) saved as .xlsx and .xlsb, for fixtures/xlsb
+pwsh tools/oracle/windows/make-ods-drawings.ps1 -Out dir  # shapes.xlsx and pictures.xlsx as Excel saves them as .ods, for fixtures/twins
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/make-outline.ps1 [-Cases ...]  # grouped rows and columns, and each group command done by Excel
 pwsh tools/oracle/windows/make-data-table.ps1 [-Cases ...]  # data tables, and edits around them done or refused by Excel

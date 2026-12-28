@@ -46,6 +46,8 @@ zcel_protect_sheet_32_regular.svg: ic_fluent_document_32_regular.svg + ic_fluent
 zcel_protect_sheet_16_regular.svg: ic_fluent_document_16_regular.svg + ic_fluent_lock_closed_12_filled.svg
 zcel_protect_workbook_32_regular.svg: ic_fluent_book_32_regular.svg + ic_fluent_lock_closed_16_filled.svg
 zcel_protect_workbook_16_regular.svg: ic_fluent_book_16_regular.svg + ic_fluent_lock_closed_12_filled.svg
+zcel_screenshot_32_regular.svg: ic_fluent_window_32_regular.svg + ic_fluent_camera_16_filled.svg
+zcel_screenshot_16_regular.svg: ic_fluent_window_16_regular.svg + ic_fluent_camera_16_filled.svg
 zcel_select_data_32_regular.svg: ic_fluent_table_32_regular.svg + ic_fluent_select_object_16_filled.svg
 zcel_select_data_16_regular.svg: ic_fluent_table_16_regular.svg + ic_fluent_select_object_16_filled.svg
 zcel_sparkline_edit_data_32_regular.svg: zcel_sparkline_line_32_regular.svg + ic_fluent_edit_16_filled.svg

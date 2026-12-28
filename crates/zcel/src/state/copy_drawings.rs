@@ -99,7 +99,8 @@ impl GridState {
             // The part of a form control with what it is linked to is
             // the sheet's, not the drawing's (docs/limitations.md).
             // So is the object behind the picture of an embedded one.
-            DrawingKind::Control(_) | DrawingKind::Embedded(_) => false,
+            // A signature line is one place of the workbook to sign.
+            DrawingKind::Control(_) | DrawingKind::Embedded(_) | DrawingKind::Signature(_) => false,
             // One zcel cannot read is named by a part of its own.
             DrawingKind::Other(_) => d
                 .source
@@ -110,6 +111,12 @@ impl GridState {
         let mut ids = self.selected_drawings();
         ids.retain(|id| self.book.drawing(self.sheet, *id).is_some_and(can));
         ids
+    }
+
+    /// Whether Copy and Cut leave out some of the drawings selected, being
+    /// of kinds that are not copied.
+    pub fn leaves_drawings_out(&self) -> bool {
+        self.editor.is_none() && self.drawings_to_copy().len() < self.selected_drawings().len()
     }
 
     /// Whether a selected drawing was read from a file, which has what

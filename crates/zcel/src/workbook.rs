@@ -472,6 +472,8 @@ mod ribbon_view;
 mod rich;
 mod rulers;
 mod scenarios;
+mod screen;
+mod screenshot;
 mod select_objects;
 mod selection_pane;
 mod series_dialog;
@@ -484,6 +486,7 @@ mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
+mod signature_line;
 mod sizes;
 mod slicer_dialogs;
 mod slicers;
@@ -922,7 +925,7 @@ pub struct Workbook {
     siblings: Option<std::rc::Rc<windows::Siblings>>,
     /// Tells them when a dialog opens here and closes.
     dialogs_watched: Option<gpui::Subscription>,
-    synced: (u64, usize, usize, bool),
+    synced: (u64, usize, usize, bool, bool),
     synced_saved: Option<windows::Saved>,
     entity_id: gpui::EntityId,
     /// A popup menu that is open (a context menu or one of the bar's),
@@ -968,6 +971,9 @@ pub struct Workbook {
     compatibility_ui: compatibility::CompatibilityUi,
     /// The bar of a workbook marked as final was closed.
     final_bar_closed: bool,
+    /// How many files were opened in this window in the place of another
+    /// workbook.
+    books_opened: u32,
     /// The Workbook Links pane and what became of reading each link.
     links_ui: workbook_links::LinksUi,
     data_ui: data_tools::DataUi,
@@ -1129,7 +1135,7 @@ impl Workbook {
             page_layout: page_layout::Ui::new(cx),
             siblings: None,
             dialogs_watched: None,
-            synced: (0, 0, 0, false),
+            synced: (0, 0, 0, false, false),
             synced_saved: None,
             entity_id: cx.entity_id(),
             menu: Default::default(),
@@ -1159,6 +1165,7 @@ impl Workbook {
             inspect_ui: inspect::InspectUi::new(cx),
             compatibility_ui: compatibility::CompatibilityUi::new(cx),
             final_bar_closed: false,
+            books_opened: 0,
             links_ui: workbook_links::LinksUi::default(),
             data_ui: data_tools::DataUi::new(cx),
             #[cfg(test)]
@@ -4293,6 +4300,8 @@ impl Workbook {
         let root = self.view_actions(root, cx);
         let root = self.zoom_actions(root, cx);
         let root = Self::custom_view_actions(root, cx);
+        let root = Self::signature_line_actions(root, cx);
+        let root = Self::screenshot_actions(root, cx);
         let root = Self::arrange_actions(root, cx);
         let root = self.focus_cell_actions(root, cx);
         let root = self.data_tool_actions(root, cx);

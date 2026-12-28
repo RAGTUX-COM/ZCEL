@@ -104,6 +104,8 @@ impl Put for Vec<u8> {
     }
 
     fn color(&mut self, color: Color) {
+        // One by its place says that what follows is not its value: Excel
+        // takes that in conditional formats, where it would be black.
         let (kind, index, tint, [r, g, b]) = match color {
             Color::None => {
                 self.extend([0; 8]);
@@ -113,12 +115,30 @@ impl Put for Vec<u8> {
                 self.extend([1, 64, 0, 0, 0, 0, 0, 0]);
                 return;
             }
-            Color::Indexed(i) => (3, i as u8, 0., [0; 3]),
+            Color::Indexed(i) => (2, i as u8, 0., [0; 3]),
             Color::Rgb(rgb) => (5, 0xFF, 0., rgb),
-            Color::Theme(i, tint) => (7, i as u8, tint, [0; 3]),
+            Color::Theme(i, tint) => (6, i as u8, tint, [0; 3]),
         };
         self.extend([kind, index]);
         self.extend(((tint * 32767.).round() as i16).to_le_bytes());
         self.extend([r, g, b, 0xFF]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_of_the_theme_do_not_say_they_are_black() {
+        let bytes = |color| {
+            let mut out = Vec::new();
+            out.color(color);
+            out
+        };
+        assert_eq!(bytes(Color::Theme(5, 0.))[..2], [6, 5]);
+        assert_eq!(bytes(Color::Indexed(10))[..2], [2, 10]);
+        let red = bytes(Color::Rgb([255, 0, 0]));
+        assert_eq!(red, [5, 0xFF, 0, 0, 255, 0, 0, 255]);
     }
 }

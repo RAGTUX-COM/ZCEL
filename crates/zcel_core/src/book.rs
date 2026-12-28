@@ -861,6 +861,8 @@ pub struct Book {
     theme: crate::theme::Theme,
     /// The document properties (see `properties.rs`).
     pub(crate) properties: crate::DocProperties,
+    /// See [`Book::is_signed`].
+    pub(crate) is_signed: bool,
     /// Whether a kept formula was ever written, so edits that rewrite
     /// them look for them (see `kept.rs`).
     has_kept: bool,
@@ -925,6 +927,7 @@ impl Book {
             shape_theme: Arc::default(),
             theme: crate::theme::Theme::office_2013(),
             properties: crate::DocProperties::default(),
+            is_signed: false,
             has_kept: false,
             default_font: crate::DefaultFont::calibri(),
             named_styles: Vec::new(),

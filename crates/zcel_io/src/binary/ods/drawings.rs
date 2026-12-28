@@ -6,55 +6,102 @@ use std::fmt::Write;
 
 use super::super::model::{DECLARATION, Font, MAIN, Rich, attr, range_text, text_value};
 use super::super::source::Lost;
-use super::super::xml::Node;
-use super::looks::inches;
+use super::shapes::Ids;
 use super::{OFFICE, chart};
 use crate::archive::Archive;
 
-/// A picture or chart, as the sheet has it.
+/// Something drawn on a sheet.
 #[derive(Debug)]
 pub(super) struct Frame {
     /// The cell it is in; without one it is placed on the sheet.
-    cell: Option<(u32, u32)>,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-    name: String,
-    description: String,
-    chart: Option<String>,
-    images: Vec<String>,
+    pub cell: Option<(u32, u32)>,
+    /// The left, top, width and height of its anchor, in inches from the
+    /// corner of the cell.
+    pub rect: [f64; 4],
+    /// What is higher stands before what is lower.
+    pub order: Option<u32>,
+    /// It sizes with the cells it is over.
+    pub end: Option<End>,
+    pub prints: bool,
+    pub content: Content,
 }
 
-impl Frame {
-    /// What `node`, a drawing, shows; `None` for one that zcel has no
-    /// form for, which goes to `lost`.
-    pub(super) fn read(node: &Node, cell: Option<(u32, u32)>, lost: &mut Lost) -> Option<Self> {
-        if node.is("draw:control") {
-            lost.add("form controls");
-            return None;
-        }
-        if !node.is("draw:frame") || node.child("draw:text-box").is_some() {
-            lost.add("shapes and text boxes");
-            return None;
-        }
-        let href = |n: &Node| n.get("xlink:href").map(str::to_owned);
-        let length = |name: &str| node.get(name).and_then(inches).unwrap_or(0.);
-        let text = |name: &str| node.child(name).map(Node::text).unwrap_or_default();
-        Some(Self {
-            cell,
-            x: length("svg:x").max(0.),
-            y: length("svg:y").max(0.),
-            width: length("svg:width").max(0.),
-            height: length("svg:height").max(0.),
-            name: node.get("draw:name").unwrap_or_default().to_owned(),
-            description: [text("svg:title"), text("svg:desc")]
-                .into_iter()
-                .find(|t| !t.is_empty())
-                .unwrap_or_default(),
-            chart: node.child("draw:object").and_then(href),
-            images: node.all("draw:image").filter_map(href).collect(),
-        })
+/// Where the cells end that something sizes with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum End {
+    /// In this row and column, so many inches from its left and top.
+    Cell(u32, u32, [f64; 2]),
+    /// Where its box ends, which is not the one the file says that of.
+    Box,
+}
+
+#[derive(Debug)]
+pub(super) enum Content {
+    Chart {
+        href: String,
+        id: usize,
+        /// Its `cNvPr`.
+        about: String,
+    },
+    /// Its element, with a mark for each of the holes in it.
+    Object(String, Vec<Hole>),
+}
+
+/// What is cut off a picture at the left, top, right and bottom, in inches
+/// of its own size.
+pub(super) type Crop = [f64; 4];
+
+/// What an object's XML lacks until the whole file is read.
+#[derive(Debug)]
+pub(super) enum Hole {
+    /// The number of an image goes between `before` and `after`.
+    Image {
+        /// Where it may be: the first that is there is it.
+        hrefs: Vec<String>,
+        before: String,
+        after: String,
+        crop: Option<Crop>,
+        /// What stands here without an image; none for a picture, which is
+        /// nothing without it. That one's id is `id`.
+        instead: Option<&'static str>,
+        id: usize,
+    },
+    /// What the end of a connector is joined to: a shape by its name in
+    /// the file, and which of its points.
+    Join {
+        end: &'static str,
+        shape: String,
+        point: usize,
+    },
+}
+
+impl Hole {
+    /// Stands in the XML for each. No text there has it.
+    pub(super) const MARK: char = '\u{1}';
+}
+
+/// What the parts of one sheet's drawing have in common.
+struct Sheet<'a> {
+    archive: &'a Archive,
+    links: String,
+    /// The number each image has among `links`.
+    images: HashMap<String, usize>,
+    link_count: usize,
+    /// The joins of connectors, in the order of the marks left for them.
+    joins: Vec<(&'static str, String, usize)>,
+    /// The ids of what is not there after all.
+    gone: HashSet<usize>,
+}
+
+impl Sheet<'_> {
+    fn link(&mut self, relation: &str, target: &str) -> usize {
+        self.link_count += 1;
+        let id = self.link_count;
+        let _ = write!(
+            self.links,
+            r#"<Relationship Id="rId{id}" Type="{OFFICE}{relation}" Target="{target}"/>"#
+        );
+        id
     }
 }
 
@@ -68,6 +115,10 @@ pub(super) struct Drawings {
     pub kinds: HashSet<&'static str>,
     /// By where they are in the file, which may name one in many cases.
     images: HashMap<usize, Option<String>>,
+    /// By their names among the media.
+    sizes: HashMap<String, Option<(f64, f64)>>,
+    /// Columns and rows gone over to find where shapes are.
+    steps: usize,
     charts: HashMap<usize, Option<String>>,
     chart_count: usize,
     chart_bytes: usize,
@@ -77,6 +128,9 @@ pub(super) struct Drawings {
 /// Charts written, all together: one can stand in a file once and be shown
 /// any number of times.
 const MAX_CHARTS: usize = 64 << 20;
+
+/// The most columns and rows gone over to find the cells shapes are in.
+const MAX_STEPS: usize = 4_000_000;
 
 const PICTURES: [(&str, &str); 9] = [
     ("png", "image/png"),
@@ -102,53 +156,60 @@ impl Drawings {
     pub(super) fn sheet(
         &mut self,
         archive: &Archive,
-        frames: &[Frame],
+        frames: &mut [Frame],
+        ids: &Ids,
+        sizes: (Size<'_>, Size<'_>),
         lost: &mut Lost,
     ) -> Option<usize> {
         let mut anchors = String::new();
-        let mut links = String::new();
-        for (i, frame) in frames.iter().enumerate() {
-            let id = i + 2;
-            let what = match &frame.chart {
-                Some(href) => self.chart(archive, href, lost),
-                None => None,
-            };
-            let (content, target, relation) = if let Some(n) = what {
-                (
+        let mut sheet = Sheet {
+            archive,
+            links: String::new(),
+            images: HashMap::new(),
+            link_count: 0,
+            joins: Vec::new(),
+            gone: HashSet::new(),
+        };
+        frames.sort_by_key(|f| f.order.unwrap_or(u32::MAX));
+        for frame in frames {
+            let content = match &mut frame.content {
+                Content::Chart { href, id, about } => {
+                    let Some(n) = self.chart(archive, href, lost) else {
+                        lost.add("some charts and embedded objects");
+                        sheet.gone.insert(*id);
+                        continue;
+                    };
+                    let link = sheet.link("chart", &format!("../charts/chart{n}.xml"));
                     format!(
-                        r#"<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr>{}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId{id}"/></a:graphicData></a:graphic></xdr:graphicFrame>"#,
-                        frame.properties(id)
-                    ),
-                    format!("../charts/chart{n}.xml"),
-                    "chart",
-                )
-            } else if let Some(name) = frame
-                .images
-                .iter()
-                // A picture of the object, which nothing here can draw.
-                .filter(|_| frame.chart.is_none())
-                .find_map(|href| self.image(archive, href))
-            {
-                (
-                    format!(
-                        r#"<xdr:pic><xdr:nvPicPr>{}<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId{id}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>"#,
-                        frame.properties(id)
-                    ),
-                    format!("../media/{name}"),
-                    "image",
-                )
-            } else {
-                lost.add(match frame.chart {
-                    Some(_) => "some charts and embedded objects",
-                    None => "some pictures",
-                });
-                continue;
+                        r#"<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr>{about}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId{link}"/></a:graphicData></a:graphic></xdr:graphicFrame>"#
+                    )
+                }
+                Content::Object(xml, holes) => {
+                    self.filled(xml, std::mem::take(holes), &mut sheet, lost)
+                }
             };
-            let _ = write!(
-                links,
-                r#"<Relationship Id="rId{id}" Type="{OFFICE}{relation}" Target="{target}"/>"#
-            );
-            anchors += &frame.anchor(&content);
+            if !content.is_empty() {
+                self.settle(frame, sizes);
+                anchors += &frame.anchor(&content, sizes);
+            }
+        }
+        let links = sheet.links;
+        // Every shape has its id now, those after its connector too.
+        if !sheet.joins.is_empty() {
+            let mut pieces = anchors.split(Hole::MARK);
+            let mut out = String::with_capacity(anchors.len());
+            out += pieces.next().unwrap_or_default();
+            for (piece, (end, shape, point)) in pieces.zip(&sheet.joins) {
+                let to = ids.known.get(shape);
+                let to = to.filter(|(id, _)| !sheet.gone.contains(id));
+                if let Some((id, site)) = to.and_then(|(id, n)| Some((id, site(*point, *n)?))) {
+                    let _ = write!(out, r#"<a:{end} id="{id}" idx="{site}"/>"#);
+                } else if to.is_some() {
+                    lost.add("what some connectors are joined to");
+                }
+                out += piece;
+            }
+            anchors = out;
         }
         if anchors.is_empty() {
             return None;
@@ -167,6 +228,117 @@ impl Drawings {
             super::relationships(&links).into_bytes(),
         ));
         Some(n)
+    }
+
+    /// `xml` with what goes into its holes, but for the ends of
+    /// connectors; empty where it is a picture whose image is not there.
+    fn filled(
+        &mut self,
+        xml: &str,
+        holes: Vec<Hole>,
+        sheet: &mut Sheet<'_>,
+        lost: &mut Lost,
+    ) -> String {
+        const END: &str = "</xdr:pic>";
+        let mut pieces = xml.split(Hole::MARK);
+        let mut out = pieces.next().unwrap_or_default().to_owned();
+        // In a picture that is not there.
+        let mut dropping = false;
+        for (piece, hole) in pieces.zip(holes) {
+            match hole {
+                _ if dropping => {}
+                Hole::Join { end, shape, point } => {
+                    sheet.joins.push((end, shape, point));
+                    out.push(Hole::MARK);
+                }
+                Hole::Image {
+                    hrefs,
+                    before,
+                    after,
+                    crop,
+                    instead,
+                    id,
+                } => {
+                    let found = hrefs
+                        .iter()
+                        .find_map(|href| self.image(sheet.archive, href));
+                    let Some(name) = found else {
+                        lost.add("some pictures");
+                        out += instead.unwrap_or_default();
+                        if instead.is_none() {
+                            dropping = true;
+                            sheet.gone.insert(id);
+                        }
+                        if !dropping {
+                            out += piece;
+                        } else if let Some((_, rest)) = piece.split_once(END) {
+                            dropping = false;
+                            out += rest;
+                        }
+                        continue;
+                    };
+                    let link = match sheet.images.get(&name) {
+                        Some(link) => *link,
+                        None => {
+                            let link = sheet.link("image", &format!("../media/{name}"));
+                            sheet.images.insert(name.clone(), link);
+                            link
+                        }
+                    };
+                    let _ = write!(out, "{before}rId{link}{after}");
+                    if let Some(crop) = crop {
+                        match self.size(&name) {
+                            Some(size) => out += &source_rect(crop, size),
+                            None => lost.add("how some pictures are cropped"),
+                        }
+                    }
+                }
+            }
+            if !dropping {
+                out += piece;
+            } else if let Some((_, rest)) = piece.split_once(END) {
+                dropping = false;
+                out += rest;
+            }
+        }
+        out
+    }
+
+    /// How large the picture `name` of the media is itself, in inches.
+    fn size(&mut self, name: &str) -> Option<(f64, f64)> {
+        if let Some(size) = self.sizes.get(name) {
+            return *size;
+        }
+        let place = format!("xl/media/{name}");
+        let size = self
+            .files
+            .iter()
+            .find(|(n, _)| *n == place)
+            .and_then(|(_, data)| {
+                let end = name.rsplit_once('.').map(|(_, end)| end);
+                zcel_core::Picture::from_bytes(data.clone(), end)
+            })
+            .filter(|p| p.pixel_size().is_some_and(|(w, h)| w > 0 && h > 0))
+            .map(|p| super::write::natural_size(&p));
+        self.sizes.insert(name.to_owned(), size);
+        size
+    }
+
+    /// Puts what is off its cell into the one it is over: a shape that is
+    /// turned has the box around it before it was, which can start left of
+    /// its cell or above it.
+    fn settle(&mut self, frame: &mut Frame, (column, row): (Size<'_>, Size<'_>)) {
+        let Some((at_row, at_col)) = &mut frame.cell else {
+            return;
+        };
+        let [x, y, ..] = &mut frame.rect;
+        for (at, offset, size) in [(at_col, x, column), (at_row, y, row)] {
+            while *offset < 0. && *at > 0 && self.steps < MAX_STEPS {
+                self.steps += 1;
+                *at -= 1;
+                *offset += size(*at) / 96.;
+            }
+        }
     }
 
     /// The number of the chart part for the object at `href`.
@@ -193,7 +365,7 @@ impl Drawings {
     }
 
     /// The name among the media of the picture at `href`.
-    fn image(&mut self, archive: &Archive, href: &str) -> Option<String> {
+    pub(super) fn image(&mut self, archive: &Archive, href: &str) -> Option<String> {
         let place = inside(href)?;
         let entry = archive.index_of(&place)?;
         if let Some(known) = self.images.get(&entry) {
@@ -223,6 +395,29 @@ impl Drawings {
     }
 }
 
+/// What a picture `w` by `h` is cut to.
+fn source_rect([l, t, r, b]: Crop, (w, h): (f64, f64)) -> String {
+    let mut out = String::from("<a:srcRect");
+    for (name, cut, all) in [("l", l, w), ("t", t, h), ("r", r, w), ("b", b, h)] {
+        let share = (cut / all * 1e5).round().clamp(-1e8, 1e8) as i64;
+        if share != 0 {
+            out += &attr(name, share);
+        }
+    }
+    out + "/>"
+}
+
+/// Which of the `count` points of a shape is what OpenDocument calls
+/// `point`: the first four there are the middles of its sides, clockwise
+/// from the top, and after them come the shape's own. Excel counts the
+/// other way round.
+fn site(point: usize, count: usize) -> Option<usize> {
+    if point < 4 {
+        return (count > 0).then(|| (4 - point) % 4 * count / 4);
+    }
+    (point - 4 < count).then_some(point - 4)
+}
+
 /// The end of the name a picture would have, by its first bytes.
 fn kind(data: &[u8]) -> Option<&'static str> {
     [
@@ -250,33 +445,44 @@ fn emu(inches: f64) -> i64 {
 }
 
 impl Frame {
-    fn properties(&self, id: usize) -> String {
-        let name = if self.name.is_empty() {
-            format!("Object {id}")
+    fn anchor(&self, content: &str, (column, row): (Size<'_>, Size<'_>)) -> String {
+        let [x, y, w, h] = self.rect.map(emu);
+        let size = format!(r#"<xdr:ext cx="{w}" cy="{h}"/>"#);
+        let rules = if self.prints {
+            "<xdr:clientData/>"
         } else {
-            self.name.clone()
+            r#"<xdr:clientData fPrintsWithSheet="0"/>"#
         };
-        let mut out = format!(r#"<xdr:cNvPr id="{id}" name="{}""#, text_value(&name));
-        if !self.description.is_empty() {
-            let _ = write!(out, r#" descr="{}""#, text_value(&self.description));
-        }
-        out + "/>"
-    }
-
-    fn anchor(&self, content: &str) -> String {
-        let (x, y) = (emu(self.x), emu(self.y));
-        let size = format!(
-            r#"<xdr:ext cx="{}" cy="{}"/>"#,
-            emu(self.width),
-            emu(self.height)
-        );
-        match self.cell {
-            Some((row, col)) => format!(
-                "<xdr:oneCellAnchor><xdr:from><xdr:col>{col}</xdr:col><xdr:colOff>{x}</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>{y}</xdr:rowOff></xdr:from>{size}{content}<xdr:clientData/></xdr:oneCellAnchor>"
+        let Some(from) = self.cell else {
+            return format!(
+                r#"<xdr:absoluteAnchor><xdr:pos x="{x}" y="{y}"/>{size}{content}{rules}</xdr:absoluteAnchor>"#
+            );
+        };
+        let corner = |name: &str, (row, col): (u32, u32), (x, y): (i64, i64)| {
+            format!(
+                "<xdr:{name}><xdr:col>{col}</xdr:col><xdr:colOff>{x}</xdr:colOff><xdr:row>{row}</xdr:row><xdr:rowOff>{y}</xdr:rowOff></xdr:{name}>"
+            )
+        };
+        let to = self.end.map(|end| match end {
+            End::Cell(row, col, [x, y]) => ((row, col), (emu(x), emu(y))),
+            End::Box => {
+                let [x, y, w, h] = self.rect.map(|v| v * 96.);
+                let (last_col, right) = end_of(column, from.1, x, w, zcel_core::MAX_COLS - 1);
+                let (last_row, bottom) = end_of(row, from.0, y, h, zcel_core::MAX_ROWS - 1);
+                ((last_row, last_col), (emu(right / 96.), emu(bottom / 96.)))
+            }
+        });
+        let start = corner("from", from, (x, y));
+        // One that ends before it starts has no cells to size with.
+        let ends = to.filter(|((r, c), (right, bottom))| {
+            (*c, *right) >= (from.1, x) && (*r, *bottom) >= (from.0, y)
+        });
+        match ends {
+            Some((cell, at)) => format!(
+                "<xdr:twoCellAnchor>{start}{}{content}{rules}</xdr:twoCellAnchor>",
+                corner("to", cell, at)
             ),
-            None => format!(
-                r#"<xdr:absoluteAnchor><xdr:pos x="{x}" y="{y}"/>{size}{content}<xdr:clientData/></xdr:absoluteAnchor>"#
-            ),
+            None => format!("<xdr:oneCellAnchor>{start}{size}{content}{rules}</xdr:oneCellAnchor>"),
         }
     }
 }
@@ -298,7 +504,7 @@ type Size<'a> = &'a dyn Fn(u32) -> f64;
 
 /// Where something `length` pixels long ends that starts `offset` into the
 /// column or row `at`.
-fn end(size: Size<'_>, mut at: u32, offset: f64, length: f64, last: u32) -> (u32, f64) {
+fn end_of(size: Size<'_>, mut at: u32, offset: f64, length: f64, last: u32) -> (u32, f64) {
     let mut left = offset + length;
     // No box goes over more columns than this unless they are hidden.
     for _ in 0..2000 {
@@ -341,14 +547,14 @@ pub(super) fn notes(
             note.text.xml(fonts)
         );
         let top = row.saturating_sub(1);
-        let (right, right_at) = end(
+        let (right, right_at) = end_of(
             column,
             (col + 1).min(zcel_core::MAX_COLS - 1),
             15.,
             note.width * 96.,
             zcel_core::MAX_COLS - 1,
         );
-        let (bottom, bottom_at) = end(
+        let (bottom, bottom_at) = end_of(
             row_size,
             top,
             10.,
@@ -401,10 +607,21 @@ mod tests {
     }
 
     #[test]
+    fn points_to_join_at_are_counted_the_other_way() {
+        let four: Vec<_> = (0..4).map(|p| site(p, 4)).collect();
+        assert_eq!(four, [Some(0), Some(3), Some(2), Some(1)]);
+        assert_eq!(
+            (site(4, 8), site(11, 8), site(12, 8)),
+            (Some(0), Some(7), None)
+        );
+        assert_eq!((site(0, 0), site(1, 8)), (None, Some(6)));
+    }
+
+    #[test]
     fn a_box_ends_so_many_pixels_on() {
         let size = |i: u32| if i == 2 { 0. } else { 64. };
-        assert_eq!(end(&size, 1, 15., 100., 99), (3, 51.));
-        assert_eq!(end(&size, 98, 0., 1000., 99), (99, 64.));
-        assert_eq!(end(&|_| 0., 0, 0., 1000., 1 << 20), (2000, 0.));
+        assert_eq!(end_of(&size, 1, 15., 100., 99), (3, 51.));
+        assert_eq!(end_of(&size, 98, 0., 1000., 99), (99, 64.));
+        assert_eq!(end_of(&|_| 0., 0, 0., 1000., 1 << 20), (2000, 0.));
     }
 }

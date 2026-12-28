@@ -33,6 +33,7 @@ mod search;
 pub mod series;
 pub mod shape;
 mod sheet_id;
+pub mod signature;
 mod solver;
 pub mod spelling;
 pub mod style;

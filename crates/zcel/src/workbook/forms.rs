@@ -17,7 +17,8 @@ use super::{
     Confirm, LINE_H, MoveDown, MoveUp, Workbook, apply_names, arrange, autocorrect, chart_design,
     commands, copy_picture, create_names, custom_lists, custom_views, diagrams, dialog,
     error_checking, forecast_sheet, format_control, function_dialogs, header_picture, pivot_pages,
-    series_dialog, special_dialog, spelling, toolpak, what_if, working, zoom_dialog,
+    screenshot, series_dialog, signature_line, special_dialog, spelling, toolpak, what_if, working,
+    zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -53,6 +54,9 @@ pub(super) enum Form {
     ArrangeWindows(arrange::ArrangeDialog),
     Control(Box<format_control::FormatControlDialog>),
     PickWindow(arrange::PickWindow),
+    Signature(Box<signature_line::SignatureDialog>),
+    ScreenWindows(screenshot::WindowsDialog),
+    ScreenClipping(screenshot::ClippingDialog),
     MoveOrCopy(commands::MoveOrCopyDialog),
     FillAcross(crate::state::FillAcross),
 }
@@ -102,6 +106,7 @@ impl FormsUi {
             Form::Control(d) => d.buffer(),
             Form::Forecast(d) => Some(d.buffer()),
             Form::Tool(d) => Some(d.buffer()),
+            Form::Signature(d) => d.buffer(),
             Form::Special(_)
             | Form::Tools(_)
             | Form::Working(_)
@@ -116,6 +121,8 @@ impl FormsUi {
             | Form::CustomViews(_)
             | Form::ArrangeWindows(_)
             | Form::PickWindow(_)
+            | Form::ScreenWindows(_)
+            | Form::ScreenClipping(_)
             | Form::MoveOrCopy(_)
             | Form::FillAcross(_) => None,
         }
@@ -140,6 +147,7 @@ impl FormsUi {
             Form::Control(d) => d.buffer_ref(),
             Form::Forecast(d) => Some(d.buffer_ref()),
             Form::Tool(d) => Some(d.buffer_ref()),
+            Form::Signature(d) => d.buffer_ref(),
             Form::Special(_)
             | Form::Tools(_)
             | Form::Working(_)
@@ -154,6 +162,8 @@ impl FormsUi {
             | Form::CustomViews(_)
             | Form::ArrangeWindows(_)
             | Form::PickWindow(_)
+            | Form::ScreenWindows(_)
+            | Form::ScreenClipping(_)
             | Form::MoveOrCopy(_)
             | Form::FillAcross(_) => None,
         }
@@ -163,6 +173,7 @@ impl FormsUi {
     pub(super) fn lines_active(&self) -> bool {
         match &self.dialog {
             Some(Form::CustomLists(d)) => d.in_lines(),
+            Some(Form::Signature(d)) => d.in_lines(),
             Some(Form::Diagram(d)) => d.in_lines(),
             _ => false,
         }
@@ -319,6 +330,9 @@ impl Workbook {
             Form::Control(d) => self.format_control_panel(d, window, cx),
             Form::ArrangeWindows(d) => self.arrange_panel(d, window, cx),
             Form::PickWindow(d) => self.pick_window_panel(d, window, cx),
+            Form::Signature(d) => self.signature_panel(d, window, cx),
+            Form::ScreenWindows(d) => self.screen_windows_panel(d, window, cx),
+            Form::ScreenClipping(d) => self.screen_clipping_panel(d, window, cx),
             Form::MoveOrCopy(d) => self.move_or_copy_panel(d, window, cx),
             Form::FillAcross(what) => self.fill_across_panel(*what, window, cx),
         };

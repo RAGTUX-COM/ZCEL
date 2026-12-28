@@ -15,6 +15,7 @@ use crate::print::Measure;
 use crate::shape::mark::Mark;
 use crate::shape::text::{TextBody, TextFit};
 use crate::shape::{Fill, Object, ObjectKind, Scene, ShapeTheme};
+use crate::signature::SignatureLine;
 use crate::{Axis, CellRange, CellRef, LineEdit, SheetId};
 
 /// English Metric Units, which drawings measure in, per pixel at 96 dpi.
@@ -319,6 +320,8 @@ pub enum DrawingKind {
     Diagram(Arc<Diagram>),
     /// Another program's document or control in the sheet.
     Embedded(Arc<Embedded>),
+    /// A signature line (see `signature.rs`).
+    Signature(Arc<SignatureLine>),
     /// Something zcel does not draw: the element's name in the file
     /// (`graphicFrame`, a `pic` without its image, `contentPart`...).
     Other(Box<str>),
@@ -377,7 +380,7 @@ impl DrawingKind {
     /// Whether it is drawn from marks (see [`Book::drawing_marks`]).
     pub fn has_marks(&self) -> bool {
         match self {
-            Self::Shape(_) | Self::Control(_) | Self::Diagram(_) => true,
+            Self::Shape(_) | Self::Control(_) | Self::Diagram(_) | Self::Signature(_) => true,
             Self::Embedded(object) => object.picture.is_some(),
             Self::Picture(object) => object.plain_picture().is_none(),
             _ => false,
@@ -404,6 +407,7 @@ impl DrawingKind {
             | Self::Timeline(_)
             | Self::Diagram(_)
             | Self::Embedded(_)
+            | Self::Signature(_)
             | Self::Other(_) => None,
         }
     }
@@ -413,6 +417,7 @@ impl DrawingKind {
         match (self, other) {
             (Self::Picture(a), Self::Picture(b)) => Arc::ptr_eq(a, b),
             (Self::Embedded(a), Self::Embedded(b)) => Arc::ptr_eq(a, b),
+            (Self::Signature(a), Self::Signature(b)) => Arc::ptr_eq(a, b),
             (Self::Chart(a), Self::Chart(b)) => Arc::ptr_eq(a, b),
             (Self::Shape(a), Self::Shape(b)) => Arc::ptr_eq(a, b),
             (Self::Control(a), Self::Control(b)) => Arc::ptr_eq(a, b),
@@ -483,6 +488,25 @@ impl Rules {
             }
         }
         out
+    }
+}
+
+impl Rules {
+    /// What a picture's shape of a legacy drawing says of it.
+    pub fn of_vml(xml: &str) -> Self {
+        let says_no = |name: &str| {
+            let field = xml.split_once(&format!("<x:{name}>"));
+            field.is_some_and(|(_, rest)| {
+                let value = rest.split('<').next().unwrap_or_default();
+                ["false", "f", "0"].contains(&value.trim().to_ascii_lowercase().as_str())
+            })
+        };
+        Self {
+            prints: !says_no("PrintObject"),
+            locked: !says_no("Locked"),
+            keeps_ratio: true,
+            ..Self::default()
+        }
     }
 }
 
@@ -832,16 +856,23 @@ impl Book {
                     xml,
                 } = loaded;
                 next += 1;
+                // The element a signature line has is a shape of the legacy
+                // drawing, which it keeps itself.
+                let is_line = matches!(kind, DrawingKind::Signature(_));
+                let rules = match is_line {
+                    true => Rules::of_vml(&xml),
+                    false => Rules::of(&xml),
+                };
                 Drawing {
                     id: DrawingId(next),
                     name,
                     description,
                     hidden: hidden || hides(&xml),
                     decorative: marked_decorative(&xml),
-                    rules: Rules::of(&xml),
+                    rules,
                     anchor,
                     kind,
-                    source: Some((xml, anchor)),
+                    source: (!is_line).then_some((xml, anchor)),
                     carried: None,
                     moved_from: None,
                 }
@@ -865,7 +896,8 @@ impl Book {
         description: Option<String>,
     ) -> Option<DrawingId> {
         let word = match &kind {
-            DrawingKind::Picture(_) => "Picture",
+            // Excel names a signature line as the picture it is drawn as.
+            DrawingKind::Picture(_) | DrawingKind::Signature(_) => "Picture",
             DrawingKind::Chart(_) => "Chart",
             DrawingKind::Slicer(_) => "Slicer",
             DrawingKind::Diagram(_) => "Diagram",
@@ -883,7 +915,10 @@ impl Book {
                 hidden: false,
                 decorative: false,
                 rules: Rules {
-                    keeps_ratio: matches!(kind, DrawingKind::Picture(_)),
+                    keeps_ratio: matches!(
+                        kind,
+                        DrawingKind::Picture(_) | DrawingKind::Signature(_)
+                    ),
                     ..Rules::default()
                 },
                 anchor,
@@ -953,7 +988,9 @@ impl Book {
                     &mut series.values,
                     &mut series.sizes,
                 ];
-                for source in sources.into_iter().flatten() {
+                let labels = series.detail.labels.as_mut();
+                let notes = labels.and_then(|l| l.cells.as_mut());
+                for source in sources.into_iter().flatten().chain(notes) {
                     source.cached.truncate(points);
                 }
             }
@@ -1142,6 +1179,26 @@ impl Book {
         self.drawing_mut(sheet, id)
             .map(|d| d.anchor = anchor)
             .is_some()
+    }
+
+    /// Gives a signature line another setup. Says whether that changed it.
+    pub fn set_signature_setup(
+        &mut self,
+        sheet: SheetId,
+        id: DrawingId,
+        setup: crate::signature::SignatureSetup,
+    ) -> bool {
+        let Some(drawing) = self.drawing_mut(sheet, id) else {
+            return false;
+        };
+        let DrawingKind::Signature(line) = &drawing.kind else {
+            return false;
+        };
+        if line.setup == setup {
+            return false;
+        }
+        drawing.kind = DrawingKind::Signature(Arc::new(line.with_setup(setup)));
+        true
     }
 
     /// Puts `chart` in place of what a chart drawing shows. Says whether
@@ -1535,6 +1592,10 @@ pub(super) fn retarget(grid: &mut Grid, from: &str, to: &str) {
         let rewrite = |f: &str| crate::formula::rename_sheet_references(f, from, Some(to));
         if let Some(kind) = drawing.kind.with_formulas(&rewrite) {
             drawing.kind = kind;
+        }
+        // A signature names one line of the workbook.
+        if let DrawingKind::Signature(line) = &drawing.kind {
+            drawing.kind = DrawingKind::Signature(Arc::new(line.copied()));
         }
     }
 }

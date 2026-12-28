@@ -439,18 +439,22 @@ impl GridState {
             .pixel_size()
             .map_or((200., 200.), |(w, h)| (w as f32, h as f32));
         let scale = (MAX_INSERTED / w.max(h)).min(1.);
-        self.place_picture(picture, (w * scale, h * scale), description)
+        let kind = DrawingKind::picture(Arc::new(picture));
+        self.place_object(kind, (w * scale, h * scale), description)
     }
 
     /// Puts a picture on the sheet with its corner at the active cell, as
     /// large as it says it shows (in pixels at 100%), and selects it.
     pub fn insert_picture_sized(&mut self, picture: Picture, size: (f32, f32)) -> bool {
-        self.commit() && self.add_drawings(|s| s.place_picture(picture, size, None))
+        let kind = DrawingKind::picture(Arc::new(picture));
+        self.commit() && self.add_drawings(|s| s.place_object(kind, size, None))
     }
 
-    fn place_picture(
+    /// Puts what Excel treats as a picture with its corner at the active
+    /// cell, `w` by `h` pixels large at 100%.
+    pub(super) fn place_object(
         &mut self,
-        picture: Picture,
+        kind: DrawingKind,
         (w, h): (f32, f32),
         description: Option<String>,
     ) -> Vec<DrawingId> {
@@ -470,7 +474,6 @@ impl GridState {
             size: Some((0, 0)),
         };
         let anchor = self.anchor_at(&like, rect);
-        let kind = DrawingKind::picture(Arc::new(picture));
         let id = self.book.add_drawing(self.sheet, anchor, kind, description);
         id.into_iter().collect()
     }

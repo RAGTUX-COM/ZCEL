@@ -249,7 +249,7 @@ pub(in crate::package) fn each_tag(
 
 /// Where the tag `xml` starts with ends: past its `>`, one in an attribute
 /// not counting.
-fn tag_end(xml: &str) -> Option<usize> {
+pub(in crate::package) fn tag_end(xml: &str) -> Option<usize> {
     let mut quote = None;
     for (at, c) in xml.char_indices() {
         match (quote, c) {

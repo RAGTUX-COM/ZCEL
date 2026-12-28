@@ -385,7 +385,7 @@ fn circular(state: &GridState) -> Vec<(zcel_core::SheetId, zcel_core::CellRef, S
 }
 
 /// Every element of Add Chart Element's menu.
-const CHART_ELEMENTS: [ChartElement; 53] = {
+const CHART_ELEMENTS: [ChartElement; 54] = {
     use ChartElement::{
         Axis, AxisTitle, DataLabels, ErrorBars, Gridlines, Legend, Lines, MinorGridlines, Title,
         Trendline, UpDownBars,
@@ -404,6 +404,7 @@ const CHART_ELEMENTS: [ChartElement; 53] = {
         MinorGridlines(AxisPart::SecondaryValue),
         DataLabels(None),
         DataLabels(Some(Shown)),
+        DataLabels(Some(LabelChoice::Callout)),
         DataLabels(Some(At(LabelPos::Center))),
         DataLabels(Some(At(LabelPos::InsideEnd))),
         DataLabels(Some(At(LabelPos::InsideBase))),
@@ -648,7 +649,12 @@ impl Facts {
             Some(DrawingKind::Diagram(_)) => contexts.push(Context::Diagram),
             Some(DrawingKind::Slicer(_)) => contexts.push(Context::Slicer),
             Some(DrawingKind::Timeline(_)) => contexts.push(Context::Timeline),
-            Some(DrawingKind::Control(_) | DrawingKind::Embedded(_) | DrawingKind::Other(_)) => {}
+            Some(
+                DrawingKind::Control(_)
+                | DrawingKind::Embedded(_)
+                | DrawingKind::Signature(_)
+                | DrawingKind::Other(_),
+            ) => {}
             None => {
                 if table.is_some() {
                     contexts.push(Context::Table);
@@ -676,7 +682,10 @@ impl Facts {
                 DrawingKind::Diagram(_) => diagrams += 1,
                 DrawingKind::Slicer(_) => slicers += 1,
                 DrawingKind::Timeline(_) => timelines += 1,
-                DrawingKind::Control(_) | DrawingKind::Embedded(_) | DrawingKind::Other(_) => {}
+                DrawingKind::Control(_)
+                | DrawingKind::Embedded(_)
+                | DrawingKind::Signature(_)
+                | DrawingKind::Other(_) => {}
             }
         }
         let objects = Objects {
@@ -1234,7 +1243,7 @@ pub fn drawing_text_box(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle()).toggled(f.draws_text_box)
 }
 
-/// WordArt, which goes wherever a shape can be drawn.
+/// WordArt and a signature line, which go wherever a shape can be drawn.
 pub fn insert_wordart(f: &Facts) -> ControlState {
     ControlState::enabled(f.idle())
 }

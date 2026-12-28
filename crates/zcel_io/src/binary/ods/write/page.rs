@@ -19,8 +19,8 @@ pub(super) struct Pages {
 
 impl Pages {
     /// The name of the master page that prints as the worksheet `sheet`
-    /// asks for.
-    pub(super) fn master(&mut self, sheet: &Node) -> String {
+    /// asks for, with the picture `background` behind its cells.
+    pub(super) fn master(&mut self, sheet: &Node, background: Option<&str>) -> String {
         let empty = Node::default();
         let of = |name: &str| sheet.child(name).unwrap_or(&empty);
         let margins = of("pageMargins");
@@ -107,7 +107,15 @@ impl Pages {
             print += " annotations";
         }
         out += &attr("style:print", print);
-        out += "/>";
+        if let Some(picture) = background {
+            let _ = write!(
+                out,
+                r#"><style:background-image{} xlink:type="simple" xlink:actuate="onLoad"/></style:page-layout-properties>"#,
+                attr("xlink:href", picture)
+            );
+        } else {
+            out += "/>";
+        }
         for (part, height, gap) in [
             ("header", top - header, "fo:margin-bottom"),
             ("footer", bottom - footer, "fo:margin-top"),

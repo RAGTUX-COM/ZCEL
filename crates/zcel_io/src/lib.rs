@@ -63,6 +63,7 @@ use std::collections::{HashMap, HashSet};
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use encryption::{MAX_PASSWORD, Password};
 pub use package::properties::{package_parts, package_parts_in};
+pub use package::signatures::is_signed;
 pub use package::{file_has_macros, has_macros};
 pub use range_picture::{LaidRange, RangePicture, picture_of_range, picture_of_rasters};
 pub use raster::{Raster, picture_color, smaller_picture};
@@ -358,6 +359,7 @@ fn load_here(
     }
     // An encrypted workbook is a compound file whatever its extension.
     let opened = encryption::open(bytes, password)?;
+    let is_signed = package::signatures::are_in(&opened.bytes);
     let mut loaded = match format {
         Format::Xls | Format::Xlsb | Format::Ods => {
             let mut loaded = match binary::convert(&opened.bytes)? {
@@ -386,6 +388,10 @@ fn load_here(
     loaded.encrypted = opened.encrypted;
     if opened.changed {
         loaded.report.changed();
+    }
+    if is_signed {
+        loaded.report.signed();
+        loaded.book.set_signed(true);
     }
     Ok(loaded)
 }
@@ -651,6 +657,9 @@ fn prepare_here(
             // What reading the file had to leave out is gone from it when
             // it is saved over, which only its own kinds are.
             let (original, unread) = original.unzip();
+            if format == Format::Ods && package::signature_lines::any(book) {
+                left_out.push("signature lines");
+            }
             if matches!(format, Format::Xlsb | Format::Ods) {
                 let (unread, parts) = unread.unwrap_or_default();
                 left_out.extend(unread);
@@ -661,6 +670,8 @@ fn prepare_here(
                 Some(original) => {
                     // Merging inflates the original's parts too.
                     archive::check_bytes(&original)?;
+                    // They were over the file as it was.
+                    let original = package::signatures::without(original)?;
                     let (original, damage) = package::damage::Damage::of(original)?;
                     (Some(original), damage)
                 }

@@ -42,6 +42,7 @@ ICONS = {
     "picture_in_cell": ("image", "table_cell_center", (32, 16)),
     "picture_corrections": ("image", "brightness_high", (32, 16)),
     "picture_transparency": ("image", "circle_half_fill", (32, 16)),
+    "screenshot": ("window", "camera", (32, 16)),
     # Its base is zcel's own drawing of a sparkline.
     "sparkline_edit_data": ("zcel_sparkline_line", "edit", (32, 16)),
 }

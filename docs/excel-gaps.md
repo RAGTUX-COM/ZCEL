@@ -213,8 +213,8 @@ on Microsoft's list is in zcel.
 | ~~SmartArt made and edited~~ Done 2026-12-27 but for the rest of this row | the layout gallery and text pane | five layouts of zcel's own, the text of any diagram, the SmartArt Design tab, and an engine for layout definitions (`zcel_core/src/diagram/`, `workbook/diagrams.rs`) | Excel's other layouts, the Format tab for a single shape | M | SmartArt shown | Insert > SmartArt | 0.4-K |
 | ~~Symbol~~ Done 2026-12-24 | a dialog of characters by font and subset | the dialog, with recently used symbols and special characters (`workbook/symbol.rs`, `zcel_io/src/characters.rs`) | a font for the symbol in a text box | S | none | Insert > Symbols | 0.4-G |
 | ~~Equations~~ Done 2026-12-25 | equations in text boxes, typed in linear form or built | drawn, and typed in linear form after Insert > Equation (`zcel_core/src/math/`, `workbook/equation.rs`) | the Equation tab and its galleries, build-up in place at each space | L | none | Insert > Symbols > Equation | 0.4-K |
-| Screenshot | a picture of another window or a clipping | inserting pictures | capture on each platform | M | none | Insert > Screenshot | 0.4-K |
-| Signature line | a signature line shape, signed with a certificate | none | the shape; signing with the platform's certificates | M | shapes drawn | Insert > Signature Line | 0.4-K |
+| ~~Screenshot~~ Done 2026-12-27 but for the rest of this row | a picture of another window or a clipping | both (`workbook/screenshot.rs`, `workbook/screen.rs`) | capture tried by hand on each platform | S | none | Insert > Screenshot | 0.4-K |
+| ~~Signature line~~ Done 2026-12-27 but for the rest of this row | a signature line shape, signed with a certificate | the shape and its setup (`workbook/signature_line.rs`) | signing with the platform's certificates; checking signatures | L | shapes drawn | Insert > Signature Line | 0.4-K |
 | Pictures in headers, footers and SVG in print | drawn on the page | kept, not printed | drawing them in print and PDF | S | none | none (`docs/limitations.md`) | 0.4-G |
 
 ## Charts
@@ -227,7 +227,7 @@ on Microsoft's list is in zcel.
 | ~~Treemap and sunburst~~ Done 2026-12-24 | hierarchical charts from label columns | the same | none | M | none | Insert > Hierarchy | 0.4-H |
 | ~~3-D charts~~ Done 2026-12-24 but for the rest of this row | their Chart Styles, Quick Layouts and data tables; turning by dragging | 3-D columns, bars, lines, pies, areas and surfaces drawn, made and turned (`zcel_core/src/chart/solid.rs`) | the galleries' styles from Excel; the Format pane | M | task panes (F2) | Insert > Charts | 0.4-H |
 | ~~Chart sheets~~ Done 2026-12-23 but for the rest of this row | a zoom of its own; pictures and shapes on one | shown to fit, edited, made with F11 (`zcel_core/src/book/chart_sheets.rs`) | the zoom and the drawings | M | none | Chart Design > Move Chart | 0.4-H |
-| ~~Chart elements and layout~~ Done 2026-12-23 but for the rest of this row | the Format pane; data callouts | Add Chart Element, Quick Layout, the Chart Elements button, Switch Row/Column and Move Chart (`zcel/src/workbook/chart_design.rs`) | the Format pane | M | task panes (F2) | Chart Design, Chart Format | 0.4-H |
+| ~~Chart elements and layout~~ Done 2026-12-23 but for the rest of this row | the Format pane | Add Chart Element, Quick Layout, the Chart Elements button, Switch Row/Column and Move Chart (`zcel/src/workbook/chart_design.rs`) | the Format pane | M | task panes (F2) | Chart Design, Chart Format | 0.4-H |
 | Style fills, fonts and label placement | gradients, patterns, pictures, shadows, dark backgrounds, fonts; labels kept apart and leader lines | all but picture fills, fills mixing where they overlap and turned axis labels (`zcel_core/src/chart/look.rs`, `zcel_io/src/chart_look.rs`) | pictures as fills; marks that are seen through; turned axis labels | S | none | none (`docs/limitations.md`) | 0.4-H |
 | Recommended Charts | proposals from the selection's shape, and the All Charts page | Insert Chart | the rules and the page | M | the chart kinds | Insert > Recommended Charts | 0.4-H |
 | ~~PivotCharts~~ Done 2026-12-24 | a chart of a PivotTable with field buttons, following it | made, drawn, filtered and written (`zcel_core/src/book/pivot_charts.rs`) | none | M | none | Insert > PivotChart, PivotTable Analyze | 0.4-I |
@@ -324,3 +324,192 @@ Out of scope by the project's direction (`ROADMAP.md`, principles 5 and
   maps, ActiveX controls) were not walked: the Developer tab is off by
   default and outside `docs/design-ribbon.md`. ActiveX controls are kept
   as parts; whether to draw them was not decided.
+
+## The second survey, 2026-12-27
+
+The 0.4 plan is nearly done, so this survey does not start from Excel's
+list of features. It starts from 41 things people do with a spreadsheet
+in a day, and asks of each where zcel stops, differs, is slow or needs
+more steps than Excel. The 0.5 plan in `ROADMAP.md` orders what it
+found; its items are named here by group and number (A1, B2). zcel was
+`main` at c474ab93, Excel was Microsoft 365 for Windows with English
+(United States) settings, and the screen was at 175%.
+
+Work under way in other branches is left out: signature lines,
+Screenshot, SmartArt, writing `.xls`, the rest of `.xlsb`, shapes in
+`.ods`, date axes and the formats of chart parts, silent losses on save,
+and exponential names.
+
+### How it was found this time
+
+- **Driving the window without a screen.** A scratch test typed, pasted,
+  pressed keys and ran commands in the app's window under GPUI's test
+  platform, then read back the cell, its format, the entry and the
+  accessibility tree. "Run" below means this.
+- **Asking Excel.** Five short probes through `own-excel.ps1`, hidden:
+  text cells, tables, wrong formulas, a CSV file, the formats 30 formulas
+  get, the text Excel shows in a file's cells, and times on 200,000 rows.
+  What only Excel's window does (the Sort Warning, F4, Ctrl+G, a
+  corrected formula) cannot be asked over COM. It is told here as
+  Microsoft documents it and has to be watched when the item is built.
+- **Pictures.** See "What zcel looks like".
+- **LibreOffice.** One workbook (formats, conditional formats, chart,
+  validation, note, table, merged and turned cells) saved again by
+  LibreOffice as `.xlsx` and `.ods`. The cells listed (values, formulas,
+  number formats) read the same from all three. Google Sheets was not
+  tried: it needs an account.
+- **Reading.** `docs/limitations.md`, the key bindings, and every dialog
+  control drawn disabled for good. "Read" below means this alone.
+
+The times are of an unoptimised build of the app over an optimised
+engine, with other builds running, so they show the shape of a cost and
+not what a user waits. They were taken once.
+
+### The tasks
+
+| # | Task | How | What happened | Plan |
+| --- | --- | --- | --- | --- |
+| 1 | Type a budget with months, amounts and totals | run | Works; the status bar's average reads 701.333333333333 over cells in euros | C3 |
+| 2 | Type `5%` into a cell already formatted as a percentage | run | Becomes the text `5%%` | A3 |
+| 3 | Type article numbers `007`, `1-2` into cells formatted as Text | run | Become 7 and a date | A2 |
+| 4 | Paste a column of codes into cells formatted as Text | run | The same | A2 |
+| 5 | Enter a sum begun with `+` | run | `+A1*2` stays text | A4 |
+| 6 | Repeat a name typed higher in the column | run | The suggestion goes at the second letter | A3 |
+| 7 | Leave out the last bracket of a formula | run | Refused; Excel closes it | D5 |
+| 8 | Edit a long formula and take back the last change | run | Ctrl+Z throws the whole edit away | A7 |
+| 9 | Work out hours worked, `=A3-A2` over times | run | Shows 0.354166667 where Excel shows 8:30 | A11 |
+| 10 | Put today's date in a letter or invoice | run | `=TODAY()` shows 2026-12-27, Excel 12/27/2026 | A11 |
+| 11 | Loan payment with PMT | run | -85.60748179, Excel ($85.61) | A11 |
+| 12 | Sort one column selected inside a list | run | Sorted alone, without a question: the rows no longer belong together | A5 |
+| 13 | Sort by date in the Sort dialog | run | Works; the order is called "Smallest to Largest" | D8 |
+| 14 | Open an export of 200,000 rows by 10 | run | 4 to 6 s; Excel 10.7 s | |
+| 15 | Filter, sort and undo there | run | Sort 2.9 s, undo 2.6 s; Excel's sort 2.3 s | |
+| 16 | Fill 20,000 VLOOKUPs over it, SUMIFS, UNIQUE | run | Under a second each but SUMPRODUCT, 1.6 s | |
+| 17 | Sort or clear the list with those VLOOKUPs beside it | run | Memory grows until the program is stopped; one run was at 47 GB. Excel: sort 9.8 s, clear 9.2 s, 343 MB | A1 |
+| 18 | Find a word there | run | Every letter typed searches the whole sheet, 1.6 s each | D9 |
+| 19 | Copy the whole list | run | 5.9 s | D9 |
+| 20 | Save it | run | 9.5 s; Excel 3.8 s | |
+| 21 | Open a CSV file from a German system | run | `29/09/2025` stays text, as in Excel set to English; there is no setting to say otherwise | B1, B3 |
+| 22 | Type `12,5` and `27.12.2026` on a German system | read | Text: the entry locale is always English (United States) | B1 |
+| 23 | Send a CSV file with telephone numbers to another program | run | `+49 30 123` is written `'+49 30 123` | A9 |
+| 24 | Turn a list into a table and add to it | run | Rows fill; a formula in a new column beside the table does not fill down | A8 |
+| 25 | Change a table's calculated column | run | One cell changes; Excel changes the column | A8 |
+| 26 | `=ROWS(Table1)` | run | `#NAME?` | A8 |
+| 27 | Make a PivotTable report with a chart | read | Works; copying its sheet loses the PivotTable, slicers and timelines | E6 |
+| 28 | Print it on paper | read | On a standard Windows 11 it should fail; not tried | A6 |
+| 29 | Print two copies of pages 2 to 3 | read | The controls are disabled | A6 |
+| 30 | Save a report as PDF | run | Hashes where the screen has them; turned headings cut off | C1, C2 |
+| 31 | Open a budget made elsewhere at 175% | run | 23 amounts and one date shown as hashes that Excel shows | C1 |
+| 32 | A template with lists and protection | read | Works; ranges cannot be picked on the sheet in most dialogs, messages have one line | E1, E4 |
+| 33 | A schedule with conditional formats | run | Works; Rules Manager cannot change where a rule applies | E3 |
+| 34 | Turned column headings in a schedule | run | Drawn level | C2 |
+| 35 | Two people open the same file on a share | read | No warning; one can overwrite the other | A10 |
+| 36 | Look up in another workbook, copy a sheet to it | read | Lookups work; the copy is not possible | E6 |
+| 37 | Copy a table to Word, mail or a browser and back | read | Text only | D2 |
+| 38 | Work without a mouse | run | 20 or so of Excel's keys do nothing, Ctrl+G and Ctrl+Q do something else, F4 does not repeat | D1, D3 |
+| 39 | Touch, pen and pinch on a tablet | read | Pinch arrives from GPUI and is not used; no touch or pen events | F2, F3 |
+| 40 | Work with a screen reader | read | Checked by program only; nobody has listened | F4 |
+| 41 | Set zcel up: default font, folder, direction after Enter, own buttons | run | Options has five pages and none of these | D6, D7 |
+
+### The three that matter most
+
+**The recalculation keeps every edge (A1).** `recalculate_once`
+(`zcel_core/src/book/calc.rs`) stores, for each changed cell, the list of
+formulas that read it. A sort or a clear of 200,000 rows by 10 columns
+beside 20,000 lookups over two of the columns makes 8,000 million
+entries. Measured, clearing `A2:J200001`: with 200 lookups 4.9 s and
+2.1 GB at most, with 800 12.3 s and 4.6 GB; with 20,000 it was stopped at
+38 s and 3.8 GB, still growing, and the sort at 5 GB. 800 COUNTIFs behave
+alike, so it is not VLOOKUP. The user loses the session.
+
+**The window has its own way of typing (A3).** `type_into`
+(`zcel/src/workbook/text_input.rs`) gives `GridState::type_text` only the
+first letter of an entry and puts the others straight into the buffer.
+What `type_text` does after a letter, completing from the column and
+stepping over the `%` already there, therefore happens in its tests and
+not in the window.
+
+**Columns are narrower than Excel's at 175% (C1).** A default column is
+112 device pixels where Excel's is 120, which `docs/design.md` records
+and decision 12 left. In the budget file 24 of the 36 numbers and dates
+in A2:C13 do not fit. `Range.Text` of Excel gives every one in full.
+
+### Formats a formula's cell gets
+
+Typed into a new book in Excel and in zcel, with A1 and A6 dates, A2 and
+A3 times, A4 a percentage and A5 dollars. 16 of 30 agree; these 14 do not:
+
+| Formula | Excel | zcel |
+| --- | --- | --- |
+| `=EDATE(A1,1)`, `=EOMONTH(A1,0)`, `=WORKDAY(A1,5)` | General | `yyyy-mm-dd` |
+| `=TODAY()`, `=DATE(2026,1,2)` | `m/d/yyyy` | `yyyy-mm-dd` |
+| `=NOW()` | `m/d/yyyy h:mm` | `yyyy-mm-dd h:mm` |
+| `=TIME(9,0,0)` | `h:mm AM/PM` | `h:mm` |
+| `=A3-A2`, `=A2-A3` | `h:mm` | General |
+| `=MAX(A1,A6)` | General | `m/d/yyyy` |
+| `=ROUND(A5,1)` | A5's | General |
+| `=PMT(0.05/12,12,1000)`, `=NPV(0.1,1,2)` | `$#,##0.00_);[Red]($#,##0.00)` | General |
+| `=IRR({-5,3,4})` | `0%` | General |
+
+### What zcel looks like
+
+zcel can be pictured without the user's screen. A build with GPUI's
+`test-support` feature gives `Window::render_to_image`, which reads the
+window's own render target; run through
+`tools/excel_equation/rundesk.ps1` (the brief's path under
+`tools/oracle/windows/` does not exist), the window stands on a private
+desktop and the picture is complete. The driver was scratch code; item F1
+makes it a tool. No picture is kept, since they show folder names.
+
+Seen, in the light theme at 175% in a window of 1366 by 768: the main
+window, six ribbon tabs, a narrow window, the context menu, fifteen
+dialogs (Format Cells, Sort, Find and Replace, Data Validation, New
+Formatting Rule, Rules Manager, Insert Function, Page Setup, Name
+Manager, PivotTable, Insert Chart, Options, Insert Hyperlink, Protect
+Sheet, Go To Special), the AutoFilter menu, and Open, Save As and Print
+in the backstage. Nothing overlaps or is drawn broken. Compared with
+Excel from memory and `docs/design.md`, not side by side:
+
+- Hashes and level headings, as above (C1, C2). In the print preview,
+  turned headings are cut by a row that did not grow; Excel gives the row
+  with stacked text 102.9 points on opening.
+- Status bar results in General (C3).
+- The Custom list of Format Cells neither shows nor selects the code of
+  the cell, which stands in the Type box above it (E5).
+- Insert Function's opening text is cut at "then click Go" (E5).
+- Rules Manager says "This Worksheet" and cannot be changed (E3).
+- The Print page has a disabled printer list that says "Chosen in the
+  system's Print dialog", which no longer comes up on Windows (A6).
+- The context menu of a cell has no Sort, Filter, Quick Analysis, Pick
+  From Drop-down List or Define Name (D4).
+- The Open page has no search box and no pinned files (D7).
+
+Not looked at: the dark theme, the other dialogs, the contextual tabs,
+and any other scale.
+
+### Counts of the 0.5 plan
+
+| Group | S | M | L | Items |
+| --- | --- | --- | --- | --- |
+| 0.5-A Data loss and wrong results | 5 | 6 | 1 | 12 |
+| 0.5-B Another country's settings | 1 | 1 | 1 | 3 |
+| 0.5-C What the sheet shows | 1 | 2 | 0 | 3 |
+| 0.5-D Every day, by key and mouse | 3 | 7 | 1 | 11 |
+| 0.5-E Dialogs finished | 4 | 3 | 1 | 8 |
+| 0.5-F Reach | 2 | 1 | 2 | 5 |
+| 0.5-G The owner's to decide | 0 | 3 | 0 | 3 |
+| **All** | **16** | **23** | **6** | **45** |
+
+### What this survey could not establish
+
+- Whether Print fails as said in A6: nothing was sent to a printer. On the
+  machine used, the registry gives the handler of `.pdf` (Edge) only the
+  verbs open and runas, and zcel asks for the verb Print.
+- Which edges of a file on a share are lost when `replace_file` renames
+  over it (owner, access rights): read in the code, not tried on a share.
+- How a German Excel shows and reads the same files: this Windows is set
+  to English (United States), and settings are not changed for a probe.
+- The hashes at 100%, 125% and 150%. `docs/design.md` says columns agree
+  up to 150%.
+- Real waiting times: no optimised build was made.
+- How zcel feels by hand, by touch, or read aloud.
