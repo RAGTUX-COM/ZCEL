@@ -170,3 +170,23 @@ fn a_paste_brings_the_copied_format_or_none() {
         assert_eq!(code(&s, to), wanted, "{to}");
     }
 }
+
+/// Filling copies the format of the formula filled, and merging cells
+/// takes it along with the formula.
+#[test]
+fn a_fill_and_a_merge_take_the_format_along() {
+    let mut s = GridState::new(workbook());
+    enter(&mut s, "H1", "=$A$5*2");
+    let money = code(&s, "H1");
+    s.select(at("H1"), false);
+    s.fill_to(CellRange::new(at("H1"), at("H3")));
+    assert_eq!(s.input(at("H3")).as_deref(), Some("=$A$5*2"));
+    assert_eq!(code(&s, "H3"), money);
+    s.undo();
+    assert_eq!(code(&s, "H3"), "General");
+    s.select(at("G1"), false);
+    s.select(at("H1"), true);
+    s.merge_cells(super::MergeKind::Merge).unwrap();
+    assert_eq!(s.input(at("G1")).as_deref(), Some("=$A$5*2"));
+    assert_eq!(code(&s, "G1"), money);
+}
