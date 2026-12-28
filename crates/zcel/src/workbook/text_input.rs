@@ -548,7 +548,9 @@ impl Workbook {
     }
 
     /// Types `text` into `target`, in place of `range` (bytes) when given,
-    /// else of the selection. Typing into the grid starts an entry.
+    /// else of the selection. Typing into the grid starts an entry. What
+    /// is typed into a cell goes to [`GridState::type_text`], which
+    /// corrects and completes it.
     fn type_into(
         &mut self,
         target: TextTarget,
@@ -581,7 +583,9 @@ impl Workbook {
             d.error = None;
         }
         if target == TextTarget::Cell && range.is_none() {
-            self.state.correct_word(text.chars().next());
+            self.update(cx, |s| s.type_text(text));
+            cx.notify();
+            return;
         }
         // The marks an equation is typed in with mean one, wherever a text
         // on the clipboard has them from.
@@ -1198,11 +1202,20 @@ impl EntityInputHandler for Workbook {
             return;
         }
         let marked = self.marked.take();
-        let range = match (range_utf16, self.text_of(target)) {
+        let mut range = match (&range_utf16, self.text_of(target)) {
             (Some(r), Some(b)) => Some(b.byte_of_utf16(r.start)..b.byte_of_utf16(r.end)),
             (None, Some(b)) => marked.filter(|m| m.end <= b.text().len()),
             (_, None) => None,
         };
+        // What an input method was composing in a cell is typed once it is
+        // done: then it is corrected and completed as any typing is.
+        if target == TextTarget::Cell
+            && range_utf16.is_none()
+            && !text.is_empty()
+            && let Some(composed) = range.take()
+        {
+            self.edit_text_of(target, cx, |b| b.select(composed));
+        }
         self.type_into(target, range, text, window, cx);
     }
 
@@ -1229,7 +1242,9 @@ impl EntityInputHandler for Workbook {
             (_, None) => None,
         };
         let mut start = range.as_ref().map_or(0, |r| r.start);
+        self.state.set_composing(true);
         self.type_into(target, range, new_text, window, cx);
+        self.state.set_composing(false);
         let mut target = target;
         if target == TextTarget::Cell && self.typing_shape().is_some() {
             // The first of what is composed went into the shape selected.

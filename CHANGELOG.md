@@ -1017,6 +1017,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- `5%` typed into a cell that shows percentages is 5%, no longer the text
+  `5%%`, and AutoComplete goes on suggesting after the first letter, also
+  for text composed with an input method.
 - Cells formatted as Text keep what is typed into them: `007`, `1-2`,
   `TRUE`, `=1+1` and long card numbers used to become numbers, dates and
   formulas and lose digits. The same holds for text pasted from another

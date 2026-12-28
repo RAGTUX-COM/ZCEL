@@ -9037,14 +9037,15 @@ Excel does without saying so.
   Pasting was not watched, the clipboard being the user's; Excel's
   documentation says it stays text. Tests by keys in a window:
   `zcel/src/workbook/entry_tests.rs`.
-- **S** A3. One way of typing. In the window `5%` in a percentage cell
+- **S** ~~A3. One way of typing. In the window `5%` in a percentage cell
   becomes the text `5%%`, and AutoComplete's suggestion goes at the
-  second letter. Excel gives 5% and keeps suggesting. Needs: `type_into`
-  gives every letter typed into a cell to `GridState::type_text`,
-  leaving only replaced and marked ranges of an input method to the
-  buffer. Test: in the window, by keys, `5 %` and `a p`; the tests of
-  `type_text` do not show it. Files: `zcel/src/workbook/text_input.rs`,
-  `state.rs`.
+  second letter. Excel gives 5% and keeps suggesting.~~ Done 2026-12-27:
+  `type_into` gives what is typed into a cell to `GridState::type_text`.
+  What an input method is composing is neither corrected nor completed
+  until it is done, and then is; a range the system replaces (an accent
+  picked for a letter) goes to the buffer. Tests by keys, and by the
+  calls an input method makes: `zcel/src/workbook/entry_tests.rs`. No
+  real input method was tried.
 - **S** A4. Entries begun with `+`, `-` or `@` as formulas. In Excel's
   window `+A1*2` becomes `=+A1*2`. `Book::signed_formula` does that, but
   the window enters through `apply_inputs`, which does not ask it, and

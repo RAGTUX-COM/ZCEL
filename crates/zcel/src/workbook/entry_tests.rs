@@ -5,7 +5,7 @@
 //! 365 did when the same keys were posted to its window on 2026-12-27,
 //! unless it says otherwise.
 
-use gpui::{ClipboardItem, Entity, TestAppContext, VisualTestContext};
+use gpui::{ClipboardItem, Entity, EntityInputHandler as _, TestAppContext, VisualTestContext};
 use zcel_core::{
     Book, CellRange, CellRef, CellValue, DataValidation, NumberFormat, SheetProtection, StylePatch,
     ValidationKind,
@@ -394,4 +394,102 @@ fn the_formula_bar_takes_an_entry_for_a_text_cell(cx: &mut TestAppContext) {
     vcx.simulate_input("7");
     vcx.simulate_keystrokes("enter");
     assert_eq!(value(&wb, vcx, "A1"), text("007"));
+}
+
+/// `<` is Backspace, `D` Delete and `F` F2; the rest is typed.
+fn press(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, keys: &str) -> Vec<String> {
+    keys.chars()
+        .map(|key| {
+            match key {
+                '<' => vcx.simulate_keystrokes("backspace"),
+                'D' => vcx.simulate_keystrokes("delete"),
+                'F' => vcx.simulate_keystrokes("f2"),
+                c => vcx.simulate_input(&c.to_string()),
+            }
+            entry(wb, vcx).unwrap_or_default()
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn a_percentage_gets_its_sign_in_the_window(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    format(&wb, vcx, "B2", "0%");
+    for (keys, shown, held) in [
+        ("5%", vec!["5%", "5%"], number(0.05)),
+        ("12", vec!["1%", "12%"], number(0.12)),
+        ("-3", vec!["-", "-3%"], number(-0.03)),
+        ("5<6", vec!["5%", "%", "6%"], number(0.06)),
+        ("F7", vec!["", "7"], number(7.)),
+        ("5 a", vec!["5%", "5 %", "5 a%"], text("5 a%")),
+    ] {
+        go(&wb, vcx, "B2");
+        vcx.simulate_keystrokes("delete");
+        assert_eq!(press(&wb, vcx, keys), shown, "{keys}");
+        vcx.simulate_keystrokes("enter");
+        assert_eq!(value(&wb, vcx, "B2"), held, "{keys}");
+    }
+}
+
+#[gpui::test]
+fn a_suggestion_follows_every_letter_typed(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    fill(&wb, vcx, &[("A1", "apple"), ("A2", "banana")]);
+    go(&wb, vcx, "A3");
+    assert_eq!(
+        press(&wb, vcx, "apx<p"),
+        ["apple", "apple", "apx", "ap", "app"].map(|s| if s == "app" { "apple" } else { s })
+    );
+    let selected = wb.read_with(vcx, |wb, _| wb.state.editor().unwrap().buffer.selection());
+    assert_eq!(selected, Some(3..5));
+    // Backspace takes the suggestion away and offers none.
+    assert_eq!(press(&wb, vcx, "<"), ["app"]);
+    assert_eq!(press(&wb, vcx, "l"), ["apple"]);
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "A3"), text("apple"));
+    // Words are put right in the middle of an entry too.
+    go(&wb, vcx, "C1");
+    vcx.simulate_input("see teh cat");
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("see the cat"));
+}
+
+/// An input method composes text in steps and then hands it over, by the
+/// calls the system makes.
+#[gpui::test]
+fn an_input_method_is_completed_when_it_is_done(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    fill(&wb, vcx, &[("A1", "かなえ")]);
+    go(&wb, vcx, "A2");
+    let compose = |vcx: &mut VisualTestContext, s: &str| {
+        let end = s.encode_utf16().count();
+        wb.update_in(vcx, |wb, window, cx| {
+            wb.replace_and_mark_text_in_range(None, s, Some(end..end), window, cx);
+        });
+        entry(&wb, vcx).unwrap_or_default()
+    };
+    // Nothing is offered while it composes, from the first letter on.
+    assert_eq!(compose(vcx, "k"), "k");
+    assert_eq!(compose(vcx, "か"), "か");
+    assert_eq!(compose(vcx, "かな"), "かな");
+    wb.update_in(vcx, |wb, window, cx| {
+        assert!(wb.marked_text_range(window, cx).is_some());
+        wb.replace_text_in_range(None, "かな", window, cx);
+        assert!(wb.marked_text_range(window, cx).is_none());
+    });
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("かなえ"));
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "A2"), text("かなえ"));
+    // A composition given up leaves what was there.
+    go(&wb, vcx, "B1");
+    vcx.simulate_input("ab");
+    assert_eq!(compose(vcx, "か"), "abか");
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.replace_text_in_range(None, "", window, cx);
+    });
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("ab"));
+    // An accent picked for a letter goes in its place.
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.replace_text_in_range(Some(1..2), "ß", window, cx);
+    });
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("aß"));
 }

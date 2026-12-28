@@ -721,6 +721,8 @@ pub struct GridState {
     custom_lists: Vec<Vec<String>>,
     /// What is corrected and done as entries are typed.
     autocorrect: zcel_core::autocorrect::AutoCorrect,
+    /// Set while an input method composes ([`GridState::set_composing`]).
+    composing: bool,
     /// How much larger than their natural size the cells of the sheet on
     /// screen are drawn.
     zoom: f32,
@@ -847,6 +849,7 @@ impl GridState {
             entered: Vec::new(),
             custom_lists: zcel_core::fill::default_lists(),
             autocorrect: zcel_core::autocorrect::AutoCorrect::default(),
+            composing: false,
             zoom: 1.,
             zooms: HashMap::new(),
             digit_width: 7.,
@@ -3032,9 +3035,17 @@ impl GridState {
 
     // ---- Editing ---------------------------------------------------------
 
+    /// Whether what is typed next is still being composed by an input
+    /// method: nothing is then corrected, added or completed.
+    pub fn set_composing(&mut self, composing: bool) {
+        self.composing = composing;
+    }
+
     /// Printable input: insert into the edit, or start one replacing the cell.
     pub fn type_text(&mut self, text: &str) {
-        if let Some(next) = text.chars().next() {
+        if !self.composing
+            && let Some(next) = text.chars().next()
+        {
             self.correct_word(Some(next));
         }
         match &mut self.editor {
@@ -3056,8 +3067,10 @@ impl GridState {
                 self.scroll_into_view(self.active);
             }
         }
-        self.enter_percent(text);
-        self.autocomplete_from_column();
+        if !self.composing {
+            self.enter_percent(text);
+            self.autocomplete_from_column();
+        }
     }
 
     /// F2: edit the active cell in place, or toggle Enter/Edit while editing.

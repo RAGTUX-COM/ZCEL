@@ -181,7 +181,7 @@ try {
         }
         [void] $c.Validation.Delete()
         '--- under a list of text cells'
-        foreach ($e in '007', 'abc', '1-2') {
+        foreach ($e in '1-2', '007', 'abc') {
             Fresh; (At 'J1:J6').NumberFormat = '@'
             foreach ($i in 1..6) { (At "J$i").Value2 = "00$i" }
             $under = At 'J7'; Begin $under $e; "$e | $(Enter-It $under)"
