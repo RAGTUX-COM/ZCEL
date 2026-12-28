@@ -403,6 +403,7 @@ mod document;
 mod drawings;
 mod duplicates;
 mod edit_ranges;
+mod elsewhere;
 mod encryption;
 mod equation;
 mod error_checking;
@@ -854,9 +855,9 @@ pub struct Workbook {
     loading: Option<PathBuf>,
     /// The book is being written to its file.
     saving: bool,
-    /// When the file was last written, as far as this window knows, to
-    /// notice changes made elsewhere.
-    file_modified: Option<std::time::SystemTime>,
+    /// The file as this window read or saved it last, to notice changes
+    /// made elsewhere.
+    file_seen: Option<zcel_io::Stamp>,
     /// The task that watches the file for such changes.
     watcher: Option<gpui::Task<()>>,
     /// The reload question is on screen.
@@ -1081,7 +1082,7 @@ impl Workbook {
             saved_revision: 0,
             loading: None,
             saving: false,
-            file_modified: None,
+            file_seen: None,
             watcher: None,
             reload_prompt_open: false,
             shown_edited: false,

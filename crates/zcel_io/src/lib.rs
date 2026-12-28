@@ -28,6 +28,7 @@ mod metadata;
 mod metafile;
 mod names;
 mod numbers;
+mod on_disk;
 mod outline;
 mod package;
 mod panes;
@@ -62,6 +63,7 @@ use std::collections::{HashMap, HashSet};
 
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use encryption::{MAX_PASSWORD, Password};
+pub use on_disk::{Expected, Stamp, Written};
 pub use package::properties::{package_parts, package_parts_in};
 pub use package::signatures::is_signed;
 pub use package::{file_has_macros, has_macros};
@@ -505,6 +507,12 @@ impl Prepared {
     pub fn write(&self, path: &Path) -> Result<(), Error> {
         replace_file(path, &self.bytes)
     }
+
+    /// Like [`Self::write`], unless the file there is another than
+    /// `expected`: the one the book was read from, or saved as last.
+    pub fn write_over(&self, path: &Path, expected: Expected) -> Result<Written, Error> {
+        on_disk::replace(path, &self.bytes, expected)
+    }
 }
 
 /// What [`save_with`] writes, not written yet.
@@ -794,26 +802,9 @@ fn decrypt_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<Vec<u8>, Erro
     .map(|opened| opened.bytes)
 }
 
-/// Writes `bytes` to a temporary file beside `path` and renames it into
-/// place, so `path` is either untouched or complete.
+/// Puts a file with `bytes` at `path`, whatever is there.
 fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    let dir = match path.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => dir,
-        _ => Path::new("."),
-    };
-    let mut temp = tempfile::Builder::new()
-        .prefix(".zcel-")
-        .suffix(".tmp")
-        .tempfile_in(dir)?;
-    temp.write_all(bytes)?;
-    temp.flush()?;
-    // A replaced file keeps its permissions rather than the temporary
-    // file's private ones.
-    if let Ok(meta) = std::fs::metadata(path) {
-        let _ = std::fs::set_permissions(temp.path(), meta.permissions());
-    }
-    temp.persist(path).map_err(|e| Error::Io(e.error))?;
-    Ok(())
+    on_disk::replace(path, bytes, Expected::Anything).map(drop)
 }
 
 /// `chart`, on `sheet` of `book`, given Excel's chart style `id` (the

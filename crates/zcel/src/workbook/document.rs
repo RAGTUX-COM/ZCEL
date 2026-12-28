@@ -3,7 +3,7 @@
 //! a file that changes on disk behind the window is offered for reload.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use gpui::{
     App, Bounds, Context, ExternalPaths, Focusable, PathPromptOptions, Pixels, PromptLevel, Task,
@@ -13,11 +13,12 @@ use std::sync::Arc;
 use zcel_core::Book;
 
 use zcel_io::delimited::{self, ImportOptions};
-use zcel_io::{Format, Loaded, Password};
+use zcel_io::{Expected, Format, Loaded, Password, Stamp, Written};
 
 use super::arrange::bring_forward;
+use super::elsewhere::{OnChanged, ask_changed};
 use super::encryption::{Asked, Keys};
-use super::{Workbook, recent, styling, templates};
+use super::{Workbook, recent, recovery, styling, templates};
 use crate::state::GridState;
 
 /// How often a window looks at its file for changes made elsewhere.
@@ -71,11 +72,6 @@ pub enum AfterClose {
     ContinueQuit,
 }
 
-/// The file's modification time, if it can be read.
-fn modified(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
-}
-
 /// The desktop entry and AppStream id on Linux, and the macOS bundle id.
 /// Wayland and X11 match a window to its `.desktop` file through this, so
 /// the dock shows zcel's name and icon.
@@ -98,7 +94,7 @@ fn window_options(cx: &App) -> WindowOptions {
 pub fn open_window(cx: &mut App, book: Book, path: Option<PathBuf>, notice: Option<Notice>) {
     open_window_with(cx, None, move |cx| {
         let mut wb = Workbook::new(book, path, notice, cx);
-        wb.file_modified = wb.path.as_deref().and_then(modified);
+        wb.file_seen = wb.path.as_deref().and_then(Stamp::of);
         wb
     });
 }
@@ -565,7 +561,11 @@ impl Workbook {
         cx.notify();
         let read = cx.background_executor().spawn({
             let path = path.clone();
-            async move { std::fs::read(&path) }
+            // Looked at before it is read, so that a change meanwhile is one.
+            async move {
+                let seen = Stamp::of(&path);
+                std::fs::read(&path).map(|bytes| (seen, bytes))
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let bytes = read.await;
@@ -575,7 +575,10 @@ impl Workbook {
                 }
                 wb.loading = None;
                 match bytes {
-                    Ok(bytes) => wb.ask_text_import(path, bytes, window, cx),
+                    Ok((seen, bytes)) => {
+                        wb.text_files.seen = seen;
+                        wb.ask_text_import(path, bytes, window, cx);
+                    }
                     Err(e) => wb.notice = Some(open_error(&path, &e.into())),
                 }
                 cx.notify();
@@ -638,6 +641,10 @@ impl Workbook {
         cx.notify();
         let options = text.as_ref().map(|(o, _)| o.clone());
         let from_template = std::mem::take(&mut self.from_template);
+        // Bytes read already were looked at then.
+        let seen = (text.as_ref())
+            .and_then(|(_, bytes)| bytes.as_ref())
+            .and(self.text_files.seen.take());
         // A workbook recovered that has no file, or whose file is gone,
         // saves into its copy, for what that holds of the file or of a
         // template it was made from.
@@ -648,6 +655,8 @@ impl Workbook {
             let path = path.clone();
             let password = password.clone();
             async move {
+                // Before it is read, so that a change meanwhile is one.
+                let seen = seen.or_else(|| Stamp::of(&path));
                 let loaded = match text {
                     None => {
                         zcel_io::load_with_password(&path, password.as_ref()).map(|l| (l, false))
@@ -663,7 +672,7 @@ impl Workbook {
                 };
                 loaded.and_then(|(l, bom)| {
                     let package = keep_bytes().then(|| std::fs::read(&path)).transpose()?;
-                    Ok((l, bom, package.map(Arc::new)))
+                    Ok((l, bom, package.map(Arc::new), seen))
                 })
             }
         });
@@ -675,7 +684,7 @@ impl Workbook {
                 }
                 wb.loading = None;
                 match loaded {
-                    Ok((loaded, bom, package)) => {
+                    Ok((loaded, bom, package, seen)) => {
                         let Loaded {
                             book,
                             report,
@@ -713,7 +722,8 @@ impl Workbook {
                                 macros: zcel_io::has_macros(&package, wb.keys.file.as_ref()),
                                 package,
                             });
-                            wb.file_modified = original.as_deref().and_then(modified);
+                            wb.file_seen = recovery::seen_of(&copy)
+                                .or_else(|| original.as_deref().and_then(Stamp::of));
                             wb.saved_revision = u64::MAX;
                             // The copy does not say that custom XML data
                             // was taken out, only has none; the file would
@@ -745,7 +755,7 @@ impl Workbook {
                             wb.template =
                                 Some(Self::made_from(&path, package, wb.keys.file.as_ref()));
                             wb.path = None;
-                            wb.file_modified = None;
+                            wb.file_seen = None;
                             wb.saved_revision = wb.state.revision();
                         } else {
                             wb.notice = load_notice(&path, &report);
@@ -758,7 +768,7 @@ impl Workbook {
                             if !kept.is_empty() && wb.notice.is_none() {
                                 wb.notice = Some(Notice::warning(kept.join(" ")));
                             }
-                            wb.file_modified = modified(&path);
+                            wb.file_seen = seen;
                             wb.path = Some(path.clone());
                             wb.template = None;
                             wb.saved_revision = wb.state.revision();
@@ -829,21 +839,21 @@ impl Workbook {
                             || wb.waits_for_sibling()
                             || !wb.leads_siblings()
                         {
-                            return false;
+                            return None;
                         }
-                        let now = modified(&path);
-                        now.is_some() && now != wb.file_modified
+                        Stamp::of(&path).filter(|now| Some(*now) != wb.file_seen)
                     })
-                    .unwrap_or(false);
-                if changed {
-                    let _ = this.update_in(cx, |wb, window, cx| wb.offer_reload(window, cx));
+                    .unwrap_or(None);
+                if let Some(now) = changed {
+                    let _ = this.update_in(cx, |wb, window, cx| wb.offer_reload(now, window, cx));
                 }
             }
         }));
     }
 
-    /// Asks whether to reload a file that changed on disk.
-    fn offer_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Asks whether to reload a file that changed on disk and is as `now`
+    /// says.
+    fn offer_reload(&mut self, now: Stamp, window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.path.clone() else {
             return;
         };
@@ -869,7 +879,7 @@ impl Workbook {
                     wb.reload(window, cx);
                 } else {
                     // Keeping this version: the next change is what counts.
-                    wb.file_modified = wb.path.as_deref().and_then(modified);
+                    wb.file_seen = Some(now);
                 }
             });
         })
@@ -895,14 +905,13 @@ impl Workbook {
         {
             return self.save_to(path, window, cx);
         }
-        let directory = self
-            .path
-            .as_deref()
-            .and_then(Path::parent)
-            .map(Path::to_path_buf)
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_default();
-        let suggested = match &self.path {
+        self.save_as(&self.suggested_name(), window, cx)
+    }
+
+    /// The name Save As offers: the file's own, in a format zcel writes.
+    pub(super) fn suggested_name(&self) -> String {
+        let read_only = |path: &Path| Format::from_path(path).is_ok_and(Format::is_read_only);
+        match &self.path {
             Some(path) if read_only(path) => {
                 format!(
                     "{}.xlsx",
@@ -912,8 +921,25 @@ impl Workbook {
             Some(path) => file_name(path),
             None if self.has_macros() => format!("{}.xlsm", self.unsaved_name()),
             None => format!("{}.xlsx", self.unsaved_name()),
-        };
-        let chosen = cx.prompt_for_new_path(&directory, Some(&suggested));
+        }
+    }
+
+    /// Asks for a file to save to, beside the workbook's own, offering the
+    /// name `suggested`. Resolves to whether the workbook was saved.
+    pub(super) fn save_as(
+        &mut self,
+        suggested: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
+        let directory = self
+            .path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_default();
+        let chosen = cx.prompt_for_new_path(&directory, Some(suggested));
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(path))) = chosen.await else {
                 return false;
@@ -957,7 +983,10 @@ impl Workbook {
     }
 
     /// Writes the book to `path` off the UI thread. Edits made meanwhile
-    /// stay unsaved. Resolves to whether the save worked.
+    /// stay unsaved. The workbook's own file is looked at first and again
+    /// just before it is replaced: when another program has written it since
+    /// this window read or saved it, the person is asked. Resolves to
+    /// whether the save worked.
     pub(super) fn save_to(
         &mut self,
         path: PathBuf,
@@ -983,11 +1012,30 @@ impl Workbook {
         self.saving = true;
         self.notice = Some(Notice::info(format!("Saving {name}\u{2026}")));
         cx.notify();
-        let write = cx.background_executor().spawn({
+        let own_file = self.path.clone();
+        let in_place = own_file
+            .as_deref()
+            .is_some_and(|own| own == path || same_file(own, &path));
+        let mut expected = match in_place {
+            true => Expected::Seen(self.file_seen),
+            // Whoever chose the name was asked about what is there.
+            false => Expected::Anything,
+        };
+        let copy = self.recovery_path();
+        let make = {
             let path = path.clone();
-            async move {
+            move || {
                 // Macros in the open file are carried over to the saved one.
-                let result = templates::prepare(&book, sheet, &path, source.as_ref(), options);
+                let result =
+                    templates::prepare(&book, sheet, &path, source.as_ref(), options.clone());
+                // What of that file has gone with it may be in the recovery
+                // copy, which has all the file had.
+                let (result, lacks) = match result {
+                    Ok(file) if file.without_source() => copy
+                        .and_then(|c| recovery::prepare_over(&book, sheet, &path, &c, options))
+                        .map_or((Ok(file), Vec::new()), |(file, lacks)| (Ok(file), lacks)),
+                    result => (result, Vec::new()),
+                };
                 // The file written is what the next save carries the
                 // comment parts over from, so its notes are these.
                 let saved_notes = result.is_ok().then(|| book.note_snapshot());
@@ -995,17 +1043,32 @@ impl Workbook {
                 let more_sheets = csv && book.sheet_count() > 1;
                 let formulas = csv && book.has_formulas(sheet);
                 let kept = book.sheet_name(sheet).to_owned();
-                (result, saved_notes, more_sheets, formulas, kept)
+                (result, lacks, saved_notes, more_sheets, formulas, kept)
             }
-        });
-        let own_file = self.path.clone();
+        };
         cx.spawn_in(window, async move |this, cx| {
-            let (made, saved_notes, more_sheets, formulas, kept) = write.await;
+            // Before the file is made, as what zcel does not show of the
+            // workbook comes from the one that is there.
+            if let Expected::Seen(seen) = expected {
+                let own = path.clone();
+                let now = cx
+                    .background_executor()
+                    .spawn(async move { Stamp::of(&own) })
+                    .await;
+                if now.is_some() && now != seen {
+                    match ask_changed(&this, &path, cx).await {
+                        OnChanged::Overwrite => expected = Expected::Seen(now),
+                        other => return Self::save_elsewhere(&this, other, cx).await,
+                    }
+                }
+            }
+            let made = cx.background_executor().spawn(async move { make() }).await;
+            let (made, lacks, saved_notes, more_sheets, formulas, kept) = made;
             let result = match made {
                 Ok(file) => {
-                    let in_place = own_file.as_deref() == Some(path.as_path());
                     let unsigned = is_signed.then(|| unsigned_question(&path));
-                    let lost = loss_question(&path, in_place, &file);
+                    let own = own_file.as_deref().unwrap_or(&path);
+                    let lost = loss_question((&path, own), in_place, &file, &lacks);
                     for (question, detail) in unsigned.into_iter().chain(lost) {
                         let answer = this.update_in(cx, |_, window, cx| {
                             window.prompt(
@@ -1029,17 +1092,30 @@ impl Workbook {
                             return false;
                         }
                     }
-                    let to = path.clone();
-                    cx.background_executor()
-                        .spawn(async move { file.write(&to) })
-                        .await
+                    let file = Arc::new(file);
+                    loop {
+                        let (file, to) = (file.clone(), path.clone());
+                        let written = cx
+                            .background_executor()
+                            .spawn(async move { file.write_over(&to, expected) })
+                            .await;
+                        let now = match written {
+                            Ok(Written::Changed(now)) => now,
+                            Ok(Written::Done { stamp, kept }) => break Ok((stamp, kept)),
+                            Err(e) => break Err(e),
+                        };
+                        match ask_changed(&this, &path, cx).await {
+                            OnChanged::Overwrite => expected = Expected::Seen(Some(now)),
+                            other => return Self::save_elsewhere(&this, other, cx).await,
+                        }
+                    }
                 }
                 Err(e) => Err(e),
             };
             this.update_in(cx, |wb, window, cx| {
                 wb.saving = false;
                 let saved = match result {
-                    Ok(()) => {
+                    Ok((stamp, rights_kept)) => {
                         let mut text = format!("Saved {name}.");
                         if more_sheets {
                             text += &format!(
@@ -1058,8 +1134,14 @@ impl Workbook {
                         wb.keys.file = password.filter(|_| !csv);
                         // Its file has none, whatever it was read from had.
                         wb.state.book.set_signed(false);
-                        wb.notice = Some(Notice::info(text));
-                        wb.file_modified = modified(&path);
+                        wb.notice = Some(match rights_kept {
+                            true => Notice::info(text),
+                            false => Notice::warning(
+                                text + " This disk did not let the file keep its own access \
+                                        rights: it has those of its folder.",
+                            ),
+                        });
+                        wb.file_seen = stamp;
                         let new_path = wb.path.as_deref() != Some(path.as_path());
                         wb.path = Some(path.clone());
                         wb.template = None;
@@ -1188,32 +1270,45 @@ fn unsigned_question(path: &Path) -> (String, Option<String>) {
     (question, Some(detail.to_owned()))
 }
 
-/// What is asked before `file` is written to `path`, and what it says
-/// under the question: in Excel's words, before an OpenDocument
+/// What is asked before `file` is written to `path`, for the workbook that
+/// came from the file `own`, and what it says under the question: in Excel's words, before an OpenDocument
 /// spreadsheet is saved where it is (`in_place`), which Excel asks each
 /// time. Excel does not ask when Save As makes one, nor before it writes
 /// an .xlsb, which holds all of a workbook of Excel's; zcel does when the
-/// workbook has something its file will not hold, and says what.
+/// workbook has something its file will not hold, and says what. `lacks`
+/// is what the recovery copy the file was made over is without.
 fn loss_question(
-    path: &Path,
+    (path, own): (&Path, &Path),
     in_place: bool,
     file: &zcel_io::Prepared,
+    lacks: &[String],
 ) -> Option<(String, Option<String>)> {
     let left_out = file.left_out();
+    let damaged: Vec<&str> = (file.damaged().iter().chain(lacks))
+        .map(String::as_str)
+        .collect();
     // Excel has no such question: it opens a damaged file repaired, or not
     // at all, and says so then.
-    if left_out.is_empty() && !file.damaged().is_empty() {
+    if left_out.is_empty() && (file.without_source() || !lacks.is_empty()) {
+        let question = format!(
+            "zcel can no longer read {}, the file this workbook came from.  Do you want to save \
+             it without what only that file held?",
+            file_name(own)
+        );
+        let detail = format!("The file will not hold: {}.", damaged.join("; "));
+        return Some((question, Some(detail)));
+    }
+    if left_out.is_empty() && !damaged.is_empty() {
         let question = format!(
             "Parts of {} are damaged, and zcel could not read all they hold.  Do you want to \
              save it without that?",
             file_name(path)
         );
-        let detail = format!("The file will not hold: {}.", file.damaged().join("; "));
+        let detail = format!("The file will not hold: {}.", damaged.join("; "));
         return Some((question, Some(detail)));
     }
     let ods = Format::from_path(path).is_ok_and(|f| f == Format::Ods);
     let asks = !left_out.is_empty() || (ods && in_place);
-    let damaged = file.damaged().iter().map(String::as_str);
     let all: Vec<&str> = left_out.iter().copied().chain(damaged).collect();
     asks.then(|| {
         let question = format!(

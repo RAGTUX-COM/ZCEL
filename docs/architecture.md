@@ -123,6 +123,8 @@ does not model and what was not understood, so the user is told once.
   is dropped and prints as `Password(..)`; the window keeps the one for
   the next save and the one that opens the file (`workbook/encryption.rs`),
   and recovery copies are written under them (`workbook/recovery.rs`).
+  Nothing is written over a file that is not the one read or saved last
+  (`zcel_io/src/on_disk.rs`, `workbook/elsewhere.rs`).
 - **Saving as .xlsb and .ods** goes the reader's way backwards: the
   `.xlsx` package a save would write is made first, whole, and
   `binary/xlsb/write.rs` or `binary/ods/write.rs` writes the other format

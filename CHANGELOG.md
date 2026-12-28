@@ -76,6 +76,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- A save asks before it goes over a file another program has written since
+  zcel read or saved it, with Excel's choices: save a copy, or overwrite
+  the changes. zcel looks as the save begins and again just before the
+  file is replaced, and for changes recovered after a crash it knows which
+  state of the file they were made to. When the file has gone or cannot be
+  read, what only it held comes from the recovery copy, and zcel asks
+  before it saves without that.
+- On Windows a save keeps the file's own access rights, streams, attributes
+  and the time it was made, as Excel's does. They were lost with each save.
+  A save through a symbolic link replaces the file it leads to and not the
+  link.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature
