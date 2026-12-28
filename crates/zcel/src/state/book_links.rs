@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use zcel_core::CellRef;
 use zcel_core::formula::{ExternalPlace, book_file_name, external_reads, map_externals};
 use zcel_core::{Book, LinkEdits, LinkUpdate, LinkUse, Links};
 
@@ -80,8 +81,17 @@ impl GridState {
     }
 
     /// A cell's input as it is shown and typed: a formula in the formula
-    /// language, with the workbooks that are open called by file name.
-    pub fn shown_input<'a>(&self, input: &'a str) -> Cow<'a, str> {
+    /// language and in the workbook's reference style, for a formula in
+    /// `at`, with the workbooks that are open called by file name.
+    pub fn shown_input<'a>(&self, input: &'a str, at: CellRef) -> Cow<'a, str> {
+        if self.is_r1c1() && input.starts_with('=') {
+            let own = self.shown_a1(&self.in_style(input, at)).into_owned();
+            return Cow::Owned(own);
+        }
+        self.shown_a1(input)
+    }
+
+    fn shown_a1<'a>(&self, input: &'a str) -> Cow<'a, str> {
         let Some(formula) = input.strip_prefix('=') else {
             return self.formula_locale.localize_input(input);
         };
@@ -100,9 +110,27 @@ impl GridState {
         Cow::Owned(self.formula_locale.localize_input(&short).into_owned())
     }
 
-    /// What was typed as a cell holds it: the other way round.
-    pub fn typed_input(&self, typed: &str) -> String {
-        let input = self.formula_locale.delocalize_input(typed).into_owned();
+    /// What was typed for a formula in `at` as a cell holds it: the other
+    /// way round.
+    pub fn typed_input(&self, typed: &str, at: CellRef) -> String {
+        // `+RC[-1]` is a formula as `+A1` is. It is told here, as the text
+        // reads otherwise in A1: `+RC1` is a cell there.
+        if self.is_r1c1() && typed.starts_with(['+', '-', '@']) {
+            let formula = format!("={}", typed.strip_prefix('@').unwrap_or(typed));
+            if self.typed_in_a1_at(&formula, at) != formula {
+                let sign = if typed.starts_with('@') { "@" } else { "" };
+                let entry = format!("{sign}{}", &self.typed_input(&formula, at)[1..]);
+                if let Some(input) = self.book.signed_formula(&entry) {
+                    return input;
+                }
+            }
+        }
+        let typed = if typed.starts_with('=') {
+            self.typed_in_a1_at(typed, at)
+        } else {
+            typed.into()
+        };
+        let input = self.formula_locale.delocalize_input(&typed).into_owned();
         match input.strip_prefix('=') {
             Some(formula) if formula.contains('!') => {
                 let whole = map_externals(formula, &|book, _| {

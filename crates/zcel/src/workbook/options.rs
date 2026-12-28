@@ -13,12 +13,12 @@
 //! `widgets.rs`); `docs/design.md` 3.16 has Excel's measures.
 
 use gpui::{
-    Context, Div, FocusHandle, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful,
-    Window, actions, div, prelude::*, px,
+    Context, Div, FocusHandle, MenuItem, MouseButton, MouseDownEvent, PromptLevel, SharedString,
+    Stateful, Window, actions, div, prelude::*, px,
 };
 use zcel_core::formula::FormulaLocale;
 use zcel_core::spelling::SpellingOptions;
-use zcel_core::{CalcSettings, ErrorCheck, ErrorCheckOptions, TextBuffer};
+use zcel_core::{CalcSettings, DateSystem, ErrorCheck, ErrorCheckOptions, RefStyle, TextBuffer};
 
 use super::settings::{self, AutoRecover};
 use super::text_input::{Surface, TextTarget};
@@ -26,6 +26,7 @@ use super::theme::Choice;
 use super::tokens::{self, TokenStyle};
 use super::{Cancel, Confirm, LINE_H, Workbook, colors, controls, dialog, dictionaries, widgets};
 use crate::ribbon::display::Mode;
+use crate::state::BookSettings;
 
 actions!(zcel, [OpenOptions]);
 
@@ -120,6 +121,9 @@ pub(super) struct OptionsDialog {
     pub(super) minutes: TextBuffer,
     /// "Use GetPivotData functions for PivotTable references".
     pub(super) pivot_formulas: bool,
+    /// "R1C1 reference style", "Set precision as displayed" and "Use
+    /// 1904 date system".
+    pub(super) book: BookSettings,
     pub(super) errors: ErrorCheckOptions,
     /// Reset Ignored Errors was pressed.
     pub(super) reset_ignored: bool,
@@ -326,6 +330,7 @@ impl Workbook {
             autorecover: recover.on,
             minutes: TextBuffer::new(recover.minutes.to_string()),
             pivot_formulas: self.state.pivot_formulas(),
+            book: self.state.book_settings(),
             errors: self.state.error_options(),
             reset_ignored: false,
             show_formulas: self.state.show_formulas(),
@@ -375,7 +380,35 @@ impl Workbook {
         }
     }
 
-    /// OK: every setting that changed is put in force, each through what
+    /// OK. Before precision as displayed takes digits from the workbook's
+    /// numbers Excel warns; without a yes the dialog stays as it was.
+    fn accept_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rounds = |d: &OptionsDialog| d.book.as_displayed && d.numbers().is_ok();
+        if self.state.book_settings().as_displayed
+            || !self.options.dialog.as_ref().is_some_and(rounds)
+        {
+            self.apply_options(window, cx);
+            return;
+        }
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            "Data will permanently lose accuracy.",
+            Some(
+                "Numbers typed in this workbook are rounded to what their cells show. Undo brings \
+                 them back only until the workbook is closed.",
+            ),
+            &["OK", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await == Ok(0) {
+                let _ = this.update_in(cx, |wb, window, cx| wb.apply_options(window, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Every setting that changed is put in force, each through what
     /// set it before the dialog did. A number that does not read stops
     /// it, on the page of its field.
     fn apply_options(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -450,6 +483,7 @@ impl Workbook {
         };
         self.apply(cx, |s| {
             s.set_calc_settings(calc);
+            s.set_book_settings(d.book);
             if d.reset_ignored {
                 s.reset_ignored_errors();
             }
@@ -683,6 +717,12 @@ impl Workbook {
             cx,
             |this, _, cx| this.edit_options(cx, |d| d.pivot_formulas ^= true),
         );
+        let r1c1 = d.book.style == RefStyle::R1C1;
+        let r1c1 = dialog::checkbox("&R1C1 reference style", r1c1, cx, move |this, _, cx| {
+            this.edit_options(cx, |d| {
+                d.book.style = if r1c1 { RefStyle::A1 } else { RefStyle::R1C1 };
+            });
+        });
         div()
             .flex()
             .flex_col()
@@ -695,6 +735,7 @@ impl Workbook {
             ]))
             .child(dialog::section("Working with formulas"))
             .child(Self::options_section([
+                Self::options_line(r1c1),
                 Self::options_row("Formula &language:", language),
                 Self::options_line(
                     div()
@@ -862,8 +903,23 @@ impl Workbook {
             ]))
     }
 
+    /// The head of a section that is about one sheet or workbook only,
+    /// which it names.
+    fn options_scope(label: &'static str, name: String) -> Div {
+        div()
+            .mt_2()
+            .pb_1()
+            .border_b_1()
+            .border_color(colors::stroke1())
+            .flex()
+            .gap(px(tokens::SPACE_6))
+            .child(div().semibold().child(label))
+            .child(SharedString::from(name))
+    }
+
     fn options_advanced(&self, d: &OptionsDialog, cx: &mut Context<Self>) -> Div {
         let sheet = self.state.book.sheet_name(self.state.sheet()).to_owned();
+        let book = self.display_name();
         let formulas = dialog::checkbox(
             "Show fo&rmulas in cells instead of their calculated results",
             d.show_formulas,
@@ -898,6 +954,27 @@ impl Workbook {
             cx,
             |this, _, cx| this.edit_options(cx, |d| d.extend ^= true),
         );
+        let displayed = dialog::checkbox(
+            "Set &precision as displayed",
+            d.book.as_displayed,
+            cx,
+            |this, _, cx| this.edit_options(cx, |d| d.book.as_displayed ^= true),
+        );
+        let from_1904 = d.book.dates == DateSystem::From1904;
+        let dates = dialog::checkbox(
+            "Use 1904 date s&ystem",
+            from_1904,
+            cx,
+            move |this, _, cx| {
+                this.edit_options(cx, |d| {
+                    d.book.dates = if from_1904 {
+                        DateSystem::From1900
+                    } else {
+                        DateSystem::From1904
+                    };
+                });
+            },
+        );
         let lists = dialog::button("Edit Cust&om Lists...", cx, Self::open_custom_lists);
         div()
             .flex()
@@ -906,27 +983,21 @@ impl Workbook {
             .child(Self::options_section([Self::options_line(extend)]))
             .child(dialog::section("Display"))
             .child(Self::options_section([Self::options_line(formula_bar)]))
-            .child(
-                div()
-                    .mt_2()
-                    .pb_1()
-                    .border_b_1()
-                    .border_color(colors::stroke1())
-                    .flex()
-                    .gap(px(tokens::SPACE_6))
-                    .child(
-                        div()
-                            .semibold()
-                            .child("Display options for this worksheet:"),
-                    )
-                    .child(SharedString::from(sheet)),
-            )
+            .child(Self::options_scope(
+                "Display options for this worksheet:",
+                sheet,
+            ))
             .child(Self::options_section([
                 Self::options_line(headings),
                 Self::options_line(formulas),
                 Self::options_line(breaks),
                 Self::options_line(zeros),
                 Self::options_line(gridlines),
+            ]))
+            .child(Self::options_scope("When calculating this workbook:", book))
+            .child(Self::options_section([
+                Self::options_line(displayed),
+                Self::options_line(dates),
             ]))
             .child(dialog::section("General"))
             .child(Self::options_section([Self::options_line(
@@ -1004,7 +1075,7 @@ impl Workbook {
             )
             .child(body);
         let buttons = dialog::buttons([
-            dialog::default_button("OK", cx, Self::apply_options),
+            dialog::default_button("OK", cx, Self::accept_options),
             dialog::button("Cancel", cx, Self::close_options),
         ]);
         let error = d.error.clone();
@@ -1022,7 +1093,7 @@ impl Workbook {
                 }))
                 .child(buttons)
                 .on_action(
-                    cx.listener(|this, _: &Confirm, window, cx| this.apply_options(window, cx)),
+                    cx.listener(|this, _: &Confirm, window, cx| this.accept_options(window, cx)),
                 )
                 .on_action(
                     cx.listener(|this, _: &Cancel, window, cx| this.close_options(window, cx)),
@@ -1055,6 +1126,8 @@ impl Workbook {
 
 #[cfg(test)]
 mod tests {
+    use zcel_core::CellRef;
+
     use super::*;
 
     fn dialog() -> OptionsDialog {
@@ -1071,6 +1144,7 @@ mod tests {
             autorecover: true,
             minutes: TextBuffer::new("10"),
             pivot_formulas: true,
+            book: crate::state::GridState::new(zcel_core::Book::new()).book_settings(),
             errors: ErrorCheckOptions::default(),
             reset_ignored: false,
             show_formulas: false,
@@ -1192,5 +1266,97 @@ mod tests {
         assert_eq!(names[0].1, None);
         assert!(names[0].0.starts_with("Use system setting ("));
         assert_eq!(names.len(), FormulaLocale::ALL.len() + 1);
+    }
+
+    fn open(
+        cx: &mut gpui::TestAppContext,
+    ) -> (gpui::Entity<Workbook>, &mut gpui::VisualTestContext) {
+        cx.update(|cx| cx.bind_keys(super::super::key_bindings()));
+        let (wb, vcx) =
+            cx.add_window_view(|_, cx| Workbook::new(zcel_core::Book::new(), None, None, cx));
+        wb.update_in(vcx, |wb, window, cx| {
+            window.focus(&wb.focus, cx);
+        });
+        (wb, vcx)
+    }
+
+    fn on_page(wb: &gpui::Entity<Workbook>, vcx: &mut gpui::VisualTestContext, page: &str) {
+        wb.update_in(vcx, |wb, window, cx| wb.open_options_on(page, window, cx));
+        vcx.run_until_parked();
+    }
+
+    /// Set precision as displayed warns first; Cancel leaves the dialog,
+    /// OK rounds, and Undo takes it back.
+    #[gpui::test]
+    fn precision_as_displayed_warns_before_it_rounds(cx: &mut gpui::TestAppContext) {
+        let (wb, vcx) = open(cx);
+        let first = CellRef::new(0, 0);
+        wb.update(vcx, |wb, _| {
+            wb.state.set_cell(first, "1.26").unwrap();
+            wb.state
+                .set_number_format(zcel_core::NumberFormat::new("0.0"));
+        });
+        let held = |vcx: &mut gpui::VisualTestContext| {
+            wb.read_with(vcx, |wb, _| wb.state.input(first).unwrap().into_owned())
+        };
+        on_page(&wb, vcx, "Advanced");
+        vcx.simulate_keystrokes("alt-p enter");
+        vcx.run_until_parked();
+        let (question, _) = vcx.pending_prompt().expect("it warns");
+        assert_eq!(question, "Data will permanently lose accuracy.");
+        vcx.simulate_prompt_answer("Cancel");
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.options.dialog.is_some()));
+        assert_eq!(held(vcx), "1.26");
+
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        vcx.simulate_prompt_answer("OK");
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| {
+            wb.options.dialog.is_none() && wb.state.book_settings().as_displayed
+        }));
+        assert_eq!(held(vcx), "1.3");
+        wb.update(vcx, |wb, _| wb.state.undo());
+        assert_eq!(held(vcx), "1.26");
+        assert!(!wb.read_with(vcx, |wb, _| wb.state.book_settings().as_displayed));
+    }
+
+    /// The date system and the reference style are set by their boxes,
+    /// without a question, and typing then goes in R1C1.
+    #[gpui::test]
+    fn the_1904_dates_and_r1c1_are_set_by_their_boxes(cx: &mut gpui::TestAppContext) {
+        let (wb, vcx) = open(cx);
+        on_page(&wb, vcx, "Advanced");
+        vcx.simulate_keystrokes("alt-y enter");
+        vcx.run_until_parked();
+        on_page(&wb, vcx, "Formulas");
+        vcx.simulate_keystrokes("alt-r enter");
+        vcx.run_until_parked();
+        assert!(!vcx.has_pending_prompt());
+        let settings = wb.read_with(vcx, |wb, _| wb.state.book_settings());
+        assert_eq!(settings.dates, DateSystem::From1904);
+        assert_eq!(settings.style, RefStyle::R1C1);
+
+        // A formula typed, its cell pointed at with an arrow.
+        vcx.simulate_input("7");
+        vcx.simulate_keystrokes("enter");
+        vcx.simulate_input("=");
+        vcx.simulate_keystrokes("up");
+        vcx.simulate_input("+R1C1");
+        wb.read_with(vcx, |wb, _| {
+            assert_eq!(wb.state.formula_text(), "=R[-1]C+R1C1")
+        });
+        vcx.simulate_keystrokes("enter");
+        wb.read_with(vcx, |wb, _| {
+            let input = wb.state.input(CellRef::new(1, 0)).unwrap().into_owned();
+            assert_eq!(input, "=A1+$A$1");
+            assert_eq!(wb.state.name_box_text(), "R3C1");
+        });
+        // And by its box again, back to A1.
+        on_page(&wb, vcx, "Formulas");
+        vcx.simulate_keystrokes("alt-r enter");
+        vcx.run_until_parked();
+        assert_eq!(wb.read_with(vcx, |wb, _| wb.state.name_box_text()), "A3");
     }
 }

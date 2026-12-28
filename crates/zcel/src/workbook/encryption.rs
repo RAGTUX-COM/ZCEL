@@ -144,6 +144,7 @@ impl Workbook {
 
     /// The dialog was closed without a password.
     pub(super) fn password_refused(&mut self) {
+        self.read_only_anyway = None;
         let Some(asked) = self.asked.take() else {
             return;
         };

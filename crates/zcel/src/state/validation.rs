@@ -188,7 +188,9 @@ impl GridState {
         match self.book.mend_formula(src) {
             Some(Mended::Closed(whole)) => return Some(format!("={whole}")),
             Some(Mended::Offered(whole)) => {
-                let shown = self.shown_input(&format!("={whole}")).into_owned();
+                let shown = self
+                    .shown_input(&format!("={whole}"), self.entry_cell())
+                    .into_owned();
                 self.validating.alert = Some(ValidationAlert {
                     style: ErrorStyle::Warning,
                     title: String::new(),

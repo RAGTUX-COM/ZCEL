@@ -1233,7 +1233,11 @@ impl GridState {
                 self.moving_data_tables = Some(before);
             }
         }
-        self.apply_inputs_with(edits, layers);
+        if special.operation == Operation::None {
+            self.place_inputs_with(edits, layers);
+        } else {
+            self.apply_inputs_with(edits, layers);
+        }
         // No step was pushed to carry the tables' move: it is put back.
         if let Some(before) = self.moving_data_tables.take() {
             before.restore(&mut self.book);
@@ -1639,8 +1643,8 @@ impl GridState {
         let operand = |input: &str| match input.strip_prefix('=') {
             Some(body) => Some(Operand::Formula(format!("({body})"))),
             None if input.is_empty() => Some(Operand::Number(0.)),
-            None => match CellValue::parse_input(input) {
-                Some(CellValue::Number(n)) => Some(Operand::Number(n)),
+            None => match CellValue::parse_input_in(input, self.book.date_system()) {
+                Some((CellValue::Number(n), _)) => Some(Operand::Number(n)),
                 _ => None,
             },
         };
@@ -2428,6 +2432,25 @@ mod tests {
             "blank source skipped"
         );
         assert_eq!(s.input(at("C3")).as_deref(), Some("=(1+1)+5"));
+    }
+
+    /// A date typed in a workbook from 1904 is its serial there.
+    #[test]
+    fn a_date_is_added_in_the_book_s_date_system() {
+        let mut s = state();
+        s.book.set_date_system(zcel_core::DateSystem::From1904);
+        s.set_cell(at("A1"), "3/4/2024").unwrap();
+        s.set_cell(at("C1"), "1").unwrap();
+        s.select(at("A1"), false);
+        s.copy(false).unwrap();
+        let clip = s.clip().cloned();
+        s.select(at("C1"), false);
+        let special = PasteSpecial {
+            operation: Operation::Add,
+            ..PasteSpecial::default()
+        };
+        s.try_paste_from(clip, None, &special).unwrap();
+        assert_eq!(s.value(at("C1")), Some(&CellValue::Number(43_894.)));
     }
 
     #[test]

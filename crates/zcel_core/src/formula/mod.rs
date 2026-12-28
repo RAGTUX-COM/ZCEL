@@ -58,7 +58,7 @@ pub use parse::{
     shift_references_wrapping, spill_refs_from_file, spill_refs_to_file, transpose_references,
 };
 pub(crate) use parse::{follow_lines, looks_like_reference, replace_names};
-pub use r1c1::{RefStyle, from_r1c1, to_r1c1};
+pub use r1c1::{A1Text, RefStyle, from_r1c1, to_r1c1};
 pub(crate) use reference_arguments::check_references;
 pub(crate) use relative::RelativeFormula;
 

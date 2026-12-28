@@ -542,16 +542,30 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   in its box, not cells picked on the sheet while it is open, and at
   most 1,000 cells at once. Adding and deleting a watch are steps to
   undo, which they are not in Excel.
-- **Precision as displayed** is in the engine only: no option turns
-  it on and a file's setting is not read. A number already in a cell
-  is not rounded again when the cell's format changes, until it is
-  typed or calculated again; Excel rounds it at once and for good. A formula typed into a General cell
-  takes its format from the cells it reads by zcel's rules, which are
+- **Precision as displayed.** Excel cannot undo it; zcel can, until the
+  workbook is closed. Formats pasted or painted onto a number do not round
+  it until it is typed again, which was seen in Excel for a paste. A
+  formula typed into a General cell takes its format from the cells it reads by zcel's rules, which are
   not all of Excel's, so its rounding can differ from Excel's there.
-- **R1C1 reference style** is in the engine only: no option turns it
-  on, a file's `refMode` is not read, and column headers are letters.
-  In R1C1 text a LAMBDA or LET name called `r` or `c` reads as the
-  formula's row or column.
+- **R1C1 reference style** is each workbook's own. Excel has one style for
+  all that are open, the first one's, and writes it into every file it
+  saves. The formula bar, the cells, the name box, Go To, the Name Manager
+  and the headings, printed ones too, are in R1C1; the other dialogs
+  (Function Arguments, conditional formats, validation, tracing, what-if)
+  and the names of columns in Sort and Filter are in A1. An A1 reference
+  typed in R1C1 is understood, which Excel takes for a name. The letters
+  are R and C in every formula language, where a German Excel has Z and S.
+  An .ods file has no place for the style. A LAMBDA or LET name called `r`
+  or `c` stays that name where it is known; the formula's own row beside it
+  is written `R[0]`. Excel writes `R` for both, and refuses such a formula
+  when it is typed in R1C1.
+- **1904 dates.** EDATE, NETWORKDAYS and the other functions that Excel had
+  from its Analysis ToolPak read a date given to them as text
+  (`EDATE("3/4/2024",1)`) four years off in Excel when the workbook counts
+  from 1904. zcel reads the date that is written. Dates copied between
+  workbooks of different systems were compared with Excel for
+  `Range.Copy` only (the serial stays, so the day moves by four years), not
+  through the clipboard.
 - **Trace arrows** go when a formula, a name or the rows and columns
   change, all of them at once. The list a double-click on an arrow
   from or to another sheet opens names the sheet without the workbook
@@ -1459,6 +1473,33 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   asks before reading the file again if it has changes, as Excel does;
   Excel also refuses to open a different file of the same name, which
   zcel opens.
+- **A file somebody else has open.** Excel's File in Use, Notify and
+  read-only are there, and Excel and zcel see each other's files on
+  Windows. The owner file zcel leaves beside an open workbook (`~$name`,
+  hidden) holds the user name of Options > General, which is the name of
+  the system's account until one is typed there: whoever can read the
+  folder can read it, as with Excel's. It goes when the workbook is
+  closed. One that a computer left behind as it went down is replaced when
+  zcel next opens the workbook, where Excel leaves it there. On macOS and
+  Linux no program can keep another from writing a file: zcel sees an
+  owner file and other zcels, Excel sees neither the lock nor a name, and
+  an owner file left behind by somebody else keeps the workbook read-only
+  until it is deleted. Excel's questions were not watched but written from
+  memory, and are not in its words throughout. When Notify offers a file
+  that was changed meanwhile, Read-Write reads it again and drops the
+  changes made here, after saying so. There is no Open Read-Only in the
+  Open page, no password to modify, and no co-authoring.
+- **A file changed by another program.** What tells is its length and the
+  time it was written, so one changed to the same length within the clock
+  of its disk is not noticed (two seconds on FAT). Where the disk cannot
+  keep a file's own access rights through a save, the file gets those of
+  its folder, and the status bar says so. A file with two names (a hard
+  link) is two files once one of them is saved to, as in Excel. If the
+  computer stops in the middle of a save, or another program holds the old
+  file for longer than half a second as it ends, a `.zcel-` file ending in
+  `.tmp` can stay in the folder; the workbook itself is whole. The owner of the file, when that
+  is another account, was not tested, nor was a file server that is not
+  Windows.
 - **After a crash.** Unsaved changes are written to the recovery copy
   only with AutoRecover on, and as the window last drew them: a change
   made by the command that crashed is lost. zcel does not tell the

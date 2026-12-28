@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::criteria::{Glob, glob, glob_match_folded, text_as_number};
-use crate::{CellError, CellPicture, CellValue};
+use crate::{CellError, CellPicture, CellValue, DateSystem};
 
 /// The most texts compared with patterns; past it, text with wildcards
 /// only equals itself.
@@ -24,6 +24,8 @@ pub(crate) struct EqualCounts {
     errors: HashMap<CellError, u32>,
     pictures: Vec<(Arc<CellPicture>, u32)>,
     blanks: u32,
+    /// What a date in text counts from.
+    dates: DateSystem,
     /// How many texts each text with wildcards in it matches.
     patterns: HashMap<String, u32>,
 }
@@ -40,12 +42,19 @@ fn digits(n: f64) -> u64 {
 }
 
 impl EqualCounts {
+    pub(crate) fn of(dates: DateSystem) -> Self {
+        Self {
+            dates,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn add(&mut self, value: &CellValue) {
         let count = match value {
             CellValue::Number(n) => self.numbers.entry(digits(*n)).or_default(),
             CellValue::Text(t) if t.is_empty() => &mut self.blanks,
             CellValue::Text(t) => {
-                if let Some(n) = text_as_number(t) {
+                if let Some(n) = text_as_number(t, self.dates) {
                     *self.numbers.entry(digits(n)).or_default() += 1;
                 }
                 self.texts.entry(t.to_lowercase()).or_default()
@@ -97,7 +106,7 @@ impl EqualCounts {
             CellValue::Number(n) => of(self.numbers.get(&digits(*n))),
             CellValue::Text(t) if t.is_empty() => self.blanks,
             CellValue::Text(t) => {
-                if let Some(n) = text_as_number(t) {
+                if let Some(n) = text_as_number(t, self.dates) {
                     return of(self.numbers.get(&digits(n)));
                 }
                 let text = t.to_lowercase();

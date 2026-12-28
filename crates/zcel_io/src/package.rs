@@ -3004,11 +3004,29 @@ pub(crate) fn with_name_details(
 }
 
 /// The attributes of `<calcPr>` that carry the calculation options.
-const CALC_ATTRIBUTES: [&str; 4] = ["calcMode", "iterate", "iterateCount", "iterateDelta"];
+const CALC_ATTRIBUTES: [&str; 6] = [
+    "calcMode",
+    "iterate",
+    "iterateCount",
+    "iterateDelta",
+    "fullPrecision",
+    "refMode",
+];
 
 /// Sets the calculation options on a `<calcPr>` tag, leaving out what
 /// matches the defaults.
-fn set_calc_attributes(tag: &mut Tag, settings: zcel_core::CalcSettings) {
+fn set_calc_attributes(tag: &mut Tag, book: &zcel_core::Book) {
+    let settings = book.calc_settings();
+    if book.precision_as_displayed() {
+        tag.set("fullPrecision", "0");
+    } else {
+        tag.remove("fullPrecision");
+    }
+    if book.reference_style() == zcel_core::RefStyle::R1C1 {
+        tag.set("refMode", "R1C1");
+    } else {
+        tag.remove("refMode");
+    }
     let defaults = zcel_core::CalcSettings::default();
     match (settings.automatic, settings.tables_on_request) {
         (false, _) => tag.set("calcMode", "manual"),
@@ -3039,9 +3057,12 @@ fn set_calc_attributes(tag: &mut Tag, settings: zcel_core::CalcSettings) {
 /// `<calcPr>`.
 pub(crate) fn with_calc_settings(
     generated: &[u8],
-    settings: zcel_core::CalcSettings,
+    book: &zcel_core::Book,
 ) -> Result<Vec<u8>, Error> {
-    if settings == zcel_core::CalcSettings::default() {
+    if book.calc_settings() == zcel_core::CalcSettings::default()
+        && !book.precision_as_displayed()
+        && book.reference_style() == zcel_core::RefStyle::A1
+    {
         return Ok(generated.to_vec());
     }
     let mut zip = ZipArchive::new(Cursor::new(generated)).map_err(zip_error)?;
@@ -3049,7 +3070,7 @@ pub(crate) fn with_calc_settings(
     let calc_pr = match workbook.child("calcPr") {
         Some(c) => {
             let (mut tag, inner) = split_element(&c.xml).ok_or_else(|| malformed(WORKBOOK))?;
-            set_calc_attributes(&mut tag, settings);
+            set_calc_attributes(&mut tag, book);
             tag.to_xml(inner)
         }
         None => {
@@ -3057,7 +3078,7 @@ pub(crate) fn with_calc_settings(
                 name: "calcPr".to_owned(),
                 attrs: Vec::new(),
             };
-            set_calc_attributes(&mut tag, settings);
+            set_calc_attributes(&mut tag, book);
             tag.to_xml("")
         }
     };

@@ -474,7 +474,7 @@ impl Book {
                 Stats::Average(bound)
             }
             Rule::Duplicates { .. } => {
-                let mut counts = EqualCounts::default();
+                let mut counts = EqualCounts::of(self.date_system());
                 let (mut cells, mut filled) = (0u64, 0u64);
                 for range in &rule.ranges {
                     cells += u64::from(range.rows()) * u64::from(range.cols());
@@ -638,7 +638,7 @@ impl Book {
                 let system = self.date_system();
                 // Text that reads as a date is one too.
                 let day = match value? {
-                    CellValue::Text(t) => formula::text_as_number(t)?,
+                    CellValue::Text(t) => formula::text_as_number(t, system)?,
                     _ => number?,
                 };
                 holds(in_period(

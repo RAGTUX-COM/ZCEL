@@ -278,7 +278,7 @@ impl GridState {
             .into_iter()
             .map(|(sheet, at, input)| (sheet, at, self.book.rewritten_input(sheet, at, input)))
             .collect();
-        let inverse = self.book.apply_inputs(&inputs);
+        let inverse = self.book.restore_inputs(&inputs);
         self.revision += 1;
         self.clip = None;
         self.push_change(Change {

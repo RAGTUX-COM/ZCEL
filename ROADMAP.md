@@ -9270,7 +9270,7 @@ Excel does without saying so.
   so. **Owner's decision:** write as Excel does (recommended), or keep
   the guard as an option of Save As. Test: `write_delimited` against the
   file Excel wrote. Files: `zcel_io/src/lib.rs`.
-- **M** A10. A file open elsewhere. Excel leaves an owner file (`~$name`)
+- **M** ~~A10. A file open elsewhere. Excel leaves an owner file (`~$name`)
   beside a workbook, tells the next person who has it, and offers
   read-only. zcel does neither, looks for changes only every 2 seconds,
   and does not look before saving. Needs: compare the file's time and
@@ -9280,7 +9280,30 @@ Excel does without saying so.
   a save, and use Windows' `ReplaceFile` if not. Test: two workbooks on
   one path, a change between the watcher's looks; Excel hidden opening a
   file zcel holds. Files: `zcel/src/workbook/document.rs`,
-  `zcel_io/src/lib.rs`, a new `zcel_io/src/owner_file.rs`.
+  `zcel_io/src/lib.rs`, a new `zcel_io/src/owner_file.rs`.~~
+  Done 2026-12-27: a save compares the file's length and time with what was
+  read or saved last, as it begins and just before the file is replaced,
+  and asks Excel's question (`workbook/elsewhere.rs`, `on_disk.rs`);
+  recovery copies note which state of the file they belong to, and what
+  only a file that has gone held comes from them. Watched in Excel
+  16.0.20625: it has the workbook open with others allowed to read, makes
+  the owner file (165 bytes, hidden) for all but .xls and text files so
+  that Windows removes it with the process, takes a held owner file for a
+  workbook in use and passes over one that nobody holds.
+  `owner_file.rs` does the same, and replaces a leftover. Excel's saves
+  keep access rights, streams, attributes and creation time; zcel's lost
+  them and now go through `ReplaceFile`. Tests: `on_disk.rs`,
+  `owner_file.rs`, `elsewhere.rs` (by keys, in the window), and
+  `tools/oracle/windows/owner-file.ps1` with Excel, on NTFS and through
+  `\\localhost`. Left: Excel's own words for the questions, a server that
+  is not Windows, and macOS and Linux, where the code was not run.
+  Read again 2026-12-28: what was read or written is known by its SHA-256
+  too, so that a file whose time alone changed is not asked about; the new
+  file is flushed before it is put in place; each documented failure of
+  `ReplaceFile` leaves a whole file, or says where the old one is; the
+  watcher looks in the background, and takes the file again when a scanner
+  had it after a save; an owner file is not read through a link, and the
+  name in it is shown without what turns the writing round.
 - **M** A11. The formats formulas give their cells. 14 of 30 formulas
   differ from Excel, among them TODAY, DATE, times subtracted, PMT and
   IRR (the table is in the survey). Needs: a table of what each function
@@ -9291,7 +9314,7 @@ Excel does without saying so.
   return dates, times, money or rates, and a corpus as
   `make-entry-cases` has. Files: `zcel_core/src/formula/` (where a
   format is guessed), `zcel/src/state.rs`.
-- **M** A12. Workbook settings a file carries. Excel follows a file's
+- **M** ~~A12. Workbook settings a file carries. Excel follows a file's
   Precision as displayed (`fullPrecision`), R1C1 references (`refMode`)
   and 1904 dates, and Options changes them. zcel calculates 1904 dates,
   has both others in the engine, and does not read them from `.xlsx`, so
@@ -9300,7 +9323,24 @@ Excel does without saying so.
   Options, the precision one with Excel's warning. Test: files Excel
   saved with each, recalculated in both. Files:
   `zcel_io/src/names.rs` (the workbook part), `zcel_core/src/book/precision.rs`,
-  `zcel/src/workbook/options.rs`.
+  `zcel/src/workbook/options.rs`.~~
+  Done 2026-12-27: `names.rs` and `package.rs` read and write
+  `fullPrecision` and `refMode` beside `date1904`; .xlsb, .xls and .ods
+  gave the package these already and needed nothing (an .ods has no
+  reference style). Options has the three boxes, the change is one step to
+  undo (`state/book_settings.rs`), and the precision one warns first. A
+  new number format rounds what is there, as Excel does. R1C1 goes through
+  the formula bar, typing, pointing, F4, the coloured references, the name
+  box and the headings. Tests: `zcel_io/tests/book_settings.rs` on four
+  files of Excel's (`make-book-settings.ps1`), `book_settings.rs`,
+  `precision.rs` and `r1c1.rs`, and `options.rs` by keys in the window;
+  Excel opened zcel's .xlsx, .xlsb and .ods with the settings. Left: R1C1
+  in the other dialogs, and Excel's Z and S for German.
+  Read again 2026-12-28: Undo, moving, copying and filling no longer round
+  (`Book::restore_inputs`, watched in Excel); LET and LAMBDA names `r` and
+  `c`, and entries such as `+RC[-1]`, are read right in R1C1; and formulas
+  in a workbook from 1904 were compared with Excel
+  (`dates_from_1904_match_excel`, `make-dates-1904.ps1`).
 
 ### 0.5-B. Another country's settings
 

@@ -133,8 +133,10 @@ pwsh tools/oracle/windows/test-own-excel.ps1 [-Excel]   # tests what keeps the s
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/read-smartart.ps1 -Log a.log -ScriptArgs "a.xlsx"  # the SmartArt Excel reads: layout, looks, lines and places
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
+pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\owner-file.ps1 -Log C:\scratch\owner.log -ScriptArgs:"-Dir C:\scratch\owner -Hold C:\full\path\hold_file.exe"  # Excel and zcel see that the other has a workbook open
 pwsh tools/oracle/windows/make-signature-lines.ps1 [-Check file]  # signature lines, or what Excel reads of those of a workbook
 pwsh tools/oracle/windows/make-bonds.ps1                # Excel computes the odd-period bond cases
+pwsh tools/oracle/windows/make-dates-1904.ps1           # Excel computes the date functions in a workbook that counts from 1904
 pwsh tools/oracle/windows/measure-row-heights.ps1       # Excel's default row height under each theme's body font, into tools/themes/row-heights.tsv
 pwsh tools/oracle/windows/make-function-cases.ps1 [-Family name]  # Excel computes the cases of function-cases/*.txt
 pwsh tools/oracle/windows/make-format-cases.ps1 [-Family name]    # Excel shows the values of format-cases/*.txt under their number formats
@@ -434,6 +436,9 @@ zcel's; **check-adjustments** has Excel read back what zcel wrote.
 in B the same after Excel formatted, typed into or replaced some of
 their characters through `Characters(start, length)`, and prints each
 B's runs as Excel reads them.
+**make-book-settings** writes `settings.xlsx`, `.xlsb`, `.xls` and `.ods`
+in `crates/zcel_io/tests/fixtures/settings`: a workbook with precision as
+displayed, the R1C1 style and 1904 dates, for `tests/book_settings.rs`.
 **protection-keys** opens it in a visible Excel and types
 at it, reporting where each key moves the active cell and when Excel asks
 for a range's password; `-File` and `-Shift 2` run it on zcel's

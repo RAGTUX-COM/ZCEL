@@ -28,7 +28,9 @@ mod metadata;
 mod metafile;
 mod names;
 mod numbers;
+mod on_disk;
 mod outline;
+mod owner_file;
 mod package;
 mod panes;
 mod pdf;
@@ -62,6 +64,8 @@ use std::collections::{HashMap, HashSet};
 
 pub use archive::{MAX_ENTRIES, MAX_RATIO, MAX_UNCOMPRESSED, PackageLimit, RATIO_FLOOR};
 pub use encryption::{MAX_PASSWORD, Password};
+pub use on_disk::{Expected, Look, Stamp, Written};
+pub use owner_file::{Held, Taken, is_unseen};
 pub use package::properties::{package_parts, package_parts_in};
 pub use package::signatures::is_signed;
 pub use package::{file_has_macros, has_macros};
@@ -271,6 +275,21 @@ pub fn load(path: &Path) -> Result<Loaded, Error> {
 pub fn load_with_password(path: &Path, password: Option<&Password>) -> Result<Loaded, Error> {
     Format::from_path(path)?;
     load_bytes(path, std::fs::read(path)?, password, path.parent())
+}
+
+/// Like [`load_with_password`], with the file as it was when it was read,
+/// for [`Stamp::look`] to tell whether somebody has written it since.
+pub fn load_seen(
+    path: &Path,
+    password: Option<&Password>,
+) -> Result<(Loaded, Option<Stamp>), Error> {
+    Format::from_path(path)?;
+    // Before it is read, so that a change meanwhile is one.
+    let seen = Stamp::of(path);
+    let bytes = std::fs::read(path)?;
+    let seen = seen.map(|seen| seen.holding(&bytes));
+    let loaded = load_bytes(path, bytes, password, path.parent())?;
+    Ok((loaded, seen))
 }
 
 /// The largest file a link is updated from. One opened by hand may be as
@@ -504,6 +523,12 @@ impl Prepared {
     /// links in it are said from there.
     pub fn write(&self, path: &Path) -> Result<(), Error> {
         replace_file(path, &self.bytes)
+    }
+
+    /// Like [`Self::write`], unless the file there is another than
+    /// `expected`: the one the book was read from, or saved as last.
+    pub fn write_over(&self, path: &Path, expected: Expected) -> Result<Written, Error> {
+        on_disk::replace(path, &self.bytes, expected, || ())
     }
 }
 
@@ -797,26 +822,9 @@ fn decrypt_source(bytes: Vec<u8>, options: &SaveOptions) -> Result<Vec<u8>, Erro
     .map(|opened| opened.bytes)
 }
 
-/// Writes `bytes` to a temporary file beside `path` and renames it into
-/// place, so `path` is either untouched or complete.
+/// Puts a file with `bytes` at `path`, whatever is there.
 fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), Error> {
-    let dir = match path.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => dir,
-        _ => Path::new("."),
-    };
-    let mut temp = tempfile::Builder::new()
-        .prefix(".zcel-")
-        .suffix(".tmp")
-        .tempfile_in(dir)?;
-    temp.write_all(bytes)?;
-    temp.flush()?;
-    // A replaced file keeps its permissions rather than the temporary
-    // file's private ones.
-    if let Ok(meta) = std::fs::metadata(path) {
-        let _ = std::fs::set_permissions(temp.path(), meta.permissions());
-    }
-    temp.persist(path).map_err(|e| Error::Io(e.error))?;
-    Ok(())
+    on_disk::replace(path, bytes, Expected::Anything, || ()).map(drop)
 }
 
 /// `chart`, on `sheet` of `book`, given Excel's chart style `id` (the
@@ -1510,6 +1518,8 @@ fn read_package_in(
     book.apply_stored(&later, on_file);
     kept_count += book.keep_declined(results);
     report.kept_formulas(kept_count);
+    let (as_displayed, style) = names::read_precision_and_style(&archive);
+    book.set_reference_style(style);
     // After the cells, so a manual-calculation file still computes once.
     if let Some(settings) = names::read_calc_settings(&archive) {
         book.set_calc_settings(settings);
@@ -1802,6 +1812,10 @@ fn read_package_in(
             }
         }
         None => report.unreadable("conditional formatting"),
+    }
+    // Once the cells have their formats, which it rounds the formulas to.
+    if as_displayed {
+        book.read_precision_as_displayed();
     }
     let links = book.external_books().iter();
     let read_links = links.filter(|b| !b.path.is_empty()).count();
@@ -2187,7 +2201,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         })
         .collect();
     let bytes = package::with_name_details(&bytes, &details)?;
-    let bytes = package::with_calc_settings(&bytes, book.calc_settings())?;
+    let bytes = package::with_calc_settings(&bytes, book)?;
     // The writer has no hyperlinks for cells that hold a number or a
     // formula, nor for ranges, so they are all written into the package.
     let links: Vec<&[(zcel_core::CellRange, zcel_core::Hyperlink)]> = book

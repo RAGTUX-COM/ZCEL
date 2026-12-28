@@ -210,7 +210,7 @@ impl Eval<'_> {
                 let (mut day, mut left) = (start, days.abs());
                 while left > 0. {
                     day += step;
-                    if !(0. ..=MAX_DATE).contains(&day) {
+                    if self.to_book_serial(day) < 0. || day > MAX_DATE {
                         return Err(CellError::Num);
                     }
                     if !weekend[weekday(day)] && !holidays.contains(&(day as i64)) {
@@ -271,7 +271,16 @@ impl Eval<'_> {
                 ((day - jan1 + lead) / 7.).floor() + 1.
             }
             "ISOWEEKNUM" => iso_week(serial(0)?),
-            "DATEVALUE" => self.to_book_serial(moment(&text(0)?)?.floor()),
+            "DATEVALUE" => {
+                let moment = moment(&text(0)?)?;
+                // A time alone is on no day.
+                match moment < 1. {
+                    true => 0.,
+                    false => Some(self.to_book_serial(moment.floor()))
+                        .filter(|serial| *serial >= 0.)
+                        .ok_or(CellError::Value)?,
+                }
+            }
             "TIMEVALUE" => {
                 let n = moment(&text(0)?)?;
                 n - n.floor()

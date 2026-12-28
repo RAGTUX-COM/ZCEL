@@ -29,10 +29,11 @@ pub use read::{Kind, Place, Reading, read_entry, read_number};
 /// date as a serial in `system`. `None` when it is text there.
 pub(crate) fn number_from_text(text: &str, place: Place, system: DateSystem) -> Option<f64> {
     let reading = read_number(text, place, &EntryLocale::EN_US)?;
-    Some(match reading.kind {
-        Kind::Date => system.from_1900(reading.number),
-        Kind::Amount | Kind::Time => reading.number,
-    })
+    match reading.kind {
+        // A date before the first one of the system is none.
+        Kind::Date => Some(system.from_1900(reading.number)).filter(|serial| *serial >= 0.),
+        Kind::Amount | Kind::Time => Some(reading.number),
+    }
 }
 
 /// The formula, with its `=`, an entry that starts with `+`, `-` or `@`

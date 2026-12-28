@@ -83,7 +83,10 @@ impl ListCriteria {
             let value = cells.value(sheet, at);
             let column = headings.iter().position(|h| h == name);
             if let Some(column) = column.filter(|_| !name.is_empty()) {
-                return Some(Test::Column(column as u32, Criterion::of_cell(value?)));
+                return Some(Test::Column(
+                    column as u32,
+                    Criterion::of_cell(value?, cells.date_system()),
+                ));
             }
             let Some(input) = cells.formula_text(sheet, at) else {
                 return Some(Test::Constant(passes(Some(value?))));

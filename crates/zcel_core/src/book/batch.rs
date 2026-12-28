@@ -365,7 +365,7 @@ impl Book {
                 Step::LinesRedo(edits)
             }
             Step::LinesRedo(edits) => Step::LinesUndo(Box::new(self.edit_runs(sheet, edits).ok()?)),
-            Step::Inputs(cells) => Step::Inputs(self.apply_inputs(&cells)),
+            Step::Inputs(cells) => Step::Inputs(self.restore_inputs(&cells)),
             Step::StyleUndo(edit) => {
                 let (ranges, patch) = (edit.ranges().to_vec(), edit.patch());
                 self.undo_style(*edit);

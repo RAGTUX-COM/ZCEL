@@ -37,11 +37,13 @@ impl GridState {
                 if self.refuse_entry(protection::AfterUnlock::Type(formula.clone())) {
                     return Ok(());
                 }
-                let text = self.formula_locale.localize_input(&formula).into_owned();
+                let reference = self.in_style(&formula[arguments.clone()], at).len();
+                let text = self.in_style(&formula, at);
+                let text = self.formula_locale.localize_input(&text).into_owned();
                 // The arguments keep their place from the end, whatever
                 // the function is called in the formula language.
                 let end = text.len() - (formula.len() - arguments.end);
-                let start = end - arguments.len();
+                let start = end - reference;
                 let buffer = zcel_core::TextBuffer::typed_over(self.held_buffer(), &text);
                 let mut editor = Editor::with_buffer(buffer, EditKind::Enter, (self.sheet, at));
                 editor.buffer.select(start..end);

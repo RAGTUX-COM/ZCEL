@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use zcel_core::{
     Axis, Book, CellRange, CellRef, CellStyle, CellValue, ColWidth, DateSystem, Direction, HAlign,
-    MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, column_name, format_general,
+    MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, format_general,
 };
 
 use crate::state::{GridState, ScrollBar};
@@ -403,6 +403,7 @@ mod document;
 mod drawings;
 mod duplicates;
 mod edit_ranges;
+mod elsewhere;
 mod encryption;
 mod equation;
 mod error_checking;
@@ -859,9 +860,13 @@ pub struct Workbook {
     loading: Option<PathBuf>,
     /// The book is being written to its file.
     saving: bool,
-    /// When the file was last written, as far as this window knows, to
-    /// notice changes made elsewhere.
-    file_modified: Option<std::time::SystemTime>,
+    /// The file as this window read or saved it last, to notice changes
+    /// made elsewhere.
+    file_seen: Option<zcel_io::Stamp>,
+    /// Whether that file is this window's to write.
+    access: elsewhere::Access,
+    /// The file the person opens read-only though somebody else has it.
+    read_only_anyway: Option<elsewhere::ReadOnlyAnyway>,
     /// The task that watches the file for such changes.
     watcher: Option<gpui::Task<()>>,
     /// The reload question is on screen.
@@ -1087,7 +1092,9 @@ impl Workbook {
             saved_revision: 0,
             loading: None,
             saving: false,
-            file_modified: None,
+            file_seen: None,
+            access: elsewhere::Access::default(),
+            read_only_anyway: None,
             watcher: None,
             reload_prompt_open: false,
             shown_edited: false,
@@ -1968,7 +1975,7 @@ impl Workbook {
             .values_in(column)
             .filter_map(|(at, _)| {
                 if self.state.show_formulas() {
-                    self.state.input(at).map(Cow::into_owned)
+                    self.state.formula_in_cell(at)
                 } else {
                     self.state.display(at)
                 }
@@ -2191,7 +2198,7 @@ impl Workbook {
         let (header_w, header_h) = self.header_size();
         let (label, size, axis, index) = match line {
             Line::Column(col) => (
-                column_name(col),
+                self.state.column_heading(col),
                 (self.state.col_width(col), header_h),
                 Axis::Cols,
                 col,
@@ -2432,8 +2439,8 @@ impl Workbook {
     /// a cell with the Text format is text too, shown as typed.
     pub(crate) fn shown_value(&self, cell: CellRef) -> Option<Cow<'_, CellValue>> {
         if self.state.show_formulas() {
-            let input = self.state.input(cell)?;
-            return Some(Cow::Owned(CellValue::Text(input.into_owned())));
+            let input = self.state.formula_in_cell(cell)?;
+            return Some(Cow::Owned(CellValue::Text(input)));
         }
         let value = self.state.value(cell)?;
         if matches!(value, CellValue::Bool(_)) && self.state.checkbox(cell).is_some() {

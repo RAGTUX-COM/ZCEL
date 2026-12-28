@@ -76,6 +76,32 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- A save asks before it goes over a file another program has written since
+  zcel read or saved it, with Excel's choices: save a copy, or overwrite
+  the changes. zcel looks as the save begins and again just before the
+  file is replaced, and for changes recovered after a crash it knows which
+  state of the file they were made to. When the file has gone or cannot be
+  read, what only it held comes from the recovery copy, and zcel asks
+  before it saves without that.
+- A workbook somebody else has open is opened read-only, once zcel has said
+  who has it, as in Excel, and saved under another name. Notify tells when
+  the file is free. On Windows zcel keeps the files it has open from being
+  written by others and leaves Excel's owner file (`~$name`) beside them, so
+  Excel and zcel see each other's, on a network drive too. The owner file
+  holds the user name of Options > General, for whoever may read the
+  folder, and goes when the workbook is closed or zcel ends, however it
+  ends. A file whose attribute or rights keep it from being written opens
+  read-only too.
+- Options has Set precision as displayed and Use 1904 date system
+  (Advanced) and R1C1 reference style (Formulas), each kept in the file.
+  Precision as displayed asks first, since it takes digits from the
+  numbers typed. In R1C1 formulas are shown, typed, pointed at and gone
+  round with F4 in that style, the name box and Go To take it, and columns
+  have numbers.
+- On Windows a save keeps the file's own access rights, streams, attributes
+  and the time it was made, as Excel's does. They were lost with each save.
+  A save through a symbolic link replaces the file it leads to and not the
+  link.
 - A formula typed without its last brackets or closing quote is entered
   with them (`=SUM(A1:A9`), and for other slips (`==1+1`, `=SUM(1,2))`,
   `=A1=>2`, `=2(3)`, `=1,000+2`, `=$5+1`, `=IF(A1,"yes)`) zcel offers the
@@ -1118,6 +1144,33 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A workbook with precision as displayed gave other totals than Excel once
+  it was calculated again. Its numbers that have more digits than they show
+  keep them when they are moved, copied, filled or put back by Undo; only
+  typing and another number format round, as in Excel.
+- A save is on the disk before it takes the place of the file, so that a
+  computer losing its power leaves the old file or the new one. A save that
+  fails half way leaves the old one under its name, or says where it is, and
+  a program that looks at the file for a moment (a virus scanner) no longer
+  makes a save fail or lose the file's access rights.
+- Save As with a name typed without its extension asks before it replaces
+  the `.xlsx` of that name.
+- Save As to a second name of the workbook's own file (a hard link) writes
+  that one.
+- In a workbook that counts dates from 1904, a date in text used in a
+  calculation, a criterion, a rule for entries or a conditional format was
+  four years off, and a typed date copied after the system was changed
+  became another day. EDATE and EOMONTH before 1904, negative dates and
+  numbers below zero given to date functions are as in Excel.
+- In R1C1, a formula with LAMBDA or LET names `r` and `c` became another
+  formula when it was opened in the formula bar and entered again, and
+  `+RC[-1]` typed without `=` was text or read another cell.
+- A file that was only given another time, as programs that copy files to a
+  server do, is not taken for one that was changed.
+- The name in another person's owner file is shown without characters that
+  hide or turn round the text beside it.
+- Show Formulas shows formulas in the formula language, as the formula bar
+  does.
 - An entry begun with `+` or `-`, or with `@` and a function, is a
   formula, as in Excel: `+A1*2` is `=+A1*2` and `@SUM(A1)` is `=SUM(A1)`.
   The arrow keys point at cells after such a sign.
