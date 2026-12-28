@@ -48,7 +48,7 @@ impl GridState {
     /// The references in the formula being typed, for colouring them and
     /// outlining their cells.
     pub fn reference_highlights(&self) -> Vec<RefHighlight> {
-        let Some(e) = self.editor.as_ref().filter(|e| e.is_formula()) else {
+        let Some(e) = self.editor.as_ref().filter(|e| e.may_be_formula()) else {
             return Vec::new();
         };
         self.formula_locale
@@ -69,7 +69,7 @@ impl GridState {
 
     /// F4: cycles the `$` markers of the reference at the caret.
     pub fn toggle_absolute(&mut self) {
-        let Some(e) = self.editor.as_mut().filter(|e| e.is_formula()) else {
+        let Some(e) = self.editor.as_mut().filter(|e| e.may_be_formula()) else {
             return;
         };
         let cursor = e.buffer.cursor().saturating_sub(1);
@@ -77,7 +77,8 @@ impl GridState {
             .formula_locale
             .toggle_absolute(&e.buffer.text()[1..], cursor)
         {
-            let mut buffer = TextBuffer::new(format!("={src}"));
+            let begins = &e.buffer.text()[..1];
+            let mut buffer = TextBuffer::new(format!("{begins}{src}"));
             buffer.move_to(caret + 1, false);
             e.buffer = buffer;
             e.point = None;
@@ -119,7 +120,7 @@ impl GridState {
     /// language), its arguments, which one the caret is at and what the
     /// function does.
     pub fn call_hint(&self) -> Option<CallHint> {
-        let e = self.editor.as_ref().filter(|e| e.is_formula())?;
+        let e = self.editor.as_ref().filter(|e| e.may_be_formula())?;
         let locale = self.formula_locale;
         let call = locale.call_context(&e.buffer.text()[1..], e.buffer.cursor().checked_sub(1)?)?;
         let info = function_info(&call.name)?;

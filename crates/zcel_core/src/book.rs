@@ -1636,6 +1636,16 @@ impl Book {
     pub fn signed_formula(&self, input: &str) -> Option<String> {
         let formula = crate::entry::signed_formula(input)?;
         let expr = formula::parse_with(&formula[1..], &|name| self.worksheet_by_name(name)).ok()?;
+        // `@ann` is someone's name, which Excel refuses to take.
+        if input.starts_with('@')
+            && let formula::Expr::Name(name) = &expr
+            && !self
+                .names()
+                .iter()
+                .any(|n| n.name().eq_ignore_ascii_case(name))
+        {
+            return None;
+        }
         (crate::entry::is_meant(&expr) && self.check_tables(&expr).is_ok()).then_some(formula)
     }
 

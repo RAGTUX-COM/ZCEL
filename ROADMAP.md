@@ -9046,12 +9046,17 @@ Excel does without saying so.
   picked for a letter) goes to the buffer. Tests by keys, and by the
   calls an input method makes: `zcel/src/workbook/entry_tests.rs`. No
   real input method was tried.
-- **S** A4. Entries begun with `+`, `-` or `@` as formulas. In Excel's
+- **S** ~~A4. Entries begun with `+`, `-` or `@` as formulas. In Excel's
   window `+A1*2` becomes `=+A1*2`. `Book::signed_formula` does that, but
   the window enters through `apply_inputs`, which does not ask it, and
-  the text stays. Needs: the window's commit asks it; pasted data goes on
-  not to. Test: `+A1`, `-A1`, `+A1*2`, `@SUM(A1)` by keys, and `-abc` and
-  `+49 30 123`, which stay text. Files: `zcel/src/state.rs`.
+  the text stays.~~ Done 2026-12-27: `GridState::entered_input` asks it,
+  for typing, F2, Ctrl+Enter and Ctrl+Shift+Enter, in the language
+  formulas are typed in; pasted text stays text. The arrows and clicks
+  point after a sign or `@`, and F4 and the hints work there. `-abc` is
+  `=-abc` and `#NAME?`, as Excel makes it, not text as this item said.
+  What Excel refuses with a message (`@ann`, `+49 (0) 30 123`) and
+  `+49 30 123`, which it makes the number 4930123, stay text in zcel.
+  Tests by keys: `zcel/src/workbook/entry_tests.rs`.
 - **S** A5. Sort Warning. Excel, by its documentation, asks when the
   column sorted has data beside it: expand the selection, or go on. zcel
   sorts the selected cells alone and the rows come apart unnoticed.

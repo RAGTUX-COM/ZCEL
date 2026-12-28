@@ -415,9 +415,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Cell entry.** Typed numbers, dates and times are read as Excel 365
   reads them in English (United States), whatever the computer's
   settings. Where they still differ: digits of other scripts (`٣`) stay
-  text; an entry starting with a sign or `@` that is not a number
-  (`+A1`) stays text in the window, where Excel makes a formula of it,
-  and Excel's corrections of a mistyped formula (`=1,000`, `-5$`) are not
+  text; an entry starting with a sign or `@` that makes no formula
+  (`@ann`, `+49 (0) 30 123`) is text, where Excel refuses it with a
+  message, and so is a telephone number with spaces (`+49 30 123`), of
+  which Excel makes the number 4930123; the list of functions does not
+  open in an entry begun with a sign; and Excel's corrections of a mistyped formula (`=1,000`, `-5$`) are not
   made; `#BUSY!`, `#PYTHON!` and `#TIMEOUT!` are text; and the formula bar
   may round a time that ends in exactly half a second to the other
   second. Every known difference is in

@@ -581,14 +581,20 @@ impl Editor {
         self.buffer.text().starts_with('=')
     }
 
+    /// Whether the entry may turn out to be a formula: begun with `=`, or
+    /// with a sign or `@`, which Excel gives the `=` when it is entered.
+    fn may_be_formula(&self) -> bool {
+        self.buffer.text().starts_with(['=', '+', '-', '@'])
+    }
+
     /// Whether a reference may be inserted at the caret: inside a formula,
     /// right after an operator, `(` or a list separator (`,` or `;`).
     fn wants_reference(&self) -> bool {
         let (before, _) = self.buffer.split_at_cursor();
-        before.starts_with('=')
-            && before
-                .trim_end()
-                .ends_with(['=', '(', ',', ';', '+', '-', '*', '/', '^', '&', '<', '>'])
+        let before = before.trim_end();
+        self.may_be_formula()
+            && (before == "@"
+                || before.ends_with(['=', '(', ',', ';', '+', '-', '*', '/', '^', '&', '<', '>']))
     }
 
     /// Points at `range` on `sheet` (`None`: the entry's own sheet):
@@ -1518,10 +1524,31 @@ impl GridState {
     }
 
     /// The entry being typed as the input it puts in the cell: text in a
-    /// cell formatted as Text, and else what it reads as.
+    /// cell formatted as Text, a formula when a sign or `@` begins one
+    /// (`+A1`), and else what it reads as.
     pub(super) fn entered_input(&self) -> Option<String> {
         let (sheet, at) = self.editor.as_ref()?.home;
-        Some(self.book.placed_into(sheet, at, &self.entry_input()?))
+        let typed = self.entry_input()?;
+        if self.book.keeps_text(sheet, at) {
+            return Some(self.book.placed_into(sheet, at, &typed));
+        }
+        // `-1/8%` is a number where percentages are shown.
+        let fraction = self.percent_fraction(sheet, at, &typed);
+        if fraction != typed {
+            return Some(fraction);
+        }
+        Some(self.signed_input(&typed).unwrap_or(typed))
+    }
+
+    /// The formula `typed`, begun with a sign or `@`, makes in the
+    /// language formulas are typed in (see [`Book::signed_formula`]).
+    fn signed_input(&self, typed: &str) -> Option<String> {
+        let is_text = matches!(CellValue::parse_input(typed), Some(CellValue::Text(_)));
+        if !is_text || !typed.starts_with(['+', '-', '@']) {
+            return None;
+        }
+        let invariant = self.typed_input(&format!("={typed}"));
+        self.book.signed_formula(invariant.strip_prefix('=')?)
     }
 
     /// Whether `at` is in a block a Ctrl+Shift+Enter formula fills whose

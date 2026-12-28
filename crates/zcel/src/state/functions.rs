@@ -24,6 +24,17 @@ impl GridState {
     /// cell holds a formula or is being edited, else with `=` in place of
     /// what it holds. `false` when the cell cannot be typed in.
     pub fn begin_function_entry(&mut self) -> bool {
+        // An entry begun with a sign is taken for the formula it makes.
+        if let Some(e) = self.editor.as_mut().filter(|e| e.may_be_formula())
+            && !e.is_formula()
+        {
+            let text = e.buffer.text();
+            let typed = text.strip_prefix('@').unwrap_or(text);
+            let caret = (e.buffer.cursor() + 1 - (text.len() - typed.len())).max(1);
+            let mut buffer = TextBuffer::new(format!("={typed}"));
+            buffer.move_to(caret, false);
+            e.buffer = buffer;
+        }
         let formula = self
             .editor
             .as_ref()

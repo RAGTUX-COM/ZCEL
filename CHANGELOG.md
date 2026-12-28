@@ -1017,6 +1017,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- An entry begun with `+`, `-` or `@` is a formula, as in Excel: `+A1*2`
+  is `=+A1*2` and `@SUM(A1)` is `=SUM(A1)`. The arrow keys point at cells
+  after such a sign.
 - `5%` typed into a cell that shows percentages is 5%, no longer the text
   `5%%`, and AutoComplete goes on suggesting after the first letter, also
   for text composed with an input method.

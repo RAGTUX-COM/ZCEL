@@ -493,3 +493,117 @@ fn an_input_method_is_completed_when_it_is_done(cx: &mut TestAppContext) {
     });
     assert_eq!(entry(&wb, vcx).as_deref(), Some("aß"));
 }
+
+/// What an entry begun with a sign becomes. Excel refuses the last two
+/// with a message, and makes the telephone number 4930123; zcel keeps
+/// them as text.
+#[gpui::test]
+fn an_entry_begun_with_a_sign_is_a_formula(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    for (keys, shown, held) in [
+        ("+A5", "=+A5", number(4.)),
+        ("-A5", "=-A5", number(-4.)),
+        ("+A5*2", "=+A5*2", number(8.)),
+        ("@SUM(A5)", "=SUM(A5)", number(4.)),
+        ("+49 30 123", "+49 30 123", text("+49 30 123")),
+        ("-5", "-5", number(-5.)),
+        ("+", "+", text("+")),
+        ("-", "-", text("-")),
+        ("@ann", "@ann", text("@ann")),
+        ("+49 (0) 30 123", "+49 (0) 30 123", text("+49 (0) 30 123")),
+    ] {
+        fill(&wb, vcx, &[("A5", "4"), ("C3", "")]);
+        for begin in ["", "f2"] {
+            go(&wb, vcx, "C3");
+            vcx.simulate_keystrokes("delete");
+            if !begin.is_empty() {
+                vcx.simulate_keystrokes(begin);
+            }
+            vcx.simulate_input(keys);
+            let before = steps(&wb, vcx);
+            vcx.simulate_keystrokes("enter");
+            assert_eq!(value(&wb, vcx, "C3"), held, "{keys}");
+            assert_eq!(bar(&wb, vcx, "C3"), shown, "{keys}");
+            assert_eq!(steps(&wb, vcx), before + 1);
+        }
+    }
+    for keys in ["-abc", "- milk"] {
+        go(&wb, vcx, "C3");
+        vcx.simulate_input(keys);
+        vcx.simulate_keystrokes("enter");
+        assert_eq!(bar(&wb, vcx, "C3"), format!("={keys}"));
+        assert_eq!(
+            value(&wb, vcx, "C3"),
+            Some(CellValue::Error(zcel_core::CellError::Name))
+        );
+    }
+    // Over a selection each cell reads its own neighbour.
+    fill(&wb, vcx, &[("A1", "1"), ("A2", "2")]);
+    go(&wb, vcx, "B1:B2");
+    vcx.simulate_input("+A1*2");
+    vcx.simulate_keystrokes(primary("enter"));
+    assert_eq!(value(&wb, vcx, "B2"), number(4.));
+    // Text pasted from elsewhere is not typed: it stays text.
+    vcx.write_to_clipboard(ClipboardItem::new_string("+A1".into()));
+    go(&wb, vcx, "D1");
+    vcx.simulate_keystrokes(primary("v"));
+    vcx.run_until_parked();
+    assert_eq!(value(&wb, vcx, "D1"), text("+A1"));
+}
+
+#[gpui::test]
+fn a_rule_and_a_language_read_an_entry_begun_with_a_sign(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    fill(&wb, vcx, &[("A5", "4")]);
+    go(&wb, vcx, "C1");
+    wb.update(vcx, |wb, _| {
+        let whole = DataValidation {
+            formula1: "1".into(),
+            formula2: "10".into(),
+            ..DataValidation::new(ValidationKind::WholeNumber)
+        };
+        wb.state.set_validation(whole).unwrap();
+    });
+    vcx.simulate_input("+A5");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "C1"), number(4.));
+    go(&wb, vcx, "C1");
+    vcx.simulate_input("+A5*9");
+    vcx.simulate_keystrokes("enter");
+    assert!(wb.read_with(vcx, |wb, _| wb.state.validation_alert().is_some()));
+    let german = zcel_core::formula::FormulaLocale::from_tag("de").unwrap();
+    wb.update(vcx, |wb, _| {
+        wb.state.resolve_alert(crate::state::AlertChoice::Cancel);
+        wb.state.set_formula_locale(german);
+    });
+    go(&wb, vcx, "E1");
+    vcx.simulate_input("@SUMME(A5;1,5)");
+    vcx.simulate_keystrokes("enter");
+    assert_eq!(value(&wb, vcx, "E1"), number(5.5));
+}
+
+#[gpui::test]
+fn the_arrows_point_after_a_sign(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(cx);
+    fill(&wb, vcx, &[("C2", "3")]);
+    for (keys, shown, held) in [
+        ("+", "+C2", "=+C2"),
+        ("-", "-C2", "=-C2"),
+        ("@", "@C2", "=C2"),
+        ("@SUM(", "@SUM(C2", "=SUM(C2)"),
+    ] {
+        go(&wb, vcx, "C3");
+        vcx.simulate_input(keys);
+        vcx.simulate_keystrokes("up");
+        assert_eq!(entry(&wb, vcx).as_deref(), Some(shown));
+        if keys.ends_with('(') {
+            vcx.simulate_input(")");
+        }
+        vcx.simulate_keystrokes("enter");
+        assert_eq!(bar(&wb, vcx, "C3"), held);
+    }
+    go(&wb, vcx, "C3");
+    vcx.simulate_input("-C2");
+    vcx.simulate_keystrokes("f4");
+    assert_eq!(entry(&wb, vcx).as_deref(), Some("-$C$2"));
+}
