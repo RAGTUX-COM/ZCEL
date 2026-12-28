@@ -88,6 +88,7 @@ pub use create_names::NamesMade;
 pub use names::NameInfo;
 use names::NameStep;
 pub use navigation::{NavRow, SheetLists};
+pub use repeat::Again;
 
 mod edit_ranges;
 mod excess;
@@ -118,6 +119,7 @@ mod pivot_sort;
 mod pivots;
 mod properties;
 mod protection;
+mod repeat;
 mod rich;
 mod shift;
 mod slicers;
@@ -773,6 +775,9 @@ pub struct GridState {
     /// times it has (see `protection.rs`).
     refusal: Option<String>,
     refusals: u64,
+    /// What F4 repeats, and the steps made so far (see `repeat.rs`).
+    repeats: repeat::Repeats,
+    steps_made: u64,
     /// The areas selected besides the current one (see `areas.rs`).
     areas: areas::Areas,
     /// The sheets selected with the one shown.
@@ -883,6 +888,8 @@ impl GridState {
             page_axes: Default::default(),
             refusal: None,
             refusals: 0,
+            repeats: repeat::Repeats::default(),
+            steps_made: 0,
             areas: areas::Areas::default(),
             group: group::Group::default(),
             moving_data_tables: None,
@@ -1118,6 +1125,9 @@ impl GridState {
     /// Adds a sheet after the current one and shows it, as one undoable
     /// step (undo takes the sheet out; redo brings the same sheet back).
     pub fn add_sheet(&mut self) {
+        if self.repeated(Self::add_sheet).is_some() {
+            return;
+        }
         if self.refuse_structure() {
             return;
         }
@@ -1268,6 +1278,9 @@ impl GridState {
     /// Colours the current sheet's tab (`None` takes the colour off), as
     /// one undoable step.
     pub fn set_tab_color(&mut self, color: Option<zcel_core::Color>) {
+        if self.repeated(move |s| s.set_tab_color(color)).is_some() {
+            return;
+        }
         if self.refuse_structure() {
             return;
         }
@@ -1460,6 +1473,7 @@ impl GridState {
             }
         }
         self.undo.push(change);
+        self.count_step();
         self.trim_undo();
         self.redo.clear();
     }
@@ -3526,6 +3540,15 @@ impl GridState {
 
     /// Applies a number format to the selection, as one undoable step.
     pub fn set_number_format(&mut self, format: NumberFormat) {
+        if self
+            .repeated({
+                let format = format.clone();
+                move |s| s.set_number_format(format.clone())
+            })
+            .is_some()
+        {
+            return;
+        }
         if !self.commit() {
             return;
         }
@@ -3573,6 +3596,9 @@ impl GridState {
     /// before it, as one undoable step. The selection stays put, so it
     /// covers the new lines.
     pub fn insert_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        if let Some(result) = self.repeated(move |s| s.insert_lines(axis)) {
+            return result;
+        }
         let mut result = Ok(());
         let each = |s: &mut Self| {
             result = s.insert_lines(axis);
@@ -3591,6 +3617,9 @@ impl GridState {
     /// Deletes the rows (or columns) the selection spans, as one undoable
     /// step. Formulas that read deleted cells show `#REF!`.
     pub fn delete_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
+        if let Some(result) = self.repeated(move |s| s.delete_lines(axis)) {
+            return result;
+        }
         let mut result = Ok(());
         let each = |s: &mut Self| {
             result = s.delete_lines(axis);
@@ -3977,6 +4006,9 @@ impl GridState {
 
     /// Forward delete: delete after the caret, or clear the whole selection.
     pub fn delete(&mut self) {
+        if self.repeated(Self::delete).is_some() {
+            return;
+        }
         if self.editor.is_none() && self.delete_drawn() {
             return;
         }

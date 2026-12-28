@@ -9367,11 +9367,20 @@ Exit: hands trained on Excel do not stop.
   from Excel and a browser as fixtures; the test clipboard, never the
   user's. Files: `zcel/src/workbook/clipboard.rs`, a new
   `zcel_io/src/html.rs`.
-- **M** D3. F4 and Ctrl+Y repeat the last command (Excel, by its
+- **M** ~~D3. F4 and Ctrl+Y repeat the last command (Excel, by its
   documentation): a format, an insertion, a deletion, a paste. zcel's F4
   only turns `$` in an entry. Needs: the last command kept as something
   that can run again at the selection. Test: bold, fill, insert row,
-  each repeated elsewhere. Files: `zcel/src/state.rs`, `workbook.rs`.
+  each repeated elsewhere. Files: `zcel/src/state.rs`, `workbook.rs`.~~
+  Done 2026-12-28: a command says in its first line that it can be
+  repeated (`GridState::repeated`, `state/repeat.rs`), and is kept with
+  what it was asked for: bold repeats as bold on, a decimal place as the
+  format it gave, as Excel's Repeat did (`tools/oracle/windows/repeat.ps1`,
+  run on 24 of its commands). What several commands of a dialog did repeats
+  together, in one undo step. The tests of `workbook/repeat.rs` go through
+  the kinds by F4 and Ctrl+Y. A filter is not repeated, as in Excel. Left:
+  sorting, and what is done to a drawing. The repeated paste is after
+  Excel's documentation, as measuring it takes the clipboard.
 - **M** D4. The small helpers at the cell: the Paste Options, AutoFill
   Options and Insert Options buttons, the menu of a drag with the right
   button, Shift+drag to insert, and Sort, Filter, Pick From Drop-down

@@ -100,6 +100,9 @@ impl GridState {
     /// to the one before). A sheet keeps at least one visible line on
     /// each axis.
     pub fn hide_lines(&mut self, axis: Axis) -> Result<(), HideError> {
+        if let Some(result) = self.repeated(move |s| s.hide_lines(axis)) {
+            return result;
+        }
         if !self.commit() {
             return Ok(());
         }
@@ -165,6 +168,9 @@ impl GridState {
     /// Shows the hidden rows or columns the selection spans, as one
     /// undoable step.
     pub fn unhide_lines(&mut self, axis: Axis) {
+        if self.repeated(move |s| s.unhide_lines(axis)).is_some() {
+            return;
+        }
         if !self.commit() {
             return;
         }

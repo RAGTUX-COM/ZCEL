@@ -13,7 +13,7 @@ use zcel_core::CellRef;
 use super::dialog_field::{disabled_choice, heading};
 use super::office_clipboard::{self, Held};
 use super::{CONTEXT, Cancel, Confirm, Workbook, copy_picture, dialog, primary};
-use crate::state::{Clip, Operation, PasteSpecial, PasteWhat};
+use crate::state::{Again, Clip, Operation, PasteSpecial, PasteWhat};
 
 actions!(
     zcel,
@@ -201,7 +201,13 @@ impl Workbook {
             return;
         }
         let clip = self.copy_on(item.as_ref(), cx);
+        // Cells cut go to one place only.
+        let cut = clip.as_ref().is_some_and(Clip::is_cut);
+        let steps = self.state.steps_made();
         self.refusable(cx, |s| s.try_paste_from(clip, text.as_deref(), &special));
+        if !cut && self.state.steps_made() != steps {
+            self.state.can_be_repeated(Again::Paste(special));
+        }
     }
 
     /// The copy of cells the clipboard's `item` is: this window's own, or

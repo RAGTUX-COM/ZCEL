@@ -19,6 +19,7 @@ use super::dialog_field::column;
 use super::document::Notice;
 use super::forms::Form;
 use super::{Cancel, Confirm, Workbook, controls, dialog, widgets};
+use crate::state::Again;
 
 actions!(
     zcel,
@@ -336,6 +337,7 @@ pub(super) struct MoveOrCopyDialog {
 
 /// Fits the columns selected to the cells selected in them.
 pub(super) fn fit_columns(s: &mut crate::state::GridState, window: &Window) {
+    let steps = s.steps_made();
     s.fit_selected_cols(|s, at| {
         let text = if s.show_formulas() {
             s.input(at).map(Cow::into_owned)
@@ -345,6 +347,9 @@ pub(super) fn fit_columns(s: &mut crate::state::GridState, window: &Window) {
         let width = super::text_width(window, &text).ceil();
         Some(width + crate::state::CELL_CHROME + 1.)
     });
+    if s.steps_made() != steps {
+        s.can_be_repeated(Again::FitColumns);
+    }
 }
 
 impl Workbook {

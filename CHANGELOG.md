@@ -87,6 +87,10 @@ ordinary code changes meet the optimised build before a tag.
   Down go a screen to the side, and End followed by an arrow jumps.
   Ctrl+Shift and the wheel scroll sideways. `docs/shortcuts.md` has them
   all.
+- F4 and Ctrl+Y repeat the last command on what is selected now, as in
+  Excel: a format, borders, a cell style, an insertion or deletion, a
+  size, hiding, a fill, clearing, merging, a new sheet, a paste. After an
+  Undo they redo. In an entry F4 still turns the `$` of a reference.
 - Go To and the Name Box take several areas and names, with commas between
   them (`A1,C3:D4,Totals`), and names that stand for several areas.
 - Dragging the edge of one of several selected columns or rows sizes them

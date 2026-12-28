@@ -33,6 +33,9 @@ impl GridState {
     /// sheet, as Excel refuses it, and where Excel refuses it or asks to
     /// unmerge cells. One undoable step.
     pub fn shift_cells(&mut self, insert: bool, axis: Axis) -> Result<(), &'static str> {
+        if let Some(result) = self.repeated(move |s| s.shift_cells(insert, axis)) {
+            return result;
+        }
         // Moving the cells takes several steps, which put back one by one
         // would not all go.
         if !self.commit() || self.refuse_final() {

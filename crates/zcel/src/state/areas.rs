@@ -526,6 +526,7 @@ impl GridState {
     pub(super) fn one_step(&mut self, run: impl FnOnce(&mut Self) -> bool) -> bool {
         let (view, undo_len, refusals) = (self.view(), self.undo.len(), self.refusal_count());
         let (held, redo) = (self.held_areas(), self.redo.clone());
+        let steps_made = self.steps_made;
         let chosen = self.selected_in_order();
         let nested = std::mem::replace(&mut self.areas.folding, true);
         let done = run(self) && self.refusal_count() == refusals;
@@ -545,6 +546,7 @@ impl GridState {
             self.restore(view);
             self.keep_areas(held);
             self.redo = redo;
+            self.steps_made = steps_made;
         }
         self.lay_out_after_steps();
         self.trim_undo();

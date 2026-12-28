@@ -469,6 +469,7 @@ mod prompt;
 mod protection;
 mod recent;
 mod recovery;
+mod repeat;
 pub(crate) mod ribbon_actions;
 mod ribbon_view;
 mod rich;
@@ -1285,7 +1286,9 @@ impl Workbook {
     /// Runs `f` on the grid state and re-renders, dialog or no dialog.
     fn apply(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
         let revision = self.state.revision();
+        self.state.begin_command();
         f(&mut self.state);
+        self.state.end_command();
         if self.state.revision() != revision {
             self.notice = None;
         }
@@ -4279,6 +4282,7 @@ impl Workbook {
         let root = Self::on_break_actions(root, cx);
         let root = Self::on_view_mode_actions(root, cx);
         let root = Self::on_page_layout_actions(root, cx);
+        let root = Self::on_repeat(root, cx);
         let root = Self::on_merge_actions(root, cx);
         let root = Self::on_autosum_actions(root, cx);
         let root = Self::on_format_painter_actions(root, cx);
@@ -4629,7 +4633,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-a")), SelectAll, ctx),
         KeyBinding::new(leak(format!("{m}-z")), Undo, ctx),
         KeyBinding::new(leak(format!("{m}-shift-z")), Redo, ctx),
-        KeyBinding::new(leak(format!("{m}-y")), Redo, ctx),
+        KeyBinding::new(leak(format!("{m}-y")), Redo, Some(TEXT_CONTEXT)),
         KeyBinding::new(leak(format!("{m}-c")), Copy, ctx),
         KeyBinding::new(leak(format!("{m}-x")), Cut, ctx),
         KeyBinding::new(leak(format!("{m}-v")), Paste, ctx),
@@ -4695,6 +4699,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     }
     bindings.extend(styling::key_bindings());
     bindings.extend(formula_aids::key_bindings());
+    bindings.extend(repeat::key_bindings());
     bindings.extend(clipboard::key_bindings());
     bindings.extend(autosum::key_bindings());
     bindings.extend(function_dialogs::key_bindings());

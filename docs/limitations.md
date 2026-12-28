@@ -799,13 +799,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   ways of its own, and a block whose series would read cells that are
   apart (`A1:A3,C1:C3,A5,C5`), where Excel writes a reference of several
   areas into each series. Notes, Add Watch, error checking's menu and
-  Ctrl+Shift+Enter work on the area with the active cell alone. While a formula is typed, Ctrl+click points at a
-  cell as a plain click does and does not add a comma and a second
-  reference. Go To and the Name Box take several areas with commas, but
-  not the cells two references share (`A1:C3 B2:D4`). F8's Extend Selection stays on
-  until F8 or Escape; whether Excel ends it at other moments was not
-  checked. The line round each area is Excel's grey, but Excel also
-  leaves a white line inside it on every side, and draws the active
+  Ctrl+Shift+Enter work on the area with the active cell alone. While a
+  formula is typed, Ctrl+click points at a cell as a plain click does
+  and does not add a comma and a second reference. F4 and Ctrl+Y do not
+  repeat a sort, typing, AutoSum, a size dragged with the mouse, or what
+  was done to a drawing or a chart, nor anything while one is selected.
+  Go To and the Name Box take several areas with commas, but not the
+  cells two references share (`A1:C3 B2:D4`). F8's Extend Selection
+  stays on until F8 or Escape; whether Excel ends it at other moments
+  was not checked. The line round each area is Excel's grey, but Excel
+  also leaves a white line inside it on every side, and draws the active
   cell's green line a pixel inside the cell.
 - **Indent, Comma Style and Accounting.** Increase Indent and Decrease
   Indent step each cell from its own indent, as Excel's do, while the

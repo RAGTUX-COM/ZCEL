@@ -112,6 +112,11 @@ pub enum PasteItem {
 static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
 
 impl Clip {
+    /// Whether the cells were cut, not copied.
+    pub fn is_cut(&self) -> bool {
+        self.cut
+    }
+
     /// Cells from tab-separated clipboard text written by another app.
     pub fn from_text(text: &str) -> Self {
         let rows = delimited::parse(text, '\t');

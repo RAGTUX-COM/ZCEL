@@ -95,6 +95,7 @@ These are zcel's shortcuts on Windows and Linux; macOS differences are listed [a
 | Insert time | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>;</kbd> |
 | Reapply filter | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> |
 | Toggle absolute | <kbd>F4</kbd> |
+| Repeat last | <kbd>F4</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd> |
 | Insert function | <kbd>Shift</kbd>+<kbd>F3</kbd> |
 | Search | <kbd>Alt</kbd>+<kbd>Q</kbd> |
 | Next pane | <kbd>F6</kbd> |

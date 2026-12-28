@@ -219,7 +219,9 @@ const PUBLISHED: &[(&str, &str, At, &str)] = &[
     ),
     ("Current region", "ctrl-shift-8", Grid, "SelectSpecial"),
     ("Current region", "ctrl-*", Grid, "SelectSpecial"),
-    ("Repeat, or redo", "ctrl-y", Both, "Redo"),
+    ("Repeat, or redo", "ctrl-y", Grid, "RepeatLast"),
+    ("Redo", "ctrl-y", Entry, "Redo"),
+    ("Repeat", "f4", Grid, "RepeatLast"),
     (
         "Expand the formula bar",
         "ctrl-shift-u",

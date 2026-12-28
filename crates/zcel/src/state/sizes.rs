@@ -183,6 +183,12 @@ impl GridState {
     /// keeping its height. All the sheet's rows selected sets the sheet's
     /// default height, as Excel does, and drops the rows' own.
     pub fn set_selected_row_points(&mut self, points: f32) {
+        if self
+            .repeated(move |s| s.set_selected_row_points(points))
+            .is_some()
+        {
+            return;
+        }
         if !self.commit() {
             return;
         }
@@ -233,6 +239,12 @@ impl GridState {
     /// to whole pixels as Excel rounds it, and shows those hidden; 0
     /// hides them instead, each keeping its width.
     pub fn set_selected_col_chars(&mut self, chars: f32) {
+        if self
+            .repeated(move |s| s.set_selected_col_chars(chars))
+            .is_some()
+        {
+            return;
+        }
         if !self.commit() {
             return;
         }
@@ -468,6 +480,9 @@ impl GridState {
     /// their contents again (the window fits them, as it does every row
     /// nobody sized).
     pub fn fit_selected_rows(&mut self) {
+        if self.repeated(Self::fit_selected_rows).is_some() {
+            return;
+        }
         if !self.commit() || !self.may_resize(Axis::Rows) {
             return;
         }
