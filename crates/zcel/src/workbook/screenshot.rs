@@ -5,6 +5,7 @@
 //! Excel's shows them as soon as it opens.
 
 use std::cell::Cell;
+use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,6 +36,11 @@ const SHOWN: (f32, f32) = (960., 560.);
 const AROUND: (f32, f32) = (26., 200.);
 /// How long zcel's window takes to leave the screen.
 const LEAVES: Duration = Duration::from_millis(400);
+/// How often a picture taken looks whether the person is done with the
+/// entry or the dialog they went on to.
+const WAITS: Duration = Duration::from_millis(200);
+const ELSEWHERE: &str = "The screenshot was not inserted: another workbook was opened in this \
+     window meanwhile.";
 /// A drag shorter than this, in pixels as shown, marks nothing.
 const LEAST: f32 = 3.;
 
@@ -166,12 +172,7 @@ impl Workbook {
         match (Screen::of(cx), what) {
             (None, _) => self.say(Notice::info("zcel can't take screenshots here."), cx),
             (Some(Screen::Picks(picker)), _) => {
-                let picked = picker.pick(what);
-                cx.spawn_in(window, async move |this, cx| {
-                    let taken = cx.background_spawn(picked).await;
-                    let _ = this.update(cx, |this, cx| this.insert_screenshot(taken, cx));
-                })
-                .detach();
+                self.insert_when_taken(picker.pick(what), window, cx);
             }
             (Some(Screen::Lists(windows)), Pick::Window) => {
                 let own = own_id(window);
@@ -210,13 +211,44 @@ impl Workbook {
         }
     }
 
-    fn insert_screenshot(&mut self, taken: Result<Picture, Failure>, cx: &mut Context<Self>) {
-        match taken {
-            Ok(picture) => self.update(cx, |s| {
-                s.insert_picture(picture, None);
-            }),
-            Err(failure) => self.say_failure(&failure, cx),
-        }
+    /// Puts what is being taken on the sheet. That can be a while, and the
+    /// person may have gone on to an entry or a dialog, which a picture
+    /// put in at once would end, or be lost to: it waits until that is
+    /// done. In another workbook opened here meanwhile it has no place.
+    fn insert_when_taken(
+        &mut self,
+        taken: impl Future<Output = Result<Picture, Failure>> + Send + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let book = self.books_opened;
+        cx.spawn_in(window, async move |this, cx| {
+            let mut taken = Some(cx.background_spawn(taken).await);
+            loop {
+                let waits = this.update(cx, |this, cx| {
+                    if this.is_modal() || this.state.editor().is_some() {
+                        return true;
+                    }
+                    match taken.take() {
+                        Some(Ok(_)) if this.books_opened != book => {
+                            this.say(Notice::warning(ELSEWHERE), cx);
+                        }
+                        Some(Ok(picture)) => this.update(cx, |s| {
+                            s.insert_picture(picture, None);
+                        }),
+                        Some(Err(failure)) => this.say_failure(&failure, cx),
+                        None => {}
+                    }
+                    false
+                });
+                // An error is that of a window closed meanwhile.
+                if !waits.unwrap_or(false) {
+                    return;
+                }
+                cx.background_executor().timer(WAITS).await;
+            }
+        })
+        .detach();
     }
 
     fn ask_which_window(
@@ -267,14 +299,9 @@ impl Workbook {
         let Some(id) = id else {
             return;
         };
-        cx.spawn_in(window, async move |this, cx| {
-            // The window is asked to paint itself, and answers when it
-            // likes.
-            let taken = cx.background_spawn(async move { picture_of(&from.window(id)?) });
-            let taken = taken.await;
-            let _ = this.update(cx, |this, cx| this.insert_screenshot(taken, cx));
-        })
-        .detach();
+        // The window is asked to paint itself, and answers when it likes.
+        let taken = async move { picture_of(from.window(id)?) };
+        self.insert_when_taken(taken, window, cx);
     }
 
     fn close_clipping(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -290,15 +317,14 @@ impl Workbook {
         };
         let (shot, part) = (d.shot.clone(), d.part());
         self.close_clipping(window, cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let taken = cx.background_spawn(async move {
-                let part = shot.cropped(part);
-                picture_of(part.as_ref().unwrap_or(&shot))
-            });
-            let taken = taken.await;
-            let _ = this.update(cx, |this, cx| this.insert_screenshot(taken, cx));
-        })
-        .detach();
+        let taken = async move {
+            // The whole screen, a hundred megabytes of three large ones,
+            // is let go before the part is written.
+            let cut = shot.cropped(part).unwrap_or_else(|| (*shot).clone());
+            drop(shot);
+            picture_of(cut)
+        };
+        self.insert_when_taken(taken, window, cx);
     }
 
     pub(super) fn screen_windows_panel(
@@ -444,8 +470,8 @@ impl Workbook {
     }
 }
 
-fn picture_of(shot: &Shot) -> Result<Picture, Failure> {
-    let picture = shot.clone().picture();
+fn picture_of(shot: Shot) -> Result<Picture, Failure> {
+    let picture = shot.picture();
     picture.ok_or_else(|| Failure::Other("the picture can't be written".to_owned()))
 }
 

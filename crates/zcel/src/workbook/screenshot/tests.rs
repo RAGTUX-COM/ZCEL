@@ -249,3 +249,82 @@ fn a_large_screen_is_shown_as_large_as_there_is_room() {
     assert_eq!(shown_size((1080, 3840), (960., 560.)), (157.5, 560.));
     assert_eq!(shown_size((300, 200), (960., 560.)), (300., 200.));
 }
+
+/// A picker the person takes their time with.
+struct Slow(gpui::BackgroundExecutor);
+
+impl Picker for Slow {
+    fn pick(&self, _: Pick) -> Picked {
+        let timer = self.0.timer(Duration::from_secs(5));
+        Box::pin(async move {
+            timer.await;
+            Ok(shot(40, 30).picture().unwrap())
+        })
+    }
+}
+
+fn slow(cx: &mut TestAppContext) -> Option<Screen> {
+    Some(Screen::Picks(Arc::new(Slow(cx.executor()))))
+}
+
+/// What is typed while the picker is open is not cut short by the
+/// picture, which comes once the entry is done.
+#[gpui::test]
+fn a_picture_waits_for_the_entry_under_way(cx: &mut TestAppContext) {
+    let screen = slow(cx);
+    let (wb, vcx) = workbook(screen, cx);
+    vcx.dispatch_action(ScreenClipping);
+    vcx.run_until_parked();
+    vcx.simulate_input("=SU");
+    vcx.executor().advance_clock(Duration::from_secs(6));
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, _| {
+        assert!(wb.state.editor().is_some(), "still typing");
+        assert_eq!(wb.state.drawings().count(), 0);
+    });
+    vcx.simulate_keystrokes("escape");
+    settle(vcx);
+    assert_eq!(pictures(&wb, vcx), [(40, 30)]);
+}
+
+/// Nor is it lost to a dialog opened meanwhile.
+#[gpui::test]
+fn a_picture_waits_for_the_dialog_open(cx: &mut TestAppContext) {
+    let screen = slow(cx);
+    let (wb, vcx) = workbook(screen, cx);
+    vcx.dispatch_action(ScreenClipping);
+    vcx.run_until_parked();
+    vcx.dispatch_action(crate::workbook::signature_line::InsertSignatureLine);
+    vcx.executor().advance_clock(Duration::from_secs(6));
+    vcx.run_until_parked();
+    wb.read_with(vcx, |wb, _| {
+        assert!(matches!(wb.forms.dialog, Some(Form::Signature(_))));
+        assert_eq!(wb.state.drawings().count(), 0);
+    });
+    vcx.simulate_keystrokes("escape");
+    settle(vcx);
+    assert_eq!(pictures(&wb, vcx), [(40, 30)]);
+}
+
+/// A picture asked for in one workbook is not put in another.
+#[gpui::test]
+fn a_picture_is_not_put_in_another_workbook(cx: &mut TestAppContext) {
+    let folder = crate::test_folder::Folder::new("screenshot");
+    let file = folder.join("Other.xlsx");
+    let book = Book::new();
+    zcel_io::save(&book, book.first_sheet(), &file).unwrap();
+    let screen = slow(cx);
+    let (wb, vcx) = workbook(screen, cx);
+    vcx.dispatch_action(ScreenClipping);
+    vcx.run_until_parked();
+    wb.update_in(vcx, |wb, window, cx| {
+        wb.load_in_place(file.clone(), window, cx);
+    });
+    vcx.run_until_parked();
+    assert_eq!(wb.read_with(vcx, |wb, _| wb.path.clone()), Some(file));
+    vcx.executor().advance_clock(Duration::from_secs(6));
+    settle(vcx);
+    assert_eq!(pictures(&wb, vcx), []);
+    assert!(!wb.read_with(vcx, |wb, _| wb.is_dirty()));
+    assert!(notice(&wb, vcx).unwrap().contains("another workbook"));
+}

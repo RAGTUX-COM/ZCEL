@@ -692,6 +692,9 @@ impl Workbook {
                         let revision = wb.state.revision();
                         wb.state = GridState::new(book);
                         wb.final_bar_closed = false;
+                        if wb.path.as_deref() != Some(path.as_path()) {
+                            wb.books_opened += 1;
+                        }
                         // What was worked out for the book before, here
                         // and in the other windows, is by its revision.
                         wb.state.count_on_from(revision);

@@ -969,6 +969,9 @@ pub struct Workbook {
     compatibility_ui: compatibility::CompatibilityUi,
     /// The bar of a workbook marked as final was closed.
     final_bar_closed: bool,
+    /// How many files were opened in this window in the place of another
+    /// workbook.
+    books_opened: u32,
     /// The Workbook Links pane and what became of reading each link.
     links_ui: workbook_links::LinksUi,
     data_ui: data_tools::DataUi,
@@ -1159,6 +1162,7 @@ impl Workbook {
             inspect_ui: inspect::InspectUi::new(cx),
             compatibility_ui: compatibility::CompatibilityUi::new(cx),
             final_bar_closed: false,
+            books_opened: 0,
             links_ui: workbook_links::LinksUi::default(),
             data_ui: data_tools::DataUi::new(cx),
             #[cfg(test)]
