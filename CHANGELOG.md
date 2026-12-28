@@ -87,6 +87,10 @@ ordinary code changes meet the optimised build before a tag.
   Down go a screen to the side, and End followed by an arrow jumps.
   Ctrl+Shift and the wheel scroll sideways. `docs/shortcuts.md` has them
   all.
+- Dragging the edge of one of several selected columns or rows sizes them
+  all, in one undo step, and a double click fits them all; with the whole
+  sheet selected, every one. A tip shows the width or height while
+  dragging, in Excel's units and in pixels.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature

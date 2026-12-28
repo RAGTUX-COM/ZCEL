@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use zcel_core::{Axis, CellRef, ColWidth, MAX_COLS, MAX_ROWS, RowHeight};
+use zcel_core::{Axis, CellRange, CellRef, ColWidth, MAX_COLS, MAX_ROWS, RowHeight};
 
 use super::{GridState, SizeStep, metrics};
 
@@ -262,6 +262,106 @@ impl GridState {
             steps.push(shown);
         }
         self.size_changed(steps, view);
+    }
+
+    /// The areas of whole lines along `axis` that are sized together when
+    /// the edge of `line` is dragged: those selected, if `line` is one of
+    /// several. None when it is sized alone.
+    pub fn sized_with(&self, axis: Axis, line: u32) -> Option<Vec<CellRange>> {
+        if !self.line_selected(axis, line) {
+            return None;
+        }
+        let mut areas = self.areas();
+        areas.retain(|a| match axis {
+            Axis::Rows => a.is_whole_rows(),
+            Axis::Cols => a.is_whole_columns(),
+        });
+        let alone = |a: &CellRange| match axis {
+            Axis::Rows => a.rows() == 1,
+            Axis::Cols => a.cols() == 1,
+        };
+        (!areas.iter().all(alone) || areas.len() > 1).then_some(areas)
+    }
+
+    /// Runs `size`, which sizes the lines selected, on `areas` alone.
+    pub fn over_lines(&mut self, areas: Vec<CellRange>, mut size: impl FnMut(&mut Self)) {
+        // Other cells may be selected with the lines, which keep their
+        // sizes.
+        if areas.len() == self.areas().len() {
+            size(self);
+        } else {
+            self.over_these(areas, |s| {
+                size(s);
+                true
+            });
+        }
+    }
+
+    /// The end of a drag of a column's edge: every column selected with
+    /// `col` takes its width (or hides with it), in one undoable step.
+    pub fn end_col_resize(&mut self, col: u32, before: Option<ColWidth>) {
+        let Some(areas) = self.sized_with(Axis::Cols, col) else {
+            self.record_col_resize(col, before);
+            return;
+        };
+        let hidden = self.is_col_hidden(col);
+        if !hidden && self.col_width_setting(col) == before {
+            return;
+        }
+        let chars = if hidden { 0. } else { self.col_chars(col) };
+        self.book.put_col_width(self.sheet, col, before);
+        self.book
+            .set_line_hidden(self.sheet, Axis::Cols, col, false);
+        self.over_lines(areas, |s| s.set_selected_col_chars(chars));
+    }
+
+    /// [`GridState::end_col_resize`] for a row.
+    pub fn end_row_resize(&mut self, row: u32, before: Option<RowHeight>) {
+        let Some(areas) = self.sized_with(Axis::Rows, row) else {
+            self.record_row_resize(row, before);
+            return;
+        };
+        let hidden = self.is_row_hidden(row);
+        if !hidden && self.row_height_setting(row) == before {
+            return;
+        }
+        let points = if hidden {
+            0.
+        } else {
+            self.book.row_points(self.sheet, row)
+        };
+        self.book.set_row_height(self.sheet, row, before);
+        self.book
+            .set_line_hidden(self.sheet, Axis::Rows, row, false);
+        self.over_lines(areas, |s| s.set_selected_row_points(points));
+    }
+
+    /// A column's width in characters.
+    fn col_chars(&self, col: u32) -> f32 {
+        let stored = self.book.col_width(self.sheet, col);
+        stored_to_chars(
+            stored.unwrap_or_else(|| self.default_col_stored()),
+            self.digit(),
+        )
+    }
+
+    /// What Excel's tip says while an edge is dragged: the size in the
+    /// units of the dialogs and in the pixels of the screen, at 100%.
+    pub fn size_tip(&self, axis: Axis, line: u32) -> String {
+        let hidden = self.book.is_line_hidden(self.sheet, axis, line);
+        match axis {
+            Axis::Cols if hidden => "Width: 0.00 (0 pixels)".to_owned(),
+            Axis::Rows if hidden => "Height: 0.00 (0 pixels)".to_owned(),
+            Axis::Cols => {
+                let (chars, pixels) = (self.col_chars(line), self.col_px(line).round());
+                format!("Width: {chars:.2} ({pixels} pixels)")
+            }
+            Axis::Rows => {
+                let points = self.book.row_points(self.sheet, line);
+                let pixels = (metrics::height_px(points) * self.col_units().1).round();
+                format!("Height: {points:.2} ({pixels} pixels)")
+            }
+        }
     }
 
     /// The width of the sheet's columns that have none of their own, in

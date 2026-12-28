@@ -9416,6 +9416,13 @@ Exit: hands trained on Excel do not stop.
   names with them; both refuse now. Test: the selection of `A1,C3:D4`.
   Files: `zcel/src/state/navigation.rs`, `state/areas.rs`,
   the name box.
+- **S** ~~Dragging the edge of one of several selected columns or rows
+  sizes them all, a double click fits them all, and a tip says the size.~~
+  Done 2026-12-28: `GridState::end_col_resize` and `end_row_resize` in
+  `state/sizes.rs`, the tip in `workbook/line_sizes.rs`, whose tests drag
+  with the mouse: areas apart, the whole sheet, columns dragged shut, one
+  undo step. The tip's words are Excel's as they are commonly seen; they
+  were not read off a running Excel.
 - **M** D11. Quick Analysis (Ctrl+Q and the button at the corner of a
   selection): formats, charts, totals, tables and sparklines, all of
   which zcel has. After D1. Files: a new

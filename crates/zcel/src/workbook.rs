@@ -430,6 +430,7 @@ mod header_picture;
 mod insert_chart;
 mod inspect;
 mod keyboard;
+mod line_sizes;
 mod link_sources;
 mod links;
 mod menu;
@@ -1735,8 +1736,8 @@ impl Workbook {
             // Pressed and let go: what a drag hides beside it comes back.
             Drag::Drawing { .. } => self.released_drawing(cx),
             Drag::Resize { line, before, .. } => self.update(cx, |s| match (line, before) {
-                (Line::Column(col), SizeBefore::Col(before)) => s.record_col_resize(col, before),
-                (Line::Row(row), SizeBefore::Row(before)) => s.record_row_resize(row, before),
+                (Line::Column(col), SizeBefore::Col(before)) => s.end_col_resize(col, before),
+                (Line::Row(row), SizeBefore::Row(before)) => s.end_row_resize(row, before),
                 _ => {}
             }),
             _ => {}
@@ -1800,7 +1801,21 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
+        let (axis, number) = match line {
+            Line::Column(col) => (Axis::Cols, col),
+            Line::Row(row) => (Axis::Rows, row),
+        };
         if event.click_count >= 2 {
+            // One of several selected: all of them are fitted.
+            if let Some(areas) = self.state.sized_with(axis, number) {
+                self.update(cx, |s| {
+                    s.over_lines(areas, |s| match axis {
+                        Axis::Cols => commands::fit_columns(s, window),
+                        Axis::Rows => s.fit_selected_rows(),
+                    });
+                });
+                return;
+            }
             match line {
                 Line::Column(col) => {
                     let width = self.fitted_width(col, window);
@@ -1813,10 +1828,6 @@ impl Workbook {
             }
             return;
         }
-        let axis = match line {
-            Line::Column(_) => Axis::Cols,
-            Line::Row(_) => Axis::Rows,
-        };
         if !self.state.may_resize(axis) {
             self.apply(cx, |_| {});
             return;
@@ -4533,6 +4544,7 @@ impl Workbook {
         l.system_bar_search = keyboard::drawing(Part::Shell, || self.system_bar_search(window, cx));
         l.top.extend(self.window_edges(window));
         l.top.extend(layer(|| self.name_box_grip_layer(cx)));
+        l.top.extend(self.resize_tip(window, cx));
         l.top.extend(self.waiting_cover(cx));
     }
 }

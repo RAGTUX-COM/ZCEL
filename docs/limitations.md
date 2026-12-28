@@ -950,8 +950,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   (`1,000.00 €` in a column nobody has resized). Page Layout view and
   pictures of cells count columns as a screen at 100% does. A column
   narrower than 8 pixels is drawn 8 wide, though its file keeps the
-  width. Dragging a column's edge shows no tip with the width, and with
-  several columns selected sizes the one dragged; Excel sizes them all.
+  width. While several columns are sized together the one dragged follows
+  the pointer, and the others take its width when the edge is let go.
   A `<col>` in a file with no width at all hides its column in Excel and
   not in zcel; Excel writes none. A drawing stands as far into its
   column as the file says and no further than the column's edge, as in
