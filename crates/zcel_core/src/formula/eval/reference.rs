@@ -2,7 +2,7 @@
 //! CHOOSE, ROW, COLUMN, ROWS, COLUMNS, ADDRESS and ISFORMULA.
 
 use super::array::{Area, Array};
-use super::{Arg, Eval, Result, Value};
+use super::{Arg, Eval, Result, Value, spend};
 use crate::formula::{Expr, quote_sheet_name};
 use crate::{CellError, CellRange, CellRef, MAX_COLS, MAX_ROWS, SheetId, column_name};
 
@@ -176,7 +176,7 @@ impl Eval<'_> {
     /// Notes a reference worked out at run time, which the recalculation
     /// needs to know the formula reads.
     pub(super) fn resolved(&self, sheet: SheetId, range: CellRange) -> Arg {
-        self.reads.borrow_mut().push((sheet, range));
+        self.note_read(sheet, range);
         Arg::Range(sheet, range)
     }
 
@@ -231,6 +231,7 @@ impl Eval<'_> {
             "INDIRECT" => {
                 self.volatile.set(true);
                 let text = self.value(&args[0]).to_text()?;
+                spend(4 * text.len() as u64);
                 let a1 = match args.get(1) {
                     None | Some(Expr::Empty) => true,
                     Some(e) => self.value(e).to_bool()?,
@@ -245,11 +246,11 @@ impl Eval<'_> {
                     return Ok(self.resolved(sheet, range));
                 }
                 // A defined name that stands for a reference.
-                if text == rest && !rest.is_empty() {
-                    let arg = self.named(rest, |e| self.arg(e), |e| Arg::Value(Value::Error(e)));
-                    if let Arg::Range(sheet, range) = arg {
-                        return Ok(self.resolved(sheet, range));
-                    }
+                if text == rest
+                    && !rest.is_empty()
+                    && let Arg::Range(sheet, range) = self.named(rest)
+                {
+                    return Ok(self.resolved(sheet, range));
                 }
                 Err(CellError::Ref)
             }

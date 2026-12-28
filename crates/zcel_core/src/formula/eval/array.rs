@@ -4,6 +4,7 @@
 
 use std::rc::Rc;
 
+use super::meter::{self, Held};
 use super::{Arg, Eval, Result, Value};
 use crate::{CellError, CellRange, CellRef, CellValue, SheetId};
 
@@ -17,12 +18,41 @@ pub(super) struct Array {
     rows: u32,
     cols: u32,
     data: Vec<Value>,
+    /// The memory it takes, of what a formula may.
+    held: Held,
+    /// How deep the LAMBDAs among its values are nested.
+    nested: u32,
 }
+
+/// What one value of an array takes besides its text.
+const VALUE_BYTES: u64 = size_of::<Value>() as u64;
+
+/// Steps for finding one cell by its place.
+const CELL: u64 = 16;
+
+/// How many values are made between two looks at how much a formula has
+/// left.
+const STRETCH: usize = 1 << 12;
 
 impl Array {
     pub fn new(rows: u32, cols: u32, data: Vec<Value>) -> Self {
         debug_assert_eq!(data.len() as u64, u64::from(rows) * u64::from(cols));
-        Self { rows, cols, data }
+        meter::spend(4 * data.len() as u64);
+        let (mut text, mut nested) = (0, 0);
+        for v in &data {
+            match v {
+                Value::Text(t) => text += t.len() as u64,
+                Value::Lambda(f) => nested = f.nested.max(nested),
+                _ => {}
+            }
+        }
+        Self {
+            rows,
+            cols,
+            held: Held::new(data.len() as u64 * VALUE_BYTES + text),
+            nested,
+            data,
+        }
     }
 
     /// An array of `rows` by `cols` from a function of each position;
@@ -31,13 +61,36 @@ impl Array {
         if u64::from(rows) * u64::from(cols) > MAX_CELLS {
             return Err(CellError::Num);
         }
-        let mut data = Vec::with_capacity((rows * cols) as usize);
+        let count = u64::from(rows) * u64::from(cols);
+        if !meter::spend(16 * count) || !meter::holds(count * VALUE_BYTES) {
+            return Err(CellError::Num);
+        }
+        let mut data = Vec::with_capacity(count as usize);
+        // Counted anew when it is done; until then the text it has so far
+        // is memory too.
+        let mut held = Held::new(count * VALUE_BYTES);
+        let mut text = 0;
         for r in 0..rows {
             for c in 0..cols {
-                data.push(f(r, c));
+                let value = f(r, c);
+                if let Value::Text(t) = &value {
+                    text += t.len() as u64;
+                }
+                data.push(value);
+                if data.len().is_multiple_of(STRETCH) {
+                    held.add(std::mem::take(&mut text));
+                    if meter::is_out() {
+                        return Err(CellError::Num);
+                    }
+                }
             }
         }
+        drop(held);
         Ok(Self::new(rows, cols, data))
+    }
+
+    pub fn nested(&self) -> u32 {
+        self.nested
     }
 
     pub fn rows(&self) -> u32 {
@@ -102,10 +155,19 @@ pub(super) fn zip(values: &[&Value], mut f: impl FnMut(&[Value]) -> Value) -> Va
         let plain: Vec<Value> = values.iter().map(|v| (*v).clone()).collect();
         return f(&plain);
     }
+    // Each position has a copy of a single text.
+    let copied: u64 = values
+        .iter()
+        .map(|v| match v {
+            Value::Text(t) => 32 + t.len() as u64 / 16,
+            _ => 4,
+        })
+        .sum();
     let (rows, cols) = values
         .iter()
         .map(|v| shape(v))
         .fold((1, 1), |(r, c), (vr, vc)| (r.max(vr), c.max(vc)));
+    meter::spend(copied * u64::from(rows) * u64::from(cols));
     let mut cell = Vec::with_capacity(values.len());
     Array::build(rows, cols, |r, c| {
         cell.clear();
@@ -124,6 +186,19 @@ pub(super) enum Area {
 }
 
 impl Area {
+    pub fn cells(&self) -> u64 {
+        u64::from(self.rows()) * u64::from(self.cols())
+    }
+
+    /// `#NUM!` when the cells of the area are more than a formula may
+    /// read, for a function that looks at the empty ones too, or `keeps`
+    /// them all in memory.
+    pub fn read_whole(&self, keeps: bool) -> Result<()> {
+        let room = meter::affords(self.cells().saturating_mul(CELL))
+            && (!keeps || meter::holds(self.cells().saturating_mul(VALUE_BYTES)));
+        if room { Ok(()) } else { Err(CellError::Num) }
+    }
+
     pub fn rows(&self) -> u32 {
         match self {
             Self::Range(_, r) => r.rows(),
@@ -146,10 +221,11 @@ impl Area {
                 let end = CellRef::new(start.row + rows - 1, start.col + cols - 1);
                 Self::Range(*sheet, CellRange::new(start, end))
             }
-            Self::Array(a) => Self::Array(Rc::new(
-                Array::build(rows, cols, |i, j| a.get(r + i, c + j).clone())
-                    .expect("smaller than the array it is part of"),
-            )),
+            Self::Array(a) => {
+                let row = |i| (c..c + cols).map(move |j| a.get(i, j).clone());
+                let data = (r..r + rows).flat_map(row).collect();
+                Self::Array(Rc::new(Array::new(rows, cols, data)))
+            }
         }
     }
 
@@ -186,14 +262,15 @@ impl Eval<'_> {
     /// The value at `(r, c)` of an area.
     pub(super) fn area_get(&self, area: &Area, r: u32, c: u32) -> Value {
         match area {
-            Area::Range(sheet, range) => self
-                .cells
-                .value(
-                    *sheet,
-                    CellRef::new(range.start.row + r, range.start.col + c),
-                )
-                .into(),
-            Area::Array(a) => a.get(r, c).clone(),
+            Area::Range(sheet, range) => {
+                meter::spend(CELL);
+                let at = CellRef::new(range.start.row + r, range.start.col + c);
+                self.cells.value(*sheet, at).into()
+            }
+            Area::Array(a) => {
+                meter::spend(4);
+                a.get(r, c).clone()
+            }
         }
     }
 
@@ -226,7 +303,11 @@ impl Eval<'_> {
         if u64::from(range.rows()) * u64::from(range.cols()) > MAX_CELLS {
             return Err(CellError::Num);
         }
-        let mut data = vec![Value::Blank; (range.rows() * range.cols()) as usize];
+        let count = u64::from(range.rows()) * u64::from(range.cols());
+        if !meter::spend(count) || !meter::holds(count * VALUE_BYTES) {
+            return Err(CellError::Num);
+        }
+        let mut data = vec![Value::Blank; count as usize];
         let cols = range.cols();
         self.cells.for_each_cell(sheet, range, &mut |at, v| {
             let i = (at.row - range.start.row) * cols + (at.col - range.start.col);
@@ -241,7 +322,8 @@ impl Eval<'_> {
         sheet: &crate::ExternalSheet,
         range: CellRange,
     ) -> Result<Array> {
-        if u64::from(range.rows()) * u64::from(range.cols()) > MAX_CELLS {
+        let count = u64::from(range.rows()) * u64::from(range.cols());
+        if count > MAX_CELLS || !meter::spend(CELL * count) || !meter::holds(count * VALUE_BYTES) {
             return Err(CellError::Num);
         }
         let (rows, cols) = (range.rows(), range.cols());

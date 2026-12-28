@@ -1163,6 +1163,35 @@ mod tests {
         }
     }
 
+    /// The value of a name is kept while one formula is worked out, and
+    /// no longer than that.
+    #[test]
+    fn a_name_is_worked_out_anew_after_each_change() {
+        let mut book = book();
+        let s = book.first_sheet();
+        let check = |book: &Book, cell: &str, want: &str| {
+            assert_eq!(book.display(s, at(cell)).as_deref(), Some(want));
+            let mut steps = book.formula_steps(s, at(cell)).unwrap();
+            while steps.evaluate(book) {}
+            assert_eq!(steps.text(), want);
+        };
+        book.define_name("one", None, "Sheet1!$A$1").unwrap();
+        book.define_name("two", None, "one+one").unwrap();
+        book.set_input(s, at("D2"), "=two+one+two").unwrap();
+        check(&book, "D2", "25");
+        book.set_input(s, at("A1"), "6").unwrap();
+        check(&book, "D2", "30");
+        book.define_name("one", None, "Sheet1!$A$2").unwrap();
+        check(&book, "D2", "50");
+        let row = crate::LineEdit::insert(crate::Axis::Rows, 1, 1);
+        book.edit_lines(s, row).unwrap();
+        check(&book, "D3", "50");
+        book.set_input(s, at("A3"), "1").unwrap();
+        check(&book, "D3", "5");
+        book.remove_name("one", None);
+        check(&book, "D3", "#NAME?");
+    }
+
     /// Formulas thrown together from pieces, right and wrong: every one
     /// ends, and what is underlined is always a part of the text.
     #[test]

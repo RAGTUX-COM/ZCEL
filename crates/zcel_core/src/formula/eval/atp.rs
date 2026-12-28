@@ -145,6 +145,9 @@ fn amortization(
     let halves_from = years - 2. - if first == 0. { 1. } else { 0. };
     let mut n = 1.;
     while n <= period {
+        if !super::spend(4) {
+            return Err(CellError::Num);
+        }
         if value < salvage {
             return Ok(0.);
         }

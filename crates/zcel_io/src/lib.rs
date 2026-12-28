@@ -1353,6 +1353,7 @@ fn read_package_in(
     let mut later: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut formulas: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut kept_count = 0;
+    let mut on_file = Vec::new();
     // The file's values for formulas zcel may decline to work out.
     let mut results: Vec<zcel_core::FileResult> = Vec::new();
     let names_may_decline = names_may_decline(&book);
@@ -1401,6 +1402,16 @@ fn read_package_in(
                             .unwrap_or_else(|| CellValue::Text(String::new()))
                     };
                     let array = arrays.starting_at(at);
+                    if stored.is_some() {
+                        let block = array.map(|a| a.range);
+                        let block = block.filter(|a| a.rows() > 1 || a.cols() > 1);
+                        on_file.push(zcel_core::StoredValue {
+                            sheet,
+                            at,
+                            value: cached(),
+                            block: block.map(|a| (a.rows(), a.cols())),
+                        });
+                    }
                     if stored.is_some() && (names_may_decline || may_decline(&book, &src)) {
                         if array.is_some() {
                             result_at.insert(at, results.len());
@@ -1433,7 +1444,16 @@ fn read_package_in(
                 results[*i].spilled.push((at, stored.to_input()));
             }
             match stored {
-                _ if anchor.is_some() => {}
+                _ if anchor.is_some() => {
+                    if let Some(value) = stored.as_ref().and_then(cells::Stored::value) {
+                        on_file.push(zcel_core::StoredValue {
+                            sheet,
+                            at,
+                            value,
+                            block: None,
+                        });
+                    }
+                }
                 _ if picture.is_some() => {
                     book.load_picture(sheet, at, picture.expect("checked"));
                 }
@@ -1467,7 +1487,8 @@ fn read_package_in(
         archive.check()?;
     }
     later.extend(formulas);
-    book.apply_inputs(&later);
+    // A calculation that ends before its time leaves what Excel worked out.
+    book.apply_stored(&later, on_file);
     kept_count += book.keep_declined(results);
     report.kept_formulas(kept_count);
     // After the cells, so a manual-calculation file still computes once.

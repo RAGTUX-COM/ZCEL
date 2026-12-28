@@ -499,6 +499,10 @@ pub(super) fn bessel(kind: char, x: f64, order: f64) -> Option<f64> {
         return None;
     }
     let n = order.trunc() as u32;
+    // The recurrence takes a step for each order, or two.
+    if !super::spend(8 * u64::from(n)) {
+        return None;
+    }
     if matches!(kind, 'Y' | 'K') && x <= 0. {
         return None;
     }

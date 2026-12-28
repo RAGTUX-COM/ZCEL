@@ -7,7 +7,7 @@
 //! and all others the criteria's sheet.
 
 use super::criteria::Criterion;
-use super::{CellSource, evaluate_cell};
+use super::{CellSource, evaluate_cell, spend};
 use crate::formula::{RelativeFormula, replace_names};
 use crate::{CellRange, CellRef, CellValue, SheetId};
 
@@ -122,6 +122,7 @@ impl ListCriteria {
     /// Whether the record on `row` of the list's sheet passes.
     pub fn passes(&self, cells: &dyn CellSource, row: u32) -> bool {
         let holds = |test: &Test| match test {
+            _ if !spend(32) => false,
             Test::Column(col, c) => {
                 let at = CellRef::new(row, self.list.start.col + col);
                 c.matches(cells.value(self.list_sheet, at))

@@ -992,6 +992,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Security
 
+- A workbook of a few kilobytes could make zcel hang, use all the memory
+  there is or end, by what its formulas say: defined names or LAMBDAs that
+  each use the one before twice, arrays made inside arrays, text doubled
+  over and over, columns of running totals tens of thousands long, spills
+  over most of a sheet, iterative calculation asked to go round billions of
+  times, data tables of slow formulas, and functions given enormous counts.
+  A formula now has a limit to the time and memory it takes, as a whole
+  calculation has. One that goes past it keeps the value it had, or the one
+  the file has for it, and the status bar says how many formulas are not
+  finished; F9 calculates them with far more time.
 - A link to a workbook whose path names no drive (`/Reports/Sales.xlsx`)
   is taken to be on the drive zcel was started from, and asked about
   before it is read when that drive is another computer's.
@@ -1090,6 +1100,22 @@ ordinary code changes meet the optimised build before a tag.
   it whatever its paragraph says.
 - A chart whose file holds a line, a place or an angle far beyond what
   Excel sets opens at once, and no longer stops zcel.
+- Sorting, clearing or writing again a long list with thousands of lookups
+  over it no longer takes tens of gigabytes of memory: 200,000 rows by 10
+  beside 20,000 VLOOKUPs take some seconds and under 1 GB.
+- A LAMBDA may call itself 5,000 deep, about as deep as in Excel, not 200.
+- Defined names that use one another more than 32 deep give their value,
+  up to 2,048 of them, and names that each use the one before twice no
+  longer take twice as long with each.
+- Text too long for a cell is what Excel makes it: `&` ends at 32,767
+  characters, SUBSTITUTE and REPLACE give `#VALUE!`, CONCAT, TEXTJOIN and
+  ARRAYTOTEXT `#CALC!`.
+- BINOM.INV, BINOM.DIST.RANGE, NEGBINOM.DIST and HYPGEOM.DIST answer at
+  once for millions of trials, FREQUENCY and MODE for a million values, and
+  counts of 2,147,483,648 or more are `#NUM!` as in Excel.
+- Long columns of formulas that read cells by INDIRECT or OFFSET, and long
+  columns of running totals, calculate many times faster and in far less
+  memory.
 - Excel showed the form controls and embedded objects of a copied sheet
   twice when the sheet had notes and had been saved before.
 - Copy, Cut and Duplicate with only form controls, embedded objects or

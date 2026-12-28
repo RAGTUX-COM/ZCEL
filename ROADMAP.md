@@ -9124,19 +9124,18 @@ Lanes that can run at once:
 Exit: no everyday entry, sort, save or print gives something else than
 Excel does without saying so.
 
-- **M** A1. Recalculation without a list of every edge. Excel sorts
-  200,000 rows beside 20,000 VLOOKUPs over them in 9.8 s and 343 MB. zcel
-  takes memory until it is stopped (47 GB seen), because
-  `recalculate_once` stores for each changed cell all the formulas that
-  read it. Needs: changed cells taken together as ranges, so that a
-  formula waits once for the block of changed constants it reads and
-  edges are kept between formulas only; the order of evaluation and the
-  finding of cycles stay. Test: the existing tests of `calc.rs`, results
-  equal to the old walk's over random books, and a new case in
-  `zcel_io/benches/workload.rs` (clear and sort 200,000 by 10 beside
-  20,000 lookups) under 1 GB and in time that does not grow with
-  changed cells times formulas. Files: `zcel_core/src/book/calc.rs`,
-  `book/deps.rs`.
+- **M** ~~A1. Recalculation without a list of every edge.~~ Done
+  2026-12-27. Many changed cells without a formula are taken together and
+  each formula is asked once whether it reads any of them; edges are kept
+  between formulas, and past 8 million of them a formula waits for one cell
+  at a time. 200,000 rows by 10 beside 20,000 VLOOKUPs are cleared in 2 s
+  and sorted in 4 s with 757 MB at most (`sorted_list` in
+  `zcel_io/benches/workload.rs`, timed by `perf_check`; the example
+  `heap_probe` fails at 1 GB). What a calculation may take is bounded
+  (`book/budget.rs`), and a formula it does not finish keeps its value
+  (`book/unfinished.rs`). Left: a calculation cannot be stopped, and runs
+  where the window is drawn; the status bar does not say which formulas are
+  not finished.
 - **S** A2. Cells formatted as Text keep what is typed and pasted. Excel
   keeps `007`, `1-2`, `1/2`, `TRUE`, `=1+1` and a 19-digit number as text
   in a cell with the format `@`. zcel makes them 7, a date and so on; a

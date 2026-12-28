@@ -3,7 +3,9 @@
 //! iterative calculation with its limits) and the status bar's words on
 //! circular references and formulas waiting to be calculated.
 
-use gpui::{Context, Div, FocusHandle, Menu, MenuItem, Window, actions, div, prelude::*, px};
+use gpui::{
+    Context, Div, FocusHandle, Menu, MenuItem, SharedString, Window, actions, div, prelude::*, px,
+};
 use zcel_core::{CalcSettings, TextBuffer};
 
 use super::dialog_field::{column, disabled_choice, error_line, heading, row};
@@ -160,9 +162,17 @@ impl Workbook {
     }
 
     /// The status bar's word on formulas waiting while calculation is
-    /// manual, as Excel's "Calculate".
-    pub(super) fn calculate_hint(&self) -> Option<&'static str> {
-        self.state.has_pending_calculation().then_some("Calculate")
+    /// manual, as Excel's "Calculate", or on those that calculating did not
+    /// finish, whose cells show an earlier value.
+    pub(super) fn calculate_hint(&self) -> Option<SharedString> {
+        match self.state.book.unfinished_formulas() {
+            0 => self
+                .state
+                .has_pending_calculation()
+                .then(|| "Calculate".into()),
+            1 => Some("Calculate: 1 formula not finished (F9)".into()),
+            n => Some(format!("Calculate: {n} formulas not finished (F9)").into()),
+        }
     }
 
     pub(super) fn open_calc_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {

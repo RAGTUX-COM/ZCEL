@@ -16,15 +16,36 @@ fn trim(x: f64) -> f64 {
 /// Integers above this lose precision, which GCD and LCM refuse.
 const MAX_EXACT: f64 = 9_007_199_254_740_992.;
 
-/// Binomial coefficient, kept exact as long as the product is.
+/// Binomial coefficient, kept exact as long as the product is, and
+/// infinite once it is too large for a number.
 fn choose(n: f64, k: f64) -> f64 {
     let k = k.min(n - k);
     let mut result = 1f64;
     for i in 0..k as u64 {
         result = result * (n - i as f64) / (i as f64 + 1.);
+        // It only grows, up to half of `n`.
+        if result.is_infinite() {
+            break;
+        }
     }
     result.round()
 }
+
+/// The product of the whole numbers from `low` to `high`, infinite once
+/// it is too large for a number.
+fn product(low: u64, high: u64) -> f64 {
+    let mut result = 1f64;
+    for i in low..=high {
+        result *= i as f64;
+        if result.is_infinite() {
+            break;
+        }
+    }
+    result
+}
+
+/// COMBIN takes less than this many things to choose from.
+const MOST_CHOICES: f64 = 2_147_483_648.;
 
 /// `n` in Roman numerals, `form` 0 classic to 4 most concise, as ROMAN.
 fn roman(mut n: u32, form: u8) -> String {
@@ -301,6 +322,7 @@ impl Eval<'_> {
                     return Err(CellError::Num);
                 }
                 match name {
+                    "COMBIN" if n >= MOST_CHOICES => return Err(CellError::Num),
                     "COMBIN" => choose(n, k),
                     // Combinations with repetition: C(n + k - 1, k).
                     "COMBINA" => {
@@ -312,7 +334,7 @@ impl Eval<'_> {
                             choose(n + k - 1., k)
                         }
                     }
-                    "PERMUT" => ((n - k + 1.) as u64..=n as u64).map(|i| i as f64).product(),
+                    "PERMUT" => product((n - k + 1.) as u64, n as u64),
                     _ => n.powf(k),
                 }
             }
@@ -414,7 +436,11 @@ impl Eval<'_> {
                 } else if all.contains(&0.) {
                     0.
                 } else {
-                    all.into_iter().fold(1., |a, b| a / gcd(a, b) * b)
+                    let multiple = all.into_iter().try_fold(1., |a, b| {
+                        let multiple = a / gcd(a, b) * b;
+                        (multiple < MAX_EXACT).then_some(multiple)
+                    });
+                    multiple.ok_or(CellError::Num)?
                 }
             }
             "QUOTIENT" => {
@@ -426,10 +452,12 @@ impl Eval<'_> {
             }
             "RAND" => {
                 self.volatile.set(true);
+                self.drawn.set(true);
                 random()
             }
             "RANDBETWEEN" => {
                 self.volatile.set(true);
+                self.drawn.set(true);
                 let (low, high) = (num(0)?.ceil(), num(1)?.floor());
                 if low > high {
                     return Err(CellError::Num);

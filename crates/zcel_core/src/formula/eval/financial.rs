@@ -282,14 +282,19 @@ impl Eval<'_> {
                 } else {
                     let mut total = first;
                     let mut current = 0.;
-                    for p in 2..=period as u32 {
-                        current = if f64::from(p) > life {
+                    let (mut p, last) = (2, u64::from(period as u32));
+                    while p <= last {
+                        current = if p as f64 > life {
                             // The part year left over after the last full one.
                             (cost - total) * rate * (12. - month) / 12.
                         } else {
                             (cost - total) * rate
                         };
+                        // With nothing left to write off, the periods up to
+                        // the last are the same.
+                        let same = total + current == total;
                         total += current;
+                        p = if same && p < last { last } else { p + 1 };
                     }
                     current
                 }

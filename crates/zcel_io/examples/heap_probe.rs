@@ -1,14 +1,19 @@
 //! Prints how much heap a cell of each kind costs, and how many
 //! allocations of which sizes make that up, by counting what is live
 //! after building a column of them. A column of formulas is a filled
-//! column, whose copies share one tree:
+//! column, whose copies share one tree. Before that, the most memory that
+//! sorting a list beside lookups takes, which must be under 1 GB:
 //! `cargo run --release -p zcel_io --example heap_probe`.
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use zcel_core::{Book, CellRef, SheetId};
 
+#[path = "../benches/workload.rs"]
+mod workload;
+
 struct Counting;
 static LIVE: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
 static BY_SIZE: [AtomicUsize; 64] = [const { AtomicUsize::new(0) }; 64];
 fn bucket(size: usize) -> usize {
     if size <= 256 {
@@ -20,7 +25,8 @@ fn bucket(size: usize) -> usize {
 #[allow(unsafe_code)]
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        LIVE.fetch_add(l.size(), Ordering::Relaxed);
+        let live = LIVE.fetch_add(l.size(), Ordering::Relaxed) + l.size();
+        PEAK.fetch_max(live, Ordering::Relaxed);
         BY_SIZE[bucket(l.size())].fetch_add(1, Ordering::Relaxed);
         unsafe { System.alloc(l) }
     }
@@ -71,7 +77,29 @@ fn probe(name: &str, n: u32, f: impl Fn(u32) -> String) {
     drop(book);
 }
 
+/// The most memory clearing and sorting a list of 200,000 rows takes
+/// beside 20,000 lookups over it, the book itself counted. What reads what
+/// must not be written down cell by cell: that was 47 GB.
+fn sorted_list() {
+    let (mut book, edits) = workload::sorted_list(200_000, 20_000);
+    println!("an input takes {} bytes", size_of::<zcel_core::CellInput>());
+    let mb = |bytes: usize| bytes >> 20;
+    let before = LIVE.load(Ordering::Relaxed);
+    PEAK.store(before, Ordering::Relaxed);
+    for edit in &edits {
+        book.apply(edit);
+    }
+    let peak = PEAK.load(Ordering::Relaxed);
+    println!(
+        "a list sorted beside lookups: {} MB, at most {} MB",
+        mb(before),
+        mb(peak)
+    );
+    assert!(peak < 1 << 30, "more than a gigabyte");
+}
+
 fn main() {
+    sorted_list();
     let n = 50_000;
     probe("number", n, |r| format!("{}.25", r));
     probe("short text", n, |r| format!("cat{}", r % 100));
