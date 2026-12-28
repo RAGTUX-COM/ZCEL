@@ -458,6 +458,16 @@ While a book has something `left`:
   `is_modal` is true, so that no dialog opens, the root has only
   `calculating_handlers`, and the bars and panes take no press. What asks
   whether a dialog is open, and not whether commands wait, asks `is_held`;
+- keys that go somewhere or select (Go To, the corners, what a formula reads,
+  the next window) and those for the text of an entry are there too
+  (`on_excel_keys_at_once`). Ctrl+Shift+" puts in no formula's value, as it
+  would stay the earlier one; which formulas have theirs is not known before
+  all are done, since a calculation stopped early lists only what changed;
+- F4 and Ctrl+Y bring back what was undone, and repeat nothing. A repeat made
+  when it is done has a moment like an entry, and is one step however its own
+  calculation ends. Escape lets go of a heading's edge before it ends one;
+- the list of a filter does not open. One that was open stays, with its
+  ticks, until it can be taken;
 - a press on a form control is an entry in its cell, and is let through as
   one. The end of a drag of a line's edge is too, since the line has its new
   size by then, but none begins;

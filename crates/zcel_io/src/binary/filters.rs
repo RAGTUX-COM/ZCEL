@@ -13,6 +13,8 @@ pub(super) struct Filter {
     /// out for being cut short begins none, and its end is then left out
     /// too.
     open: Vec<&'static str>,
+    /// The column is filtered by an icon of Excel 2010.
+    newer: bool,
 }
 
 const COLUMN: &str = "</filterColumn>";
@@ -63,6 +65,7 @@ impl Filter {
         Self {
             out: format!(r#"<autoFilter ref="{range}">"#),
             open: Vec::new(),
+            newer: false,
         }
     }
 
@@ -81,6 +84,12 @@ impl Filter {
             163 | 164 => self.end(COLUMN),
             166 => self.end(VALUES),
             173 => self.end(CUSTOM),
+            _ => {}
+        }
+        match kind {
+            163 | 164 => self.newer = false,
+            // What programs that do not know the icons filter by.
+            172 | 174 if self.newer => return,
             _ => {}
         }
         let start = self.out.len();
@@ -132,6 +141,16 @@ impl Filter {
                     *out += &attr("iconId", icon);
                 }
                 *out += "/>";
+            }
+            // An icon of Excel 2010.
+            1181 => {
+                let set = super::model::icon_set_name(r.u32()?)?;
+                let icon = r.u32()?;
+                let _ = write!(
+                    out,
+                    r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:iconFilter iconSet="{set}" iconId="{icon}"/></mc:Choice></mc:AlternateContent>"#
+                );
+                self.newer = true;
             }
             170 => {
                 let flags = r.u8()?;

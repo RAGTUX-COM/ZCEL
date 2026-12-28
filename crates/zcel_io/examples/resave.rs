@@ -4,6 +4,7 @@
 //!     cargo run -p zcel_io --example resave -- in.xlsx out.xlsx [edit...]
 //!
 //! Edits, applied in order: `rename=Old:New`, `add=Name`, `delete=Name`,
+//! `copy=Sheet`,
 //! `set=Sheet!A1:text`, `note=Sheet!A1:text`, `picture=Sheet!A1:file.png`
 //! (a picture with its corner at the cell), `nodrawings=Sheet` (every
 //! drawing taken off the sheet), `insertrows=Sheet:3` (a blank row before
@@ -58,6 +59,11 @@ fn main() -> ExitCode {
                 .sheet_by_name(rest)
                 .ok_or_else(|| "no such sheet".to_owned())
                 .and_then(|sheet| book.remove_sheet(sheet).map_err(|e| e.to_string())),
+            "copy" => book
+                .sheet_by_name(rest)
+                .ok_or_else(|| "no such sheet".to_owned())
+                .and_then(|sheet| book.duplicate_sheet(sheet).map_err(|e| e.to_string()))
+                .map(drop),
             "set" => rest.split_once(':').map_or(Ok(()), |(at, text)| {
                 let (sheet, cell) = at.split_once('!').ok_or("Sheet!A1 expected")?;
                 let sheet = book.sheet_by_name(sheet).ok_or("no such sheet")?;

@@ -132,6 +132,7 @@ pwsh tools/oracle/windows/leftover-excel.ps1 [-Stop]    # the Excels scripts sta
 pwsh tools/oracle/windows/test-own-excel.ps1 [-Excel]   # tests what keeps the scripts from the person at the machine
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/read-smartart.ps1 -Log a.log -ScriptArgs "a.xlsx"  # the SmartArt Excel reads: layout, looks, lines and places
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/repeat.ps1 -Log a.log  # what Excel's Repeat (F4) does after each command
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\owner-file.ps1 -Log C:\scratch\owner.log -ScriptArgs:"-Dir C:\scratch\owner -Hold C:\full\path\hold_file.exe"  # Excel and zcel see that the other has a workbook open
 pwsh tools/oracle/windows/make-signature-lines.ps1 [-Check file]  # signature lines, or what Excel reads of those of a workbook
@@ -152,6 +153,8 @@ pwsh tools/oracle/windows/make-chart-styles.ps1 [-Images dir] # every Chart Styl
 pwsh tools/oracle/windows/make-chart-kinds.ps1 [-Images dir] # the same for stacked, doughnut, radar, stock and the other kinds
 pwsh tools/oracle/windows/make-chart-3d.ps1 [-Images dir] # each 3-D chart as Excel makes it, and some turned, shaped and walled otherwise
 pwsh tools/oracle/windows/make-chart-ex.ps1 [-Images dir] # waterfalls, histograms, treemaps and the other kinds of 2016
+pwsh tools/oracle/windows/make-ods-charts.ps1           # charts Excel saves as .ods and reads again, fixtures/excel-oracle/chart-ods*
+pwsh tools/oracle/windows/make-ods-charts-more.ps1      # the same of combined charts, second axes, logarithms, dates, blanks, names, closed workbooks
 pwsh tools/oracle/windows/make-chart-sheets.ps1         # a chart sheet made and an embedded chart moved to one
 pwsh tools/oracle/windows/make-chart-elements.ps1       # charts given each of Add Chart Element's elements, and one switched
 pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\chart-part-names.ps1 -Log C:\scratch\parts.log -Seconds 600  # what Excel's Chart Elements box calls the parts of each
@@ -204,6 +207,8 @@ pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types in
 pwsh tools/oracle/windows/make-cell-formats.ps1        # Excel makes cell-formats.xlsx: named styles, rarer formats, gradients, [DBNum], checkboxes
 pwsh tools/oracle/windows/make-cell-styles.ps1         # Excel makes cell-styles.xlsx: every built-in cell style; tools/cell_styles/generate.py reads them
 pwsh tools/oracle/windows/make-cf-shown.ps1            # Excel makes cf-shown.xlsx: conditional formats of every kind and, on its Shown sheet, what each cell shows under them
+pwsh tools/oracle/windows/make-date-filters.ps1       # Excel makes date-filters.xlsx: filters by groups of dates, headings without a button, sorts a sheet remembers; -Check file.xlsx applies them again and compares
+pwsh tools/oracle/windows/make-icon-filters.ps1       # Excel makes icon-filters.xlsx and .xlsb: filters by icons of Excel 2007 and 2010 and by none, and the rows each shows
 pwsh tools/oracle/windows/make-new-rules.ps1           # Excel's New Formatting Rule dialog makes new-rules.xlsx, OK pressed on four rule types; -Log lists its controls
 pwsh tools/oracle/windows/make-themes.ps1               # measures every installed theme, colour set and font pair into tools/themes/themes.tsv (then `python tools/themes/generate.py`), and makes theme-src.xlsx, theme-facet.xlsx and theme-parts.xlsx with -Out
 pwsh tools/oracle/windows/make-theme-effects.ps1 -Out dir  # the theme part Excel writes for each effect set, font set and theme (then `python tools/themes/parts.py dir`); -Check dir opens what zcel wrote

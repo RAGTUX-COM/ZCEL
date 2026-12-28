@@ -2,7 +2,7 @@
 //! column and the cells beside them, and the rest of the column filled as
 //! one undoable step ([`zcel_core::flash_fill`]).
 
-use zcel_core::{CellRange, CellRef, SheetId};
+use zcel_core::{CellInput, CellRange, CellRef, SheetId};
 
 use super::GridState;
 
@@ -57,7 +57,7 @@ impl GridState {
         if edits.is_empty() {
             return Err(NO_PATTERN);
         }
-        self.apply(edits);
+        self.apply_inputs_with(edits, None);
         Ok(())
     }
 
@@ -66,7 +66,7 @@ impl GridState {
         sheet: SheetId,
         list: CellRange,
         col: u32,
-    ) -> Option<Vec<(SheetId, CellRef, String)>> {
+    ) -> Option<Vec<(SheetId, CellRef, CellInput)>> {
         let shown = |row: u32, col: u32| {
             let at = CellRef::new(row, col);
             self.book.display(sheet, at).unwrap_or_default()
@@ -97,9 +97,12 @@ impl GridState {
             // Entered as if typed, but never as a formula.
             let formula =
                 text.starts_with(['=', '\'', '+', '-', '@']) && text.parse::<f64>().is_err();
-            let input = if formula { format!("'{text}") } else { text };
             let at = CellRef::new(row, col);
-            Some((sheet, at, self.book.placed_into(sheet, at, &input)))
+            let input = match formula {
+                true => CellInput::text(&text),
+                false => self.book.placed_into(sheet, at, &text),
+            };
+            Some((sheet, at, input))
         });
         Some(edits.collect())
     }

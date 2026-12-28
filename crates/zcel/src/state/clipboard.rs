@@ -112,6 +112,11 @@ pub enum PasteItem {
 static NEXT_CLIP_ID: AtomicU64 = AtomicU64::new(1);
 
 impl Clip {
+    /// Whether the cells were cut, not copied.
+    pub fn is_cut(&self) -> bool {
+        self.cut
+    }
+
     /// Cells from tab-separated clipboard text written by another app.
     pub fn from_text(text: &str) -> Self {
         let rows = delimited::parse(text, '\t');
@@ -465,7 +470,7 @@ impl PasteSpecial {
 }
 
 /// A computed value typed back as an input that gives it again.
-fn value_as_input(value: &CellValue) -> String {
+pub(super) fn value_as_input(value: &CellValue) -> String {
     match value {
         CellValue::Number(n) => zcel_core::fill::number_input(*n),
         CellValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
@@ -1601,9 +1606,7 @@ impl GridState {
                         _ => (*input).to_owned(),
                     };
                     let input = match special.operation {
-                        Operation::None if from_text => {
-                            CellInput::Typed(self.book.placed_into(sheet, to, &input))
-                        }
+                        Operation::None if from_text => self.book.placed_into(sheet, to, &input),
                         Operation::None => {
                             let value = shown.get(&from).copied();
                             self.book.copied_input(input, value)

@@ -653,6 +653,60 @@ pub(crate) fn apply(package: Vec<u8>, book: &Book, path: &Path) -> Result<Vec<u8
 
 const OFFICE_RELS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
+/// The package with the ranges its PivotTables read from the file it came
+/// from, `source`, said to be in the one it is saved as, `path`. Excel
+/// names a workbook's own file so when a table was made before the file
+/// had its name, and follows it on Save As.
+pub(crate) fn follow_own_file(
+    package: Vec<u8>,
+    source: Option<&Path>,
+    path: &Path,
+) -> Result<Vec<u8>, Error> {
+    let whole = |file: &Path| {
+        let name = file.file_name()?.to_string_lossy().into_owned();
+        Some(target_path(&encoded(&name), folder_of(file).as_deref()))
+    };
+    let (Some(was), Some(now)) = (source.and_then(whole), whole(path)) else {
+        return Ok(package);
+    };
+    if was == now {
+        return Ok(package);
+    }
+    let dir = source.and_then(folder_of);
+    let mut zip = ZipArchive::new(Cursor::new(package.as_slice())).map_err(zip_error)?;
+    let mut replaced: HashMap<String, Vec<u8>> = HashMap::new();
+    for part in entry_names(&mut zip)? {
+        if !part.starts_with("xl/pivotCache/_rels/") {
+            continue;
+        }
+        let Some(mut rels) = text(&mut zip, &part).and_then(|xml| Rels::parse(&xml)) else {
+            continue;
+        };
+        let mut changed = false;
+        for child in rels.children_mut() {
+            let Some((mut tag, inner)) = split_element(&child.xml) else {
+                continue;
+            };
+            let own = tag.get("TargetMode").as_deref() == Some("External")
+                && tag
+                    .get("Target")
+                    .is_some_and(|t| target_path(&t, dir.as_deref()).eq_ignore_ascii_case(&was));
+            if own {
+                tag.set("Target", escape(&targets(&now, None).main));
+                child.xml = tag.to_xml(inner);
+                changed = true;
+            }
+        }
+        if changed {
+            replaced.insert(part, rels.to_xml().into_bytes());
+        }
+    }
+    if replaced.is_empty() {
+        return Ok(package);
+    }
+    rewrite_zip(&mut zip, replaced, &HashSet::new(), Vec::new())
+}
+
 /// Whether a part may hold formulas that name a link.
 fn is_formula_part(part: &str) -> bool {
     numbers::is_xml(part)

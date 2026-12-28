@@ -142,6 +142,9 @@ impl GridState {
     /// merged cell (except across) unmerges it instead, as the toolbar
     /// buttons of other spreadsheets toggle.
     pub fn merge_cells(&mut self, kind: MergeKind) -> Result<usize, MergeError> {
+        if let Some(result) = self.repeated(move |s| s.merge_cells(kind)) {
+            return result;
+        }
         if !self.commit() {
             return Ok(0);
         }
@@ -217,7 +220,7 @@ impl GridState {
             self.book.set_style(sheet, selection, center);
         }
         self.clip = None;
-        self.apply_with(edits, Some(previous));
+        self.apply_inputs_with(edits, Some(previous));
         self.active = selection.start;
         self.anchor = selection.start;
         self.extent = selection.end;
@@ -260,6 +263,9 @@ impl GridState {
     /// Unmerges every merged cell in the selection, as one undoable step.
     /// Each keeps its value in its top-left cell.
     pub fn unmerge_cells(&mut self) {
+        if self.repeated(Self::unmerge_cells).is_some() {
+            return;
+        }
         if !self.commit() {
             return;
         }
@@ -394,6 +400,9 @@ impl GridState {
     /// [`GridState::fill_down`], saying why when merged cells keep it from
     /// filling.
     pub fn try_fill_down(&mut self) -> Result<(), MergeError> {
+        if let Some(result) = self.repeated(Self::try_fill_down) {
+            return result;
+        }
         if self.spreads() {
             return self.try_fill_areas(Self::fill_down);
         }
@@ -407,6 +416,9 @@ impl GridState {
     /// [`GridState::fill_right`], saying why when merged cells keep it from
     /// filling.
     pub fn try_fill_right(&mut self) -> Result<(), MergeError> {
+        if let Some(result) = self.repeated(Self::try_fill_right) {
+            return result;
+        }
         if self.spreads() {
             return self.try_fill_areas(Self::fill_right);
         }

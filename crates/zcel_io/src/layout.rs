@@ -9,8 +9,8 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use zcel_core::{
     AutoFilter, CellRange, CellRef, CellStyle, ColWidth, Color, ColumnFilter, Condition, Criteria,
-    DynamicKind, FilterBounds, FilterOp, Frozen, IconStyle, MAX_COLS, RowHeight, SheetCustomView,
-    SheetView, SheetVisibility, SortState,
+    DateGroup, DynamicKind, FilterBounds, FilterOp, Frozen, IconStyle, MAX_COLS, NoButton,
+    RowHeight, SheetCustomView, SheetView, SheetVisibility, SortBy, SortCondition, SortState,
 };
 
 use crate::archive::Archive;
@@ -32,6 +32,8 @@ pub struct SheetLayout {
     /// The width of the columns without one of their own
     /// (`defaultColWidth` and `baseColWidth`).
     pub default_col_width: zcel_core::DefaultColWidth,
+    /// The width of a `<col>` nobody set the width of.
+    pub plain_col_width: Option<f32>,
     /// Number format codes of cells that have one other than General.
     pub formats: Vec<(CellRef, String)>,
     /// Zero-based rows marked hidden.
@@ -122,6 +124,16 @@ pub struct SheetLayout {
     /// Colour filters by column, with the `dxfId` naming the colour and
     /// whether it is the font's; resolved into the filter by [`read_layout`].
     pub(crate) color_filters: Vec<(u32, usize, bool)>,
+    /// The same for the keys of remembered sorts by colour: whether it is
+    /// the filter's sort, which key, the format and whether it is of fonts.
+    pub(crate) color_sorts: Vec<(bool, usize, usize, bool)>,
+    /// The last sort of a block of the sheet, apart from its filter's.
+    pub sheet_sort: Option<SortState>,
+    /// Whether the reader is inside `<autoFilter>`, whose sort is its own.
+    in_filter: bool,
+    /// Inside what programs that do not know a filter are to read instead
+    /// of it (`<mc:Fallback>`), which is not what the filter is.
+    in_fallback: bool,
 }
 
 /// Layout of every worksheet, by sheet name. Returns `None` if the package
@@ -170,6 +182,7 @@ pub(crate) fn read_layout(
                 column.criteria = Some(Criteria::Color { color, font });
             }
         }
+        color_sorts(&mut layout, &dxfs);
         layouts.insert(name, layout);
     }
     Some(layouts)
@@ -572,7 +585,8 @@ fn sheet_layout(
                     layout.default_row_height = attrs
                         .get("defaultRowHeight")
                         .and_then(|h| h.parse::<f32>().ok())
-                        .filter(|h| *h > 0.);
+                        .filter(|h| *h > 0.)
+                        .map(|h| h.min(crate::line_sizes::MAX_ROW_POINTS));
                     layout.custom_default_height = col_flag(&attrs, "customHeight");
                     layout.zero_height = col_flag(&attrs, "zeroHeight");
                     layout.default_col_width = zcel_core::DefaultColWidth {
@@ -589,18 +603,27 @@ fn sheet_layout(
                 "col" => {
                     let attrs = attributes(&e);
                     // `sheetFormatPr` comes before the columns. One with an
-                    // element for another reason has the default's width.
-                    let usual = crate::outline::usual_width(layout.default_col_width);
+                    // element for another reason has the usual width.
                     // A file may give every column a width any number of
                     // times; Excel takes none that says one twice.
-                    if let Some((cols, width)) = col_widths(&attrs)
-                        && (width.custom || width.fitted || width.chars != usual)
-                        // All as wide as the default: Excel says it once.
-                        && !(cols.len() == MAX_COLS as usize
-                            && layout.default_col_width.width == Some(width.chars))
-                        && layout.widths.len() < MAX_COLS as usize
-                    {
-                        layout.widths.extend(cols.map(|col| (col, width)));
+                    if let Some((cols, width)) = col_widths(&attrs) {
+                        let default = layout.default_col_width;
+                        let sized = width.custom || width.fitted;
+                        if !sized
+                            && layout.plain_col_width.is_none()
+                            && crate::outline::is_usual_width(default, width.chars)
+                        {
+                            layout.plain_col_width = Some(width.chars);
+                        }
+                        let usual = crate::outline::usual_width(default, None);
+                        if (sized || width.chars != usual)
+                            // All as wide as the default: Excel says it once.
+                            && !(cols.len() == MAX_COLS as usize
+                                && default.width == Some(width.chars))
+                            && layout.widths.len() < MAX_COLS as usize
+                        {
+                            layout.widths.extend(cols.map(|col| (col, width)));
+                        }
                     }
                     layout.hidden_cols.extend(hidden_cols(&attrs));
                     let level = attrs
@@ -648,8 +671,8 @@ fn sheet_layout(
                         }
                     }
                 }
-                // Here on a sheet without cells: its `<sheetData/>` has no end.
-                "picture" => layout.background = relationship(&attributes(&e)),
+                // A sheet without cells: `<sheetData/>` has no end.
+                "sheetData" if !started => after_data = true,
                 // Loading reads these with the cells and leaves them out of
                 // the part; a whole worksheet part still has them.
                 "row" => {
@@ -695,6 +718,39 @@ struct OpenColumn {
     /// The comparisons of a custom filter, and whether both must hold.
     conditions: Vec<Condition>,
     and: bool,
+    /// It looks at a field of data types, which zcel does not filter by.
+    of_field: bool,
+    /// There is something in it, whether zcel reads it or not.
+    filled: bool,
+}
+
+/// Gives the remembered sorts by colour the colours of their formats.
+fn color_sorts(layout: &mut SheetLayout, dxfs: &[Option<Color>]) {
+    for (of_filter, key, dxf, font) in std::mem::take(&mut layout.color_sorts) {
+        let sort = if of_filter {
+            layout
+                .auto_filter
+                .as_mut()
+                .and_then(|f| f.sort_state.as_mut())
+        } else {
+            layout.sheet_sort.as_mut()
+        };
+        if let Some(key) = sort.and_then(|s| s.keys.get_mut(key)) {
+            let color = dxfs.get(dxf).copied().flatten();
+            key.by = SortBy::Color { color, font };
+        }
+    }
+}
+
+/// A `<dateGroupItem>`: its parts down to the level it names.
+fn date_group(attrs: &HashMap<String, String>) -> Option<DateGroup> {
+    let level = attrs.get("dateTimeGrouping")?;
+    let level = DateGroup::LEVELS.iter().position(|l| l == level)?;
+    let within = DateGroup::LEVELS[1..=level]
+        .iter()
+        .map(|part| attrs.get(*part)?.parse().ok())
+        .collect::<Option<Vec<u32>>>()?;
+    Some(DateGroup::new(attrs.get("year")?.parse().ok()?, within))
 }
 
 /// Takes in an element of `<dataConsolidate>` or `<scenarios>`.
@@ -743,19 +799,59 @@ fn read_filter(
             max: max.and_then(number),
         })
     };
+    if tag == "Fallback" {
+        layout.in_fallback = true;
+    }
+    if layout.in_fallback {
+        return;
+    }
+    let around = [
+        "filterColumn",
+        "extLst",
+        "ext",
+        "AlternateContent",
+        "Choice",
+    ];
+    if let Some(c) = column
+        && !around.contains(&tag)
+    {
+        c.filled = true;
+    }
+    if attrs.contains_key("key")
+        && let Some(c) = column
+    {
+        c.of_field = true;
+    }
     match tag {
         "autoFilter" => {
+            layout.in_filter = true;
             layout.auto_filter = attrs
                 .get("ref")
                 .and_then(|r| parse_range(r))
                 .map(AutoFilter::new);
         }
+        // Excel puts what older versions do not know, groups of dates among
+        // it, in an extension of the column: one in the other.
+        "filterColumn" if column.is_some() && !attrs.contains_key("colId") => {}
         "filterColumn" => {
             let id = attrs.get("colId").and_then(|c| c.parse::<u32>().ok());
             let first = layout.auto_filter.as_ref().map(|f| f.range.start.col);
             let col = id.zip(first).and_then(|(id, first)| first.checked_add(id));
+            if let (Some(col), Some(auto)) = (col, &mut layout.auto_filter)
+                && auto.range.contains_col(col)
+            {
+                if on("hiddenButton") {
+                    auto.buttonless.insert(col, NoButton::Hidden);
+                } else if matches!(
+                    attrs.get("showButton").map(String::as_str),
+                    Some("0" | "false")
+                ) {
+                    auto.buttonless.insert(col, NoButton::Merged);
+                }
+            }
             *column = col.map(|col| OpenColumn {
                 col,
+                // One without anything in it only says its button is hidden.
                 ..OpenColumn::default()
             });
         }
@@ -766,8 +862,18 @@ fn read_filter(
             }
         }
         "filter" => {
-            if let (Some(c), Some(value)) = (column, attrs.get("val")) {
-                c.filter.values.push(value.clone());
+            if let Some(c) = column {
+                c.filter.values.extend(attrs.get("val").cloned());
+                // Beside groups of dates Excel lists empty cells so.
+                c.filter.blanks |= on("blank");
+            }
+        }
+        "dateGroupItem" => {
+            if let Some(c) = column {
+                match date_group(attrs) {
+                    Some(group) => c.filter.dates.push(group),
+                    None => c.of_field = true,
+                }
             }
         }
         "customFilters" => {
@@ -838,27 +944,70 @@ fn read_filter(
             }
         }
         "sortState" => {
-            if let (Some(auto), Some(range)) = (
-                &mut layout.auto_filter,
-                attrs.get("ref").and_then(|r| parse_range(r)),
-            ) {
-                auto.sort_state = Some(SortState {
-                    range,
-                    keys: Vec::new(),
-                });
+            let Some(range) = attrs.get("ref").and_then(|r| parse_range(r)) else {
+                return;
+            };
+            let sort = SortState {
+                case_sensitive: on("caseSensitive"),
+                left_to_right: on("columnSort"),
+                method: attrs.get("sortMethod").filter(|m| *m != "none").cloned(),
+                ..SortState::new(range)
+            };
+            match &mut layout.auto_filter {
+                Some(auto) if layout.in_filter => auto.sort_state = Some(sort),
+                _ => layout.sheet_sort = Some(sort),
             }
         }
         "sortCondition" => {
-            if let (Some(sort), Some(range)) = (
+            let sort = match &mut layout.auto_filter {
+                Some(auto) if layout.in_filter => auto.sort_state.as_mut(),
+                _ => layout.sheet_sort.as_mut(),
+            };
+            let range = attrs.get("ref").and_then(|r| parse_range(r));
+            let (Some(sort), Some(range)) = (sort, range) else {
+                return;
+            };
+            let by = attrs.get("sortBy").map_or("value", String::as_str);
+            let font = by == "fontColor";
+            let by = match by {
+                "cellColor" | "fontColor" => SortBy::Color { color: None, font },
+                // By no icon it names no set either.
+                "icon" => match attrs.get("iconSet").map(|s| IconStyle::from_name(s)) {
+                    Some(Some(style)) => SortBy::Icon {
+                        style,
+                        index: attrs.get("iconId").and_then(|i| i.parse().ok()),
+                    },
+                    None => SortBy::Icon {
+                        style: IconStyle::Arrows3,
+                        index: None,
+                    },
+                    Some(None) => {
+                        layout.skipped_filters += 1;
+                        return;
+                    }
+                },
+                "value" => SortBy::Value,
+                _ => {
+                    layout.skipped_filters += 1;
+                    return;
+                }
+            };
+            if let SortBy::Color { .. } = by
+                && let Some(dxf) = attrs.get("dxfId").and_then(|d| d.parse().ok())
+            {
                 layout
-                    .auto_filter
-                    .as_mut()
-                    .and_then(|a| a.sort_state.as_mut()),
-                attrs.get("ref").and_then(|r| parse_range(r)),
-            ) {
-                sort.keys.push((range, on("descending")));
+                    .color_sorts
+                    .push((layout.in_filter, sort.keys.len(), dxf, font));
             }
+            sort.keys.push(SortCondition {
+                range,
+                descending: on("descending"),
+                by,
+                custom_list: attrs.get("customList").cloned(),
+            });
         }
+        // A sort by a field of data types.
+        "richSortCondition" => layout.skipped_filters += 1,
         _ => {}
     }
 }
@@ -866,7 +1015,15 @@ fn read_filter(
 /// Finishes an element of `<autoFilter>`: a column zcel could read joins
 /// the filter; one it could not is counted.
 fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<OpenColumn>) {
-    if tag != "filterColumn" {
+    // A table's sort stands beside its filter and is the filter's all the
+    // same: `table_filter` says so.
+    if tag == "autoFilter" {
+        layout.in_filter = false;
+    }
+    if tag == "Fallback" {
+        layout.in_fallback = false;
+    }
+    if tag != "filterColumn" || layout.in_fallback {
         return;
     }
     let Some(mut c) = column.take() else {
@@ -879,8 +1036,14 @@ fn end_filter(tag: &str, layout: &mut SheetLayout, column: &mut Option<OpenColum
             and: c.and,
         });
     }
-    if !c.known {
-        layout.skipped_filters += 1;
+    if !c.known || c.of_field {
+        let shows_all = layout
+            .auto_filter
+            .as_ref()
+            .is_some_and(|f| f.buttonless.contains_key(&c.col));
+        if c.of_field || c.filled || !shows_all {
+            layout.skipped_filters += 1;
+        }
         return;
     }
     if let Some(auto) = &mut layout.auto_filter
@@ -985,6 +1148,15 @@ pub(crate) fn table_filter(xml: &str, dxfs: &[Option<Color>]) -> Option<AutoFilt
             _ => {}
         }
     }
+    if let Some(sort) = layout.sheet_sort.take()
+        && let Some(filter) = &mut layout.auto_filter
+    {
+        filter.sort_state = Some(sort);
+        for (of_filter, ..) in &mut layout.color_sorts {
+            *of_filter = true;
+        }
+    }
+    color_sorts(&mut layout, dxfs);
     let mut filter = layout.auto_filter?;
     for (col, dxf, font) in layout.color_filters {
         let color = dxfs.get(dxf).copied().flatten();
@@ -1073,7 +1245,7 @@ fn col_span(col: &HashMap<String, String>) -> Option<std::ops::Range<u32>> {
 fn col_widths(col: &HashMap<String, String>) -> Option<(std::ops::Range<u32>, ColWidth)> {
     let width = col.get("width").and_then(|v| v.parse::<f32>().ok())?;
     let width = ColWidth {
-        chars: width,
+        chars: width.clamp(0., crate::line_sizes::MAX_COL_CHARS),
         fitted: col_flag(col, "bestFit"),
         custom: col_flag(col, "customWidth"),
     };
@@ -1136,6 +1308,19 @@ mod tests {
         assert_eq!(builtin_format(23), None, "general");
         assert_eq!(shows(12, 0.5), " 1/2");
         assert_eq!(shows(13, 1.25), "1  1/4 ");
+    }
+
+    #[test]
+    fn a_sort_by_a_field_of_a_data_type_is_counted() {
+        let sheet = |sort: &str| {
+            let xml = format!(
+                r#"<worksheet><sheetData></sheetData><autoFilter ref="A1:B9"><sortState ref="A2:B9">{sort}</sortState></autoFilter></worksheet>"#
+            );
+            sheet_layout(xml.as_bytes(), &[], &[]).skipped_filters
+        };
+        assert_eq!(sheet(r#"<sortCondition ref="A2:A9"/>"#), 0);
+        let rich = r#"<xlrd2:richSortCondition ref="A2:A9" richSortKey="Price"/>"#;
+        assert_eq!(sheet(rich), 1);
     }
 
     #[test]
@@ -1361,6 +1546,7 @@ mod tests {
                 (
                     1,
                     ColumnFilter {
+                        dates: Vec::new(),
                         values: vec!["East".into(), "North & up".into()],
                         blanks: true,
                         criteria: None,
@@ -1370,6 +1556,7 @@ mod tests {
                 (
                     2,
                     ColumnFilter {
+                        dates: Vec::new(),
                         values: vec!["7".into()],
                         blanks: false,
                         criteria: None,

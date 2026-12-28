@@ -7,7 +7,6 @@ use std::collections::HashSet;
 
 use super::pivot_hand::label_in;
 use super::pivots::{PivotDim, PivotLine, PivotTable, is_pivot_item};
-use super::rich::text_input;
 use super::{Book, CellInput, TableError};
 use crate::formula::{PivotBody, pivot_data_formula, quote_sheet_name};
 use crate::{CellRange, CellRef, CellValue, DateSystem, NumberFormat, SheetId};
@@ -244,11 +243,11 @@ impl Book {
                             format: None,
                         }
                     }
-                    Some(CellValue::Text(text)) => CellInput::Typed(text_input(text)),
+                    Some(CellValue::Text(text)) => CellInput::text(text),
                     // The source's names are text in a table's headings.
-                    Some(_) if r == 0 => CellInput::Typed(text_input(
-                        &self.display(details.sheet, was).unwrap_or_default(),
-                    )),
+                    Some(_) if r == 0 => {
+                        CellInput::text(&self.display(details.sheet, was).unwrap_or_default())
+                    }
                     Some(value) => CellInput::Typed(value.to_string()),
                 };
                 inputs.push((sheet, at, input));

@@ -111,6 +111,8 @@ pub struct Document {
     custom_lists: Vec<Vec<String>>,
     /// Which links to other workbooks may be read.
     links: super::book_links::LinkReads,
+    /// What F4 repeats, whichever window did it, and the steps made.
+    repeats: (super::repeat::Repeats, u64),
 }
 
 impl GridState {
@@ -138,6 +140,7 @@ impl GridState {
             clip: self.clip.clone(),
             custom_lists: self.custom_lists.clone(),
             links: self.link_reads.shared(),
+            repeats: self.repeats_shared(),
         }
     }
 
@@ -162,9 +165,12 @@ impl GridState {
         self.clip = doc.clip;
         self.custom_lists = doc.custom_lists;
         self.link_reads.adopt(doc.links);
+        (self.repeats, self.steps_made) = doc.repeats;
         self.views
             .retain(|sheet, _| self.book.contains_sheet(*sheet));
         self.fitted
+            .retain(|sheet, _| self.book.contains_sheet(*sheet));
+        self.settled
             .retain(|sheet, _| self.book.contains_sheet(*sheet));
         let shown = self.book.contains_sheet(self.sheet)
             && self.book.sheet_visibility(self.sheet) == zcel_core::SheetVisibility::Visible;

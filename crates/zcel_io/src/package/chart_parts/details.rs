@@ -4,6 +4,7 @@
 //! them and the chart keeps stays as the file wrote it.
 
 use std::collections::HashSet;
+use std::fmt::Write;
 
 use zcel_core::chart::{
     Chart, DataLabels, Datum, ErrorAmount, ErrorBars, LabelField, LabelPiece, LabelPos, Plot,
@@ -42,6 +43,10 @@ fn labels(chart: &Chart, kind: &PlotKind, s: &Series) -> Option<DataLabels> {
     labels.position = labels
         .position
         .filter(|p| label_positions(kind, chart.view.is_some()).contains(&position_name(*p)));
+    // Where in the file its cells are named says nothing of them.
+    if let Some(cells) = &mut labels.cells {
+        cells.slot = None;
+    }
     Some(labels)
 }
 
@@ -443,47 +448,130 @@ fn write_words(kids: &mut Vec<Child>, labels: &DataLabels, of: &Labelled<'_>, ct
         !one
     });
     single.sort_by_key(|k| k.0);
+    let mut single = single.into_iter().peekable();
+    // One that the file has nothing of and that says what cells do, which
+    // is the same for each point but for its number.
+    let mut plain: Option<Numbered> = None;
     for p in points {
+        while let Some((_, before)) = single.next_if(|k| k.0 < Some(p)) {
+            kids.push(before);
+        }
         let own = of_point(&labels.own, p);
-        let at = single.binary_search_by_key(&Some(p), |k| k.0);
+        let there = single.next_if(|k| k.0 == Some(p)).map(|k| k.1);
         let wanted = own.or(from_cells.then_some(&all));
         // What the file says stays as it is when it says that still.
         if own.is_some() && own == own_was(p) {
+            kids.extend(there);
             continue;
         }
-        let at = match (at, wanted) {
-            (Ok(at), _) => at,
-            (Err(_), None) => continue,
-            (Err(at), Some(_)) => {
-                single.insert(at, (Some(p), super::formats::new_label(&all_kids, p)));
-                at
-            }
+        if there.is_none() && wanted.is_none() {
+            continue;
+        }
+        let made = |point: u32| {
+            let label = super::formats::new_label(&all_kids, point);
+            told(label, (wanted, own.is_none()), of, point, ctx)
         };
-        let mut parts = children(&single[at].1.xml);
-        let old = find(&parts, "tx").map(|i| parts.remove(i));
-        if old.is_none() && wanted.is_none() {
-            continue;
+        kids.extend(match there {
+            Some(label) => told(label, (wanted, own.is_none()), of, p, ctx),
+            None if own.is_none() => {
+                if plain.is_none() {
+                    plain = made(Numbered::POINT).map(|label| Numbered::new(&label));
+                }
+                plain.as_ref().map(|label| label.of(p))
+            }
+            None => made(p),
+        });
+    }
+    kids.extend(single.map(|k| k.1));
+    kids.append(&mut all_kids);
+}
+
+/// A label that is written for one point after another.
+struct Numbered {
+    name: String,
+    /// What stands before, between and after the point's number, and
+    /// whether the number before the piece is part of an id.
+    pieces: Vec<(bool, String)>,
+}
+
+impl Numbered {
+    /// The point it is made for, whose number is looked for in it.
+    const POINT: u32 = 0xFEED_BEEF;
+
+    fn new(label: &Child) -> Self {
+        // As it is written in `idx` and in the ids of `rich`.
+        let index = format!(r#"val="{}""#, Self::POINT);
+        let id = format!("-0000{:08X}}}", Self::POINT);
+        let mut pieces = Vec::new();
+        let mut rest = label.xml.as_str();
+        let mut in_id = false;
+        loop {
+            let next = [(&index, false), (&id, true)]
+                .into_iter()
+                .filter_map(|(what, is_id)| Some((rest.find(what)?, what.len(), is_id)))
+                .min();
+            let Some((at, long, is_id)) = next else {
+                pieces.push((in_id, rest.to_owned()));
+                break;
+            };
+            pieces.push((in_id, rest[..at].to_owned()));
+            in_id = is_id;
+            rest = &rest[at + long..];
         }
-        if let Some(pieces) = wanted {
-            let old = old.as_ref().map(|k| k.xml.as_str());
-            let tx = ctx.el("c:tx", rich(pieces, old, of, p));
-            let to = after(&parts, &["idx", "layout"], 1);
-            parts.insert(to, tx);
-        }
-        say_cells(&mut parts, wanted.map(|_| own.is_none()), true, ctx);
-        // One left with nothing but what the others say is one of them.
-        let bare = wanted.is_none()
-            && !["layout", "spPr", "txPr"]
-                .iter()
-                .any(|name| find(&parts, name).is_some());
-        match rebuilt(&single[at].1.xml, &parts) {
-            _ if bare => _ = single.remove(at),
-            Some(xml) => single[at].1.xml = xml,
-            None => {}
+        Self {
+            name: label.name.clone(),
+            pieces,
         }
     }
-    kids.extend(single.into_iter().map(|k| k.1));
-    kids.append(&mut all_kids);
+
+    fn of(&self, point: u32) -> Child {
+        let mut xml = String::new();
+        for (n, (in_id, piece)) in self.pieces.iter().enumerate() {
+            let _ = match (n, in_id) {
+                (0, _) => Ok(()),
+                (_, true) => write!(xml, "-0000{point:08X}}}"),
+                (_, false) => write!(xml, r#"val="{point}""#),
+            };
+            xml += piece;
+        }
+        super::child(&self.name, xml)
+    }
+}
+
+/// `label`, that of `point`, saying the pieces `wanted`, or what the others
+/// say, and whether that is what cells do; `None` for one that is then one
+/// of the others.
+fn told(
+    mut label: Child,
+    (wanted, by_cells): (Option<&Vec<LabelPiece>>, bool),
+    of: &Labelled<'_>,
+    point: u32,
+    ctx: &Ctx<'_>,
+) -> Option<Child> {
+    let mut parts = children(&label.xml);
+    let old = find(&parts, "tx").map(|i| parts.remove(i));
+    if old.is_none() && wanted.is_none() {
+        return Some(label);
+    }
+    if let Some(pieces) = wanted {
+        let old = old.as_ref().map(|k| k.xml.as_str());
+        let tx = ctx.el("c:tx", rich(pieces, old, of, point));
+        let to = after(&parts, &["idx", "layout"], 1);
+        parts.insert(to, tx);
+    }
+    say_cells(&mut parts, wanted.map(|_| by_cells), true, ctx);
+    // One left with nothing but what the others say is one of them.
+    let bare = wanted.is_none()
+        && !["layout", "spPr", "txPr"]
+            .iter()
+            .any(|name| find(&parts, name).is_some());
+    if bare {
+        return None;
+    }
+    if let Some(xml) = rebuilt(&label.xml, &parts) {
+        label.xml = xml;
+    }
+    Some(label)
 }
 
 /// The cells the labels of a series say, written among the `kids` of its
@@ -508,14 +596,16 @@ fn write_cells(kids: &mut Vec<Child>, labels: Option<&DataLabels>, ctx: &Ctx<'_>
                 Some(format!(r#"<c:pt idx="{i}"><c:v>{text}</c:v></c:pt>"#))
             })
             .collect();
-        let xml = format!(
-            concat!(
-                "<c15:datalabelsRange><c15:f>{}</c15:f><c15:dlblRangeCache>",
-                r#"<c:ptCount val="{}"/>{}</c15:dlblRangeCache></c15:datalabelsRange>"#
+        // Excel does not open a workbook where it is of no cells.
+        let cache = match cells.cached.len() {
+            0 => String::new(),
+            count => format!(
+                r#"<c15:dlblRangeCache><c:ptCount val="{count}"/>{points}</c15:dlblRangeCache>"#
             ),
-            esc(formula),
-            cells.cached.len(),
-            points
+        };
+        let xml = format!(
+            "<c15:datalabelsRange><c15:f>{}</c15:f>{cache}</c15:datalabelsRange>",
+            esc(formula)
         );
         inner.push(ctx.el("c15:datalabelsRange", xml));
     });

@@ -343,6 +343,16 @@ pub(super) fn check_mark_sized(checked: bool, disabled: bool, side: f32) -> Div 
         })
 }
 
+/// The box of a checkbox that stands for several, some of them ticked.
+pub(super) fn part_mark() -> Div {
+    check_mark(false, false).child(
+        div()
+            .size(px(MARK - 6.))
+            .radius_small()
+            .bg(colors::brand_bg()),
+    )
+}
+
 /// The circle of a radio button, with its dot when `chosen`.
 pub(super) fn radio_mark(chosen: bool, disabled: bool) -> Div {
     let line = if disabled {

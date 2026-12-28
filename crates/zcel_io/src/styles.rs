@@ -24,6 +24,37 @@ use crate::Error;
 use crate::layout::attributes;
 use crate::package::{Doc, Tag, children, local, split_element};
 
+/// The cell formats of a package, by their numbers, that say the entry was
+/// typed after an apostrophe (`quotePrefix`).
+pub(crate) fn quoted_formats(archive: &crate::archive::Archive) -> HashSet<usize> {
+    let mut quoted = HashSet::new();
+    let xml = archive.read_entry("xl/styles.xml").unwrap_or_default();
+    if !xml.contains("quotePrefix") {
+        return quoted;
+    }
+    let mut reader = Reader::from_str(&xml);
+    let mut formats = None;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "cellXfs" => formats = Some(0),
+            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "xf" => {
+                let Some(n) = &mut formats else { continue };
+                let attrs = attributes(&e);
+                if matches!(
+                    attrs.get("quotePrefix").map(String::as_str),
+                    Some("1" | "true")
+                ) {
+                    quoted.insert(*n);
+                }
+                *n += 1;
+            }
+            Ok(Event::End(e)) if e.local_name().as_ref() == "cellXfs" => return quoted,
+            Ok(Event::Eof) | Err(_) => return quoted,
+            _ => {}
+        }
+    }
+}
+
 mod named;
 pub(crate) mod number_codes;
 pub(crate) use named::read as named_styles;

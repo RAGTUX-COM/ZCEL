@@ -24,6 +24,9 @@ param(
     [Parameter(ValueFromRemainingArguments)] [string[]] $Files
 )
 . "$PSScriptRoot\own-excel.ps1"
+# Excel turns calls away while it still works on what it opened, a
+# PivotTable to refresh for one: that says nothing of the file.
+. "$PSScriptRoot\retry-busy.ps1"
 
 # What Excel took out of the file in a repair since then, from the log it
 # writes into the temporary folder, which is removed: it is this check's.
@@ -58,7 +61,8 @@ function Open-File([string] $f, [int] $load) {
         $wb = [object].InvokeMember('Open', [Reflection.BindingFlags]::InvokeMethod, $null, $x.Workbooks,
             [object[]] @($with.Values), $null, [Globalization.CultureInfo] 'en-US', [string[]] @($with.Keys))
         if (-not $wb) { throw 'Open returned no workbook' }
-        $wb.Close($false)
+        # What goes wrong now is not the opening of the file.
+        try { $wb.Close($false) } catch { Write-Verbose "Close: $($_.Exception.Message)" }
         [pscustomobject]@{ Verdict = 'CLEAN'; Said = '' }
     } catch {
         $said = $_.Exception.GetBaseException().Message
@@ -81,7 +85,8 @@ function Check([string] $f) {
         $repaired = Open-File $f 1
         $log = @(Read-RepairLog $f $since)
         if ($repaired.Verdict -eq 'CLEAN') {
-            $c = [pscustomobject]@{ Verdict = 'REPAIRED'; Said = $log }
+            # Why it did not open first, beside what the repair took out.
+            $c = [pscustomobject]@{ Verdict = 'REPAIRED'; Said = @($c.Said) + $log }
         }
     }
     $c

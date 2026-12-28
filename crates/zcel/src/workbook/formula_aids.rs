@@ -9,7 +9,7 @@ use gpui::{
     prelude::*, px,
 };
 
-use super::{CONTEXT, Workbook, colors};
+use super::{TEXT_CONTEXT, Workbook, colors};
 use crate::state::{Completion, GridState};
 use crate::workbook::tokens::{self, TokenStyle};
 
@@ -20,7 +20,7 @@ const LIST_MAX_ITEMS: usize = 8;
 const LIST_W: f32 = 200.;
 
 pub(super) fn key_bindings() -> Vec<KeyBinding> {
-    vec![KeyBinding::new("f4", ToggleAbsolute, Some(CONTEXT))]
+    vec![KeyBinding::new("f4", ToggleAbsolute, Some(TEXT_CONTEXT))]
 }
 
 /// The function names offered for the prefix being typed, and which

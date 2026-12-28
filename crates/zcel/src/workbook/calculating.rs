@@ -676,6 +676,307 @@ mod tests {
         assert_eq!(act(vcx), (0, true));
     }
 
+    fn select(wb: &Entity<Workbook>, vcx: &mut VisualTestContext, cell: &str) {
+        wb.update(vcx, |wb, cx| {
+            wb.update_at_once(cx, |s| s.select(at(cell), false));
+        });
+    }
+
+    fn steps(wb: &Entity<Workbook>, vcx: &VisualTestContext) -> u64 {
+        wb.read_with(vcx, |wb, _| wb.state.steps_made())
+    }
+
+    /// F4 waits for a calculation, may start one, and is one step however
+    /// that one ends. What was undone comes back at once.
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn a_command_is_repeated_once_it_is_done(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        for input in ["5", "=A1*2", "7", "=A3*2", "9", "=A5*2"] {
+            enter(vcx, input);
+            pass(vcx, HELD * 2);
+        }
+        select(&wb, vcx, "A1");
+        vcx.simulate_keystrokes("delete");
+        assert!(calculates(&wb, vcx));
+        let made = steps(&wb, vcx);
+        select(&wb, vcx, "A3");
+        vcx.simulate_keystrokes("f4 ctrl-y");
+        assert_eq!(steps(&wb, vcx), made);
+        assert_eq!(shown(&wb, vcx, "A3"), "7");
+        pass(vcx, HELD * 2);
+        vcx.simulate_keystrokes("f4");
+        assert_eq!(steps(&wb, vcx), made + 1);
+        assert_eq!(shown(&wb, vcx, "A3"), "");
+        assert!(calculates(&wb, vcx));
+        // Stopped, it is the command to repeat all the same.
+        vcx.simulate_keystrokes("escape");
+        pass(vcx, HELD * 2);
+        assert_eq!(shown(&wb, vcx, "A4"), "14");
+        select(&wb, vcx, "A5");
+        vcx.simulate_keystrokes("f4");
+        assert_eq!(steps(&wb, vcx), made + 2);
+        pass(vcx, HELD * 2);
+        assert_eq!(shown(&wb, vcx, "A4"), "0");
+        assert_eq!(shown(&wb, vcx, "A6"), "0");
+        // Each is undone by itself.
+        vcx.simulate_keystrokes("ctrl-z");
+        assert_eq!(shown(&wb, vcx, "A5"), "9");
+        assert_eq!(shown(&wb, vcx, "A3"), "");
+        assert!(calculates(&wb, vcx));
+        vcx.simulate_keystrokes("ctrl-y");
+        assert_eq!(shown(&wb, vcx, "A5"), "");
+        vcx.simulate_keystrokes("ctrl-z ctrl-z");
+        assert_eq!(shown(&wb, vcx, "A3"), "7");
+        pass(vcx, HELD * 3);
+        assert_eq!(shown(&wb, vcx, "A4"), "14");
+        assert_eq!(shown(&wb, vcx, "A6"), "18");
+    }
+
+    /// Escape is for the edge held first.
+    #[gpui::test]
+    fn escape_lets_go_of_an_edge_before_it_ends_one(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        pass(vcx, HELD * 2);
+        let width = |vcx: &VisualTestContext| wb.read_with(vcx, |wb, _| wb.state.col_width(0));
+        let before = width(vcx);
+        wb.update_in(vcx, |wb, window, cx| {
+            let press = gpui::MouseDownEvent {
+                position: gpui::point(gpui::px(100.), gpui::px(0.)),
+                click_count: 1,
+                ..Default::default()
+            };
+            wb.resize_mouse_down(super::super::Line::Column(0), &press, window, cx);
+            wb.update_at_once(cx, |s| {
+                s.type_text("=A1*2");
+                s.confirm(true);
+            });
+            let moved = gpui::MouseMoveEvent {
+                position: gpui::point(gpui::px(150.), gpui::px(0.)),
+                pressed_button: Some(gpui::MouseButton::Left),
+                ..Default::default()
+            };
+            wb.on_mouse_move(&moved, window, cx);
+        });
+        assert_eq!(width(vcx), before + 50.);
+        assert!(calculates(&wb, vcx));
+        let made = steps(&wb, vcx);
+        vcx.simulate_keystrokes("escape");
+        assert_eq!(width(vcx), before);
+        assert_eq!(steps(&wb, vcx), made);
+        assert!(calculates(&wb, vcx));
+        vcx.simulate_keystrokes("escape");
+        pass(vcx, HELD * 2);
+        assert!(!calculates(&wb, vcx));
+        assert_eq!(hint(&wb, vcx).as_deref(), Some("Calculate"));
+    }
+
+    /// Going somewhere and selecting change nothing.
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn one_looks_about_with_excels_keys_meanwhile(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        pass(vcx, HELD * 2);
+        enter(vcx, "=A1*2");
+        assert!(calculates(&wb, vcx));
+        let revision = |vcx: &VisualTestContext| wb.read_with(vcx, |wb, _| wb.state.revision());
+        let before = revision(vcx);
+        let active =
+            |vcx: &VisualTestContext| wb.read_with(vcx, |wb, _| wb.state.active().to_string());
+        select(&wb, vcx, "A1");
+        vcx.simulate_keystrokes("ctrl-]");
+        assert_eq!(active(vcx), "A2");
+        vcx.simulate_keystrokes("ctrl-[");
+        assert_eq!(active(vcx), "A1");
+        vcx.simulate_keystrokes("shift-down ctrl-.");
+        assert_eq!(active(vcx), "A2");
+        vcx.simulate_keystrokes("shift-backspace");
+        assert!(wb.read_with(vcx, |wb, _| wb.state.selection().is_single()));
+        vcx.simulate_keystrokes("f5");
+        vcx.run_until_parked();
+        assert!(wb.read_with(vcx, |wb, _| wb.go_to_ui.dialog.is_some()));
+        vcx.simulate_input("C7,D9");
+        vcx.simulate_keystrokes("enter");
+        assert_eq!(active(vcx), "C7");
+        assert!(wb.read_with(vcx, |wb, _| wb.state.several_areas()));
+        // These change cells, or open what does.
+        vcx.simulate_keystrokes("ctrl-shift-3 ctrl--");
+        assert!(wb.read_with(vcx, |wb, _| !wb.modal_dialog_open()));
+        assert_eq!(revision(vcx), before);
+        assert!(calculates(&wb, vcx));
+        pass(vcx, HELD * 2);
+        assert_eq!(shown(&wb, vcx, "A2"), "10");
+    }
+
+    /// Go To takes an entry in progress, and what that starts goes on
+    /// beside the window.
+    #[gpui::test]
+    fn go_to_takes_an_entry_first(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        pass(vcx, HELD * 2);
+        vcx.simulate_input("=A1*2");
+        vcx.dispatch_action(super::super::GoTo);
+        assert!(wb.read_with(vcx, |wb, _| wb.go_to_ui.dialog.is_some()));
+        assert!(calculates(&wb, vcx));
+        pass(vcx, HELD * 2);
+        assert_eq!(shown(&wb, vcx, "A2"), "10");
+    }
+
+    /// Ctrl+' puts in a formula, which is there. A value that is still to
+    /// be worked out is not put in as it was.
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn the_cell_above_gives_no_earlier_value(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        pass(vcx, HELD * 2);
+        enter(vcx, "=A1*2");
+        pass(vcx, HELD * 2);
+        select(&wb, vcx, "A1");
+        enter(vcx, "6");
+        assert!(calculates(&wb, vcx));
+        let text = |vcx: &VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let editor = wb.state.editor()?;
+                Some(editor.buffer.text().to_owned())
+            })
+        };
+        select(&wb, vcx, "A3");
+        vcx.simulate_keystrokes("ctrl-'");
+        assert_eq!(text(vcx).as_deref(), Some("=A1*2"));
+        vcx.simulate_keystrokes("escape");
+        // In an entry, and where it would begin one.
+        vcx.simulate_input("=1+");
+        vcx.simulate_keystrokes("ctrl-shift-'");
+        assert_eq!(text(vcx).as_deref(), Some("=1+"));
+        let said = wb.read_with(vcx, |wb, _| wb.notice.as_ref().map(|n| n.text.clone()));
+        assert_eq!(
+            said.as_deref(),
+            Some("The cell above is still being calculated.")
+        );
+        vcx.simulate_keystrokes("escape");
+        assert!(calculates(&wb, vcx));
+        vcx.simulate_keystrokes("ctrl-shift-'");
+        assert_eq!(text(vcx), None);
+        pass(vcx, HELD * 3);
+        vcx.simulate_keystrokes("ctrl-shift-'");
+        assert_eq!(text(vcx).as_deref(), Some("12"));
+    }
+
+    /// Ctrl+A right of a function's name is for its arguments, whose
+    /// dialog waits: the formula is not selected, to be typed over.
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn ctrl_a_after_a_function_leaves_the_formula(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        enter(vcx, "5");
+        pass(vcx, HELD * 2);
+        enter(vcx, "=A1*2");
+        assert!(calculates(&wb, vcx));
+        vcx.simulate_input("=SUM(");
+        vcx.simulate_keystrokes("ctrl-a");
+        vcx.simulate_input("A1");
+        let text = wb.read_with(vcx, |wb, _| {
+            wb.state.editor().unwrap().buffer.text().to_owned()
+        });
+        assert_eq!(text, "=SUM(A1");
+    }
+
+    /// Its list is of values, and what is hidden goes by them.
+    #[gpui::test]
+    fn the_list_of_a_filter_waits_for_it(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        for input in ["Date", "2024-01-05", "=A2+400"] {
+            enter(vcx, input);
+            pass(vcx, HELD * 2);
+        }
+        select(&wb, vcx, "A1");
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| s.toggle_filter().unwrap());
+        });
+        let change = |vcx: &mut VisualTestContext, date: &str| {
+            wb.update(vcx, |wb, cx| {
+                wb.update_at_once(cx, |s| s.set_cell(at("A2"), date).unwrap());
+            });
+            assert!(calculates(&wb, vcx));
+        };
+        let press = |vcx: &mut VisualTestContext| {
+            wb.update_in(vcx, |wb, window, cx| {
+                wb.open_filter_menu_at_active(window, cx);
+                wb.filter_menu.is_some()
+            })
+        };
+        change(vcx, "2025-01-05");
+        assert!(!press(vcx));
+        pass(vcx, HELD * 2);
+        assert!(press(vcx));
+        // One that begins under the open list: Enter waits, and the list
+        // stays with its ticks.
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("down down space");
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                let run = CalcRun::lasting(Duration::ZERO);
+                run.watch(|| s.set_cell(at("A2"), "2025-01-06").unwrap());
+            });
+        });
+        assert!(calculates(&wb, vcx));
+        vcx.simulate_keystrokes("enter");
+        let menu = |vcx: &VisualTestContext| wb.read_with(vcx, |wb, _| wb.filter_menu.is_some());
+        assert!(menu(vcx));
+        pass(vcx, HELD * 2);
+        assert!(!calculates(&wb, vcx));
+        vcx.simulate_keystrokes("enter");
+        assert!(!menu(vcx));
+        let hidden = wb.read_with(vcx, |wb, _| [1, 2].map(|r| wb.state.is_row_hidden(r)));
+        assert_eq!(hidden, [false, true]);
+    }
+
+    /// Whole lines by Excel's keys are put in as by the command: at once,
+    /// and what reads them after it.
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn lines_go_in_by_keys_and_are_calculated_beside(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx);
+        for input in ["5", "=SUM(A1:A1)", "=ROW()"] {
+            enter(vcx, input);
+            pass(vcx, HELD * 2);
+        }
+        select(&wb, vcx, "A2");
+        vcx.simulate_keystrokes("shift-space ctrl-shift-=");
+        assert!(calculates(&wb, vcx));
+        assert_eq!(shown(&wb, vcx, "A2"), "");
+        // The next waits.
+        vcx.simulate_keystrokes("ctrl-shift-=");
+        assert_eq!(shown(&wb, vcx, "A3"), "5");
+        pass(vcx, HELD * 2);
+        assert_eq!(shown(&wb, vcx, "A4"), "4");
+        assert_eq!(shown(&wb, vcx, "A5"), "");
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn ctrl_tab_goes_to_the_next_window_meanwhile(cx: &mut TestAppContext) {
+        let (one, vcx) = open(cx);
+        enter(vcx, "5");
+        pass(vcx, HELD);
+        let first = vcx.update(|window, _| window.window_handle());
+        vcx.dispatch_action(NewWindowOnBook);
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        let active = |vcx: &mut VisualTestContext| vcx.update(|_, cx| cx.active_window());
+        assert_eq!(active(vcx), Some(first));
+        enter(vcx, "=A1*2");
+        assert!(calculates(&one, vcx));
+        vcx.simulate_keystrokes("ctrl-tab");
+        vcx.run_until_parked();
+        assert_ne!(active(vcx), Some(first));
+        assert!(calculates(&one, vcx));
+    }
+
     /// Whole lines, and cells one by one with Ctrl.
     #[gpui::test]
     fn cells_are_selected_with_the_mouse_meanwhile(cx: &mut TestAppContext) {

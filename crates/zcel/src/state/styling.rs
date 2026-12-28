@@ -398,6 +398,9 @@ impl GridState {
     /// Applies `patch` to the selection, as one undoable step that keeps
     /// only what the edit changed, not a copy of every layer.
     pub fn set_style(&mut self, patch: StylePatch) {
+        if self.repeated(move |s| s.set_style(patch)).is_some() {
+            return;
+        }
         if patch.is_empty() || !self.commit() {
             return;
         }
@@ -564,6 +567,9 @@ impl GridState {
     /// left, unless every cell is aligned right or every cell is
     /// distributed: those are indented from where they are.
     pub fn change_indent(&mut self, by: i8) {
+        if self.repeated(move |s| s.change_indent(by)).is_some() {
+            return;
+        }
         if !self.commit() || self.over_group(|s| s.change_indent(by)) {
             return;
         }
@@ -786,6 +792,9 @@ impl GridState {
             return;
         }
         let edits = *edits;
+        if self.repeated(move |s| s.set_edges(&edits)).is_some() {
+            return;
+        }
         // Each area selected is outlined and ruled by itself, as in Excel.
         if self.over_group(|s| s.set_edges(&edits)) {
             return;
@@ -850,6 +859,9 @@ impl GridState {
     /// Removes all formatting from the selection, number formats, merged
     /// cells and conditional formats included, as Clear Formats does in Excel.
     pub fn clear_formatting(&mut self) {
+        if self.repeated(Self::clear_formatting).is_some() {
+            return;
+        }
         if self.over_group(Self::clear_formatting) {
             return;
         }

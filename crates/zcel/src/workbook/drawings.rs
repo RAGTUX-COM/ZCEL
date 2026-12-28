@@ -361,7 +361,7 @@ impl Workbook {
                 }
                 kind => kind.has_marks(),
             };
-            if drawing.hidden {
+            if !self.state.drawing_shown(&drawing) {
                 continue;
             }
             // One being cropped shows all of its image, with what is cut

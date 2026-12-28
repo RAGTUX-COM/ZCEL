@@ -34,7 +34,7 @@ const WORKBOOK_ATTRIBUTES: [&str; 5] = [
 
 /// The attributes of `<customSheetView>` the book models or that follow
 /// from what it does.
-const SHEET_ATTRIBUTES: [&str; 15] = [
+const SHEET_ATTRIBUTES: [&str; 14] = [
     "guid",
     "scale",
     "showFormulas",
@@ -49,7 +49,6 @@ const SHEET_ATTRIBUTES: [&str; 15] = [
     "hiddenRows",
     "hiddenColumns",
     "state",
-    "outlineSymbols",
 ];
 
 /// The name that holds `kind` of the view `id` (a GUID in braces).
@@ -316,14 +315,7 @@ fn sheet_view_xml(id: &str, shown: &SheetCustomView, dxfs: &mut Vec<String>) -> 
         }
         let elements: HashMap<_, _> = print::sheet_elements(setup).into_iter().collect();
         // The order the schema gives them here.
-        for name in [
-            "rowBreaks",
-            "colBreaks",
-            "pageMargins",
-            "printOptions",
-            "pageSetup",
-            "headerFooter",
-        ] {
+        for name in PRINT_ORDER {
             inner.extend(elements.get(name).into_iter().flatten().map(String::as_str));
         }
     }
@@ -339,10 +331,53 @@ fn sheet_view_xml(id: &str, shown: &SheetCustomView, dxfs: &mut Vec<String>) -> 
                 tag.set("filter", "1");
             }
             tag.set("showAutoFilter", "1");
-            inner.push_str(&package::filter_xml(filter, dxfs));
+            inner.push_str(&package::filter_xml(filter, true, dxfs));
         }
     }
     tag.to_xml(&inner)
+}
+
+/// The order of what prints in a view, which is not a sheet's.
+const PRINT_ORDER: [&str; 6] = [
+    "rowBreaks",
+    "colBreaks",
+    "pageMargins",
+    "printOptions",
+    "pageSetup",
+    "headerFooter",
+];
+
+/// The custom views of the sheet `built`, saved into its file: with what
+/// the page setup of each held in `orig` that the book does not model, the
+/// printer's own settings (`r:id`) above all.
+pub(crate) fn merge(orig: Option<&package::Child>, built: &Doc) -> Vec<String> {
+    let docs = |views: Option<&package::Child>| -> Vec<Doc> {
+        let views = views.map(|v| children(&v.xml)).unwrap_or_default();
+        views.iter().filter_map(|v| Doc::parse(&v.xml)).collect()
+    };
+    let was = docs(orig);
+    let now = docs(built.child("customSheetViews"));
+    if now.is_empty() {
+        return Vec::new();
+    }
+    let views: String = now
+        .iter()
+        .map(|view| {
+            let id = view.root.get("guid");
+            let print = view.child("pageSetup").is_some();
+            let was = was.iter().find(|w| print && w.root.get("guid") == id);
+            let Some(was) = was else {
+                let inner: String = view.children.iter().map(|c| c.xml.as_str()).collect();
+                return view.root.to_xml(&inner);
+            };
+            let of_print = |(name, _): &(&str, Vec<String>)| PRINT_ORDER.contains(name);
+            let merged = print::merge_elements(was, view).into_iter();
+            let replace = merged.filter(of_print).collect();
+            view.root
+                .to_xml(&merge_children(&view.children, &replace, &PRINT_ORDER).concat())
+        })
+        .collect();
+    vec![format!("<customSheetViews>{views}</customSheetViews>")]
 }
 
 /// The hidden names of `sheet`, at `index` in tab order, for `shown`.
