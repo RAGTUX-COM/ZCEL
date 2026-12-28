@@ -9,6 +9,11 @@ use zcel_core::{Book, RowHeight, SheetId};
 
 use crate::package::Tag;
 
+/// The tallest a row is in Excel's files, in points, and the widest a
+/// column, in characters.
+pub(crate) const MAX_ROW_POINTS: f32 = 409.6;
+pub(crate) const MAX_COL_CHARS: f64 = 255.;
+
 /// A width as Excel writes it: in full when it is a whole number of 256ths
 /// of a character, as Excel's own are.
 pub(crate) fn chars(width: f32) -> String {

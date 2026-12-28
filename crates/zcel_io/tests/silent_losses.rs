@@ -430,3 +430,69 @@ fn text_typed_after_an_apostrophe_says_so() {
     let again = load(&path);
     assert_eq!(again.input(s, cell("A1")).as_deref(), Some("'007"));
 }
+
+/// `book` saved at `path` with the part `name` changed.
+fn with_part(book: &Book, path: &Path, name: &str, change: impl Fn(String) -> String) {
+    use std::io::{Read, Write};
+    zcel_io::save(book, book.first_sheet(), path).unwrap();
+    let bytes = std::fs::read(path).unwrap();
+    let mut source = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for i in 0..source.len() {
+        let mut entry = source.by_index(i).unwrap();
+        let entry_name = entry.name().unwrap().into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        if entry_name == name {
+            bytes = change(String::from_utf8(bytes).unwrap()).into_bytes();
+        }
+        out.start_file(entry_name, options).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    out.finish().unwrap();
+}
+
+/// Heights, widths and groups of dates no Excel writes do not stop the
+/// file from opening, and are brought within Excel's bounds.
+#[test]
+fn sizes_and_dates_past_all_bounds_are_not_saved() {
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    book.set_input(s, at("A1"), "Day").unwrap();
+    book.set_input(s, at("A2"), "2024-03-05").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("crafted.xlsx");
+    let sheet = "xl/worksheets/sheet1.xml";
+    let limit = |n: f32, top: f32| n.is_finite() && (0. ..=top).contains(&n);
+    for size in ["inf", "-inf", "NaN", "1e30", "-5", "100000"] {
+        with_part(&book, &path, sheet, |_| {
+            format!(
+                r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetFormatPr defaultRowHeight="{size}" customHeight="1"/><cols><col min="1" max="1" width="{size}" customWidth="1"/><col min="2" max="2" width="{size}" style="0"/></cols><sheetData><row r="1" ht="{size}" customHeight="1"><c r="A1"><v>1</v></c></row><row r="2" ht="{size}"><c r="A2"><v>45356</v></c></row></sheetData><autoFilter ref="A1:A2"><filterColumn colId="0"><filters><dateGroupItem year="-9223372036854775808" month="4294967295" day="0" dateTimeGrouping="day"/><dateGroupItem year="9223372036854775807" dateTimeGrouping="year"/></filters></filterColumn></autoFilter></worksheet>"#
+            )
+        });
+        let read = load(&path);
+        let s = read.first_sheet();
+        for (_, height) in read.row_heights(s) {
+            assert!(limit(height.points, 409.6), "{size}: {height:?}");
+        }
+        for (_, width) in read.col_widths(s) {
+            assert!(limit(width, 255.), "{size}: {width}");
+        }
+        assert!(limit(read.default_row_height(s), 409.6), "{size}");
+        let again = dir.path().join("again.xlsx");
+        zcel_io::save_as(&read, s, &again, Some(&path)).unwrap();
+        let xml = part(&std::fs::read(&again).unwrap(), sheet);
+        for (tag, name, top) in [
+            ("row", "ht", 409.6),
+            ("col", "width", 255.),
+            ("sheetFormatPr", "defaultRowHeight", 409.6),
+        ] {
+            for value in attribute(&xml, tag, name) {
+                if let Ok(n) = value.parse::<f32>() {
+                    assert!(limit(n, top), "{size}: {tag} {name}={value}");
+                }
+            }
+        }
+    }
+}

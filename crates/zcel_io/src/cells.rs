@@ -22,6 +22,7 @@ use zcel_core::{
 };
 
 use crate::archive::Archive;
+use crate::line_sizes::MAX_ROW_POINTS;
 use crate::{cell_at, text_input};
 
 /// The shared strings of a workbook.
@@ -533,7 +534,10 @@ impl RowRecord {
                 "hidden" => row.hidden = on(value),
                 "customFormat" => row.custom_format = on(value),
                 "s" => row.style = value.parse().ok(),
-                "ht" => row.height = value.parse::<f32>().ok().filter(|h| *h >= 0.),
+                "ht" => {
+                    row.height = value.parse::<f32>().ok().filter(|h| *h >= 0.);
+                    row.height = row.height.map(|h| h.min(MAX_ROW_POINTS));
+                }
                 "customHeight" => row.custom_height = on(value),
                 "outlineLevel" => row.outline_level = value.parse().unwrap_or(0),
                 "collapsed" => row.collapsed = on(value),

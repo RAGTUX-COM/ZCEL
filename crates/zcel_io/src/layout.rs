@@ -589,7 +589,8 @@ fn sheet_layout(
                     layout.default_row_height = attrs
                         .get("defaultRowHeight")
                         .and_then(|h| h.parse::<f32>().ok())
-                        .filter(|h| *h > 0.);
+                        .filter(|h| *h > 0.)
+                        .map(|h| h.min(crate::line_sizes::MAX_ROW_POINTS));
                     layout.custom_default_height = col_flag(&attrs, "customHeight");
                     layout.zero_height = col_flag(&attrs, "zeroHeight");
                     layout.default_col_width = zcel_core::DefaultColWidth {
@@ -1227,7 +1228,11 @@ fn col_span(col: &HashMap<String, String>) -> Option<std::ops::Range<u32>> {
 /// sets. A hidden column saved with a width of zero has no width of its
 /// own: shown again, it takes the default.
 fn col_widths(col: &HashMap<String, String>) -> Vec<(u32, ColWidth)> {
-    let width = col.get("width").and_then(|v| v.parse::<f64>().ok());
+    let width = col
+        .get("width")
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|w| *w >= 0.)
+        .map(|w| w.min(crate::line_sizes::MAX_COL_CHARS));
     let (Some(span), Some(width), true) = (col_span(col), width, col_flag(col, "customWidth"))
     else {
         return Vec::new();
