@@ -8785,6 +8785,20 @@ under "Not planned" with its reason.
   sheet's drawings at a command it does not know, so zcel keeps shades and
   arcs out of `draw:enhanced-path`. Excel leaves out a pie without a second
   axis, which every pie of zcel's was.
+  Charts: done 2026-12-27. `ods/write/chart.rs` and `ods/chart.rs`, with
+  the files under them, write and read the looks, labels, points,
+  trendlines, error bars, axes and places of charts and how those in three
+  dimensions stand. `make-ods-charts.ps1` had Excel 365 save 43 charts as
+  `.ods` and read them again; each is written in Excel's form where it has
+  one, and else in LibreOffice's (its published source was read; the
+  program was not at hand). `ods_charts.rs` compares the charts of 17
+  workbooks before and after, and holds that each difference is named in
+  the question and nothing else is; it also holds zcel's reading of Excel's
+  file against Excel's own. Excel opened zcel's `.ods` of eleven workbooks of
+  charts and gave back what it gives of its own. Decided: where Excel and
+  the standard disagree zcel writes what Excel reads (bubbles, filled
+  radars) and reads by the program the file names. Left: callouts and
+  labels from cells have forms in LibreOffice that Excel does not read.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.

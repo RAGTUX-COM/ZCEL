@@ -38,7 +38,8 @@ use crate::package::escape;
 const INCH: f64 = 914_400.;
 
 /// What is left out of shapes, in the words of the question.
-const LOOKS: &str = "effects, 3-D looks and other details of how shapes look";
+pub(super) const LOOKS: &str = "effects, 3-D looks and other details of how shapes look";
+pub(super) const PATTERNS: &str = "patterns in shapes, which become pictures";
 const PICTURES: &str = "effects of pictures, the forms they are cut to and some recoloring";
 const LINKS: &str = "links of shapes and pictures";
 pub(super) const LOCKS: &str = "what of shapes and pictures is locked";
@@ -269,6 +270,11 @@ fn put_xml(node: &Node, keep: &dyn Fn(&Node) -> bool, out: &mut String) {
     let _ = write!(out, "</{}>", node.tag.name);
 }
 
+/// The element as text, whole.
+pub(super) fn own_xml(node: &Node, out: &mut String) {
+    put_xml(node, &|_| true, out);
+}
+
 /// The object of an element, with none of its members if it is a group.
 /// Its pictures are no pictures: what they are is read from the element.
 fn object(node: &Node) -> Option<Object> {
@@ -276,8 +282,12 @@ fn object(node: &Node) -> Option<Object> {
     let mut xml = String::from("<anchor>");
     put_xml(node, &|n| !group || local(n) == "grpSpPr", &mut xml);
     xml += "</anchor>";
+    parsed(&xml)
+}
+
+fn parsed(xml: &str) -> Option<Object> {
     let blank = Arc::new(Picture::from_bytes(b"GIF89a".to_vec(), Some("gif"))?);
-    crate::package::shapes::read(&xml, &mut |_| Some(blank.clone()))
+    crate::package::shapes::read(xml, &mut |_| Some(blank.clone()))
 }
 
 fn percent(share: f64) -> String {
@@ -597,6 +607,20 @@ impl Writer<'_> {
     }
 
     /// The attributes of what a shape is filled with.
+    /// The attributes of a style that show what `look` says, the children
+    /// of an `spPr`; `targets` is where its pictures are.
+    pub(super) fn surface(&mut self, look: &str, targets: &HashMap<String, Link>) -> String {
+        let xml = format!(
+            r#"<anchor><sp><nvSpPr><cNvPr id="1" name=""/><cNvSpPr/></nvSpPr><spPr>{look}</spPr></sp></anchor>"#
+        );
+        let Some(ObjectKind::Shape(shape)) = parsed(&xml).map(|o| o.kind) else {
+            return String::new();
+        };
+        let around = Around::new(&Node::default(), targets, 0);
+        let fill = shape.fill.as_ref().unwrap_or(&Fill::None);
+        self.fill(fill, Rgba::BLACK, &around) + &self.line(&shape) + &self.effects(&shape, LOOKS)
+    }
+
     fn fill(&mut self, fill: &Fill, asked: Rgba, around: &Around<'_>) -> String {
         match fill {
             Fill::None | Fill::Group => r#" draw:fill="none""#.into(),
@@ -609,7 +633,7 @@ impl Writer<'_> {
             Fill::Gradient(gradient) => self.gradient(gradient, asked),
             Fill::Pattern { name, ink, ground } => {
                 let of = |c: &zcel_core::shape::color::ShapeColor| c.resolve(&self.colors, asked);
-                self.lost.add("patterns in shapes, which become pictures");
+                self.lost.add(PATTERNS);
                 let file = self.objects.pattern(name, of(ink), of(ground));
                 match file {
                     Some(file) => self.bitmap(&file, 1., "repeat", ""),

@@ -1,78 +1,36 @@
 //! A chart of an .ods file, which is a document of its own inside it, as
 //! the chart part of an .xlsx file: what it shows and of which cells, its
-//! titles, its legend, its axes and its colours.
+//! titles, its legend, its axes and how all of it looks.
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::fmt::Write;
 
 use super::super::formula::number;
 use super::super::model::{DECLARATION, text_value};
+use super::super::source::Lost;
 use super::super::xml::Node;
 use super::formula::reference;
-use super::looks::rgb;
+use super::looks::inches;
+use super::write::chart::{NORMAL, UP, perspective, plane};
+
+mod look;
+mod series;
+
+pub(super) use look::relations;
+use look::{Of, Styles, words};
 
 /// More series than a chart shows. Each is written several times over.
 const MAX_SERIES: usize = 4096;
 
-struct Styles<'a>(HashMap<&'a str, &'a Node>);
+const MORE: &str = "some of what charts show";
+const LOOKS: &str = "some details of how charts look";
 
-impl<'a> Styles<'a> {
-    fn get(&self, node: &Node, group: &str, name: &str) -> Option<&'a str> {
-        let style = self.0.get(node.get("chart:style-name")?)?;
-        style.child(group)?.get(name)
-    }
-
-    /// A setting of the chart itself.
-    fn chart(&self, node: &Node, name: &str) -> Option<&'a str> {
-        self.get(node, "style:chart-properties", name)
-    }
-
-    fn on(&self, node: &Node, name: &str) -> bool {
-        self.chart(node, name) == Some("true")
-    }
-
-    fn value(&self, node: &Node, name: &str) -> Option<f64> {
-        let value = self.chart(node, name)?.parse::<f64>().ok()?;
-        value.is_finite().then_some(value)
-    }
-
-    fn color(&self, node: &Node, name: &str) -> Option<String> {
-        let [r, g, b] = rgb(self.get(node, "style:graphic-properties", name)?)?;
-        Some(format!(
-            r#"<a:solidFill><a:srgbClr val="{r:02X}{g:02X}{b:02X}"/></a:solidFill>"#
-        ))
-    }
-
-    /// The fill and the line, as `<c:spPr>`. With `line` the colour is
-    /// the line's, as series of lines have it.
-    fn shape(&self, node: &Node, line: bool) -> String {
-        let get = |name| self.get(node, "style:graphic-properties", name);
-        let mut out = String::new();
-        if !line {
-            match get("draw:fill") {
-                Some("none") => out.push_str("<a:noFill/>"),
-                _ => out += &self.color(node, "draw:fill-color").unwrap_or_default(),
-            }
-        }
-        match get("draw:stroke") {
-            Some("none") => out.push_str("<a:ln><a:noFill/></a:ln>"),
-            _ => {
-                if let Some(color) = self.color(node, "svg:stroke-color") {
-                    let width = get("svg:stroke-width")
-                        .and_then(super::looks::inches)
-                        .filter(|w| *w > 0.)
-                        .map(|w| format!(r#" w="{}""#, (w * 914_400.).round().min(20e6)))
-                        .unwrap_or_default();
-                    let _ = write!(out, "<a:ln{width}>{color}</a:ln>");
-                }
-            }
-        }
-        if out.is_empty() {
-            return out;
-        }
-        format!("<c:spPr>{out}</c:spPr>")
-    }
+/// Which program wrote a file: not all mean the same by all that is said.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum By {
+    Excel,
+    Zcel,
+    Other,
 }
 
 /// What kind of plot a series is in.
@@ -87,6 +45,27 @@ enum Kind {
     Bubble,
     Radar,
     FilledRadar,
+    Stock,
+    Surface,
+}
+
+impl Kind {
+    /// Whether its series are lines.
+    fn is_lined(self) -> bool {
+        matches!(self, Self::Line | Self::Scatter | Self::Radar | Self::Stock)
+    }
+
+    fn is_round(self) -> bool {
+        matches!(self, Self::Pie | Self::Ring)
+    }
+
+    /// Whether it can be shown with depth.
+    fn is_solid(self) -> bool {
+        matches!(
+            self,
+            Self::Bar | Self::Line | Self::Area | Self::Pie | Self::Surface
+        )
+    }
 }
 
 fn kind(class: &str) -> Option<Kind> {
@@ -100,8 +79,50 @@ fn kind(class: &str) -> Option<Kind> {
         "bubble" => Kind::Bubble,
         "radar" => Kind::Radar,
         "filled-radar" => Kind::FilledRadar,
+        "stock" => Kind::Stock,
+        "surface" => Kind::Surface,
         _ => return None,
     })
+}
+
+/// Where the values of a plot are said to be across its other axis when
+/// nothing is said: `plot` is the name of its element.
+pub(super) fn crosses_between(plot: &str) -> &'static str {
+    match plot {
+        "areaChart" | "area3DChart" | "surfaceChart" | "surface3DChart" | "scatterChart"
+        | "bubbleChart" => "midCat",
+        _ => "between",
+    }
+}
+
+/// How the series of a plot are laid upon each other.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Heap {
+    None,
+    Stacked,
+    Percent,
+}
+
+impl Heap {
+    fn name(self) -> &'static str {
+        match self {
+            Self::None => "standard",
+            Self::Stacked => "stacked",
+            Self::Percent => "percentStacked",
+        }
+    }
+}
+
+/// Series that are drawn one way, against one pair of axes.
+struct Plot {
+    kind: Kind,
+    second: bool,
+    heap: Heap,
+    series: String,
+    /// How many series it has.
+    count: usize,
+    /// Whether points are marked, as the plot says it.
+    marked: bool,
 }
 
 /// Data the chart keeps itself, for one that is of no cells.
@@ -149,7 +170,7 @@ impl<'a> Table<'a> {
                 };
                 let value = match cell.get("office:value") {
                     Some(value) if !text => value.to_owned(),
-                    _ if text => cell.child("text:p").map(|p| p.text()).unwrap_or_default(),
+                    _ if text => cell.child("text:p").map(words).unwrap_or_default(),
                     _ => String::new(),
                 };
                 if !value.is_empty() {
@@ -173,6 +194,19 @@ impl<'a> Table<'a> {
         if address.trim_start_matches('$').starts_with("local-table.") {
             return self.literal(address, text);
         }
+        let formula = self.formula(address)?;
+        let tag = if text { "strRef" } else { "numRef" };
+        Some(format!(
+            "<c:{tag}><c:f>{}</c:f></c:{tag}>",
+            text_value(&formula)
+        ))
+    }
+
+    /// The formula of the cells at `address`; `None` for the chart's own.
+    fn formula(&self, address: &str) -> Option<String> {
+        if address.trim_start_matches('$').starts_with("local-table.") {
+            return None;
+        }
         let mut parts = Vec::new();
         let mut quoted = false;
         for part in address.split(|c: char| {
@@ -183,16 +217,11 @@ impl<'a> Table<'a> {
                 parts.push(absolute(&reference(part).ok()?));
             }
         }
-        let formula = match parts.len() {
-            0 => return None,
-            1 => parts.pop()?,
-            _ => format!("({})", parts.join(",")),
-        };
-        let tag = if text { "strRef" } else { "numRef" };
-        Some(format!(
-            "<c:{tag}><c:f>{}</c:f></c:{tag}>",
-            text_value(&formula)
-        ))
+        match parts.len() {
+            0 => None,
+            1 => parts.pop(),
+            _ => Some(format!("({})", parts.join(","))),
+        }
     }
 }
 
@@ -223,67 +252,23 @@ fn absolute(text: &str) -> String {
     sheet + &cells.join(":")
 }
 
-fn title(node: &Node, styles: &Styles<'_>) -> String {
-    let lines: Vec<String> = node.all("text:p").map(Node::text).collect();
-    let text = lines.join("\n");
-    if text.trim().is_empty() {
-        return String::new();
-    }
-    let get = |name| styles.get(node, "style:text-properties", name);
-    let mut look = String::new();
-    if let Some(size) = get("fo:font-size").and_then(super::looks::inches) {
-        let _ = write!(look, r#" sz="{}""#, (size * 7200.).round().clamp(100., 4e5));
-    }
-    if let Some(weight) = get("fo:font-weight") {
-        let _ = write!(look, r#" b="{}""#, u8::from(weight == "bold"));
-    }
-    if let Some(slant) = get("fo:font-style") {
-        let _ = write!(look, r#" i="{}""#, u8::from(slant == "italic"));
-    }
-    let mut inner = String::new();
-    if let Some([r, g, b]) = get("fo:color").and_then(rgb) {
-        let _ = write!(
-            inner,
-            r#"<a:solidFill><a:srgbClr val="{r:02X}{g:02X}{b:02X}"/></a:solidFill>"#
-        );
-    }
-    let body = if styles.value(node, "style:rotation-angle") == Some(90.) {
-        r#"<a:bodyPr rot="-5400000" vert="horz"/>"#
-    } else {
-        "<a:bodyPr/>"
-    };
-    let paragraphs: String = text
-        .split('\n')
-        .map(|line| {
-            format!(
-                "<a:p><a:pPr><a:defRPr{look}>{inner}</a:defRPr></a:pPr><a:r><a:rPr{look}>{inner}</a:rPr><a:t>{}</a:t></a:r></a:p>",
-                text_value(line)
-            )
-        })
-        .collect();
-    format!(
-        r#"<c:title><c:tx><c:rich>{body}<a:lstStyle/>{paragraphs}</c:rich></c:tx><c:overlay val="0"/></c:title>"#
-    )
-}
-
 /// The chart part for the chart in `whole`, the document's `content.xml`;
-/// `None` for a chart Excel has no kind for.
-pub(super) fn part(whole: &Node) -> Option<String> {
+/// `None` for a chart Excel has no kind for. `named` is the document's
+/// `styles.xml`, `by` the program that wrote it, and `image` gives the
+/// picture of a name in its folder an id.
+pub(super) fn part(
+    whole: &Node,
+    named: Option<&Node>,
+    by: By,
+    image: &mut dyn FnMut(&str) -> Option<String>,
+    lost: &mut Lost,
+) -> Option<String> {
     let document = whole.child("office:document-content")?;
     let chart = document
         .child("office:body")?
         .child("office:chart")?
         .child("chart:chart")?;
-    let styles = Styles(
-        document
-            .child("office:automatic-styles")
-            .map(|s| {
-                s.all("style:style")
-                    .filter_map(|n| Some((n.get("style:name")?, n)))
-                    .collect()
-            })
-            .unwrap_or_default(),
-    );
+    let styles = Styles::new(document, named, image, lost);
     let table = Table::read(chart);
     let class = chart.get("chart:class").unwrap_or_default();
     let area = chart.child("chart:plot-area")?;
@@ -294,9 +279,15 @@ pub(super) fn part(whole: &Node) -> Option<String> {
             .or_else(|| styles.value(area, name))
             .or_else(|| styles.value(chart, name))
     };
+    let length = |name: &str| chart.get(name).and_then(inches).unwrap_or(0.);
+    let size = (length("svg:width"), length("svg:height"));
     let axis = |name: &str| {
         area.all("chart:axis")
-            .find(|a| a.get("chart:name") == Some(name))
+            // Excel has a capital in one of them.
+            .find(|a| {
+                let own = a.get("chart:name");
+                own.is_some_and(|n| n.eq_ignore_ascii_case(name))
+            })
     };
     let first = |dimension: &str| {
         area.all("chart:axis")
@@ -311,19 +302,111 @@ pub(super) fn part(whole: &Node) -> Option<String> {
         .find_map(|a| a.child("chart:categories"))
         .and_then(|c| c.get("table:cell-range-address"))
         .and_then(|address| table.data(address, true));
+    for (tag, what) in [
+        ("chart:subtitle", "subtitles and footers of charts"),
+        ("chart:footer", "subtitles and footers of charts"),
+        ("loext:data-table", "data tables of charts"),
+        ("table:shapes", "shapes in charts"),
+    ] {
+        if chart.child(tag).is_some() {
+            styles.lose(what);
+        }
+    }
 
     // The series that are drawn one way, against one pair of axes, are a
     // plot in Excel.
-    let mut plots: Vec<((Kind, bool), String)> = Vec::new();
+    let mut plots: Vec<Plot> = Vec::new();
     let mut x_values: Option<String> = None;
     let mut written = 0;
-    for (i, series) in area.all("chart:series").take(MAX_SERIES).enumerate() {
+    let all: Vec<&Node> = area.all("chart:series").take(MAX_SERIES).collect();
+    let own_kind = |series: &Node| match series.get("chart:class") {
+        Some(own) => kind(own).or_else(|| {
+            styles.lose(MORE);
+            kind(class)
+        }),
+        None => kind(class),
+    };
+    let mut list = Vec::new();
+    for series in all {
+        list.push((series, own_kind(series)?));
+    }
+    // Of prices the highest comes first in Excel, but for the opening.
+    let prices: Vec<usize> = (0..list.len())
+        .filter(|i| list[*i].1 == Kind::Stock)
+        .collect();
+    // Excel has no class for one that is filled.
+    let filled = |(series, kind): &(&Node, Kind)| {
+        let (fill, line) = styles.painted(series);
+        *kind != Kind::Radar || fill && !(line && by == By::Other)
+    };
+    if list.iter().all(filled) {
+        for (_, kind) in &mut list {
+            if *kind == Kind::Radar {
+                *kind = Kind::FilledRadar;
+            }
+        }
+    }
+    let candles = set("chart:japanese-candle-stick");
+    match prices[..] {
+        [low, high, _] => list.swap(low, high),
+        [_, low, high, _] => list.swap(low, high),
+        // Excel has no others.
+        _ => {
+            for at in prices {
+                list[at].1 = Kind::Line;
+            }
+        }
+    }
+    let solid =
+        set("chart:three-dimensional") && list.iter().all(|(_, k)| *k == list[0].1 && k.is_solid());
+    let across = set("chart:vertical");
+    let heap = |series: &Node, kind: Kind| {
+        let set = |name: &str| match styles.chart(series, name) {
+            Some(own) => own == "true",
+            None => set(name),
+        };
+        match kind {
+            Kind::Bar | Kind::Line | Kind::Area if set("chart:percentage") => Heap::Percent,
+            Kind::Bar | Kind::Line | Kind::Area if set("chart:stacked") => Heap::Stacked,
+            _ => Heap::None,
+        }
+    };
+    // Of areas that hide each other the first is in front here, and in
+    // Excel the last.
+    if !solid {
+        for second in [false, true] {
+            let areas: Vec<usize> = (0..list.len())
+                .filter(|i| {
+                    let (series, kind) = list[*i];
+                    kind == Kind::Area
+                        && is_second(series) == second
+                        && heap(series, kind) == Heap::None
+                })
+                .collect();
+            for i in 0..areas.len() / 2 {
+                list.swap(areas[i], areas[areas.len() - 1 - i]);
+            }
+        }
+    }
+    for (i, (series, kind)) in list.iter().enumerate() {
+        let kind = *kind;
         // The categories are said again in each series.
         if written > MOST_LITERALS {
+            styles.lose("some charts");
             break;
         }
-        let kind = kind(series.get("chart:class").unwrap_or(class)).or_else(|| kind(class))?;
-        let second = series.get("chart:attached-axis") == Some("secondary-y");
+        let second = is_second(series);
+        let heap = heap(series, kind);
+        let context = series::Context {
+            chart,
+            area,
+            styles: &styles,
+            table: &table,
+            kind,
+            solid,
+            heaped: heap != Heap::None,
+            size,
+        };
         let mut out = format!(r#"<c:ser><c:idx val="{i}"/><c:order val="{i}"/>"#);
         if let Some(name) = series
             .get("chart:label-cell-address")
@@ -338,40 +421,7 @@ pub(super) fn part(whole: &Node) -> Option<String> {
                 let _ = write!(out, "<c:tx><c:v>{text}</c:v></c:tx>");
             }
         }
-        let lines = matches!(kind, Kind::Line | Kind::Scatter | Kind::Radar);
-        out += &styles.shape(series, lines);
-        if matches!(kind, Kind::Bar | Kind::Bubble) {
-            out += r#"<c:invertIfNegative val="0"/>"#;
-        }
-        if lines {
-            let symbol = styles
-                .chart(series, "chart:symbol-type")
-                .or_else(|| styles.chart(area, "chart:symbol-type"))
-                .or_else(|| styles.chart(chart, "chart:symbol-type"));
-            if symbol.is_none_or(|s| s == "none") {
-                out += r#"<c:marker><c:symbol val="none"/></c:marker>"#;
-            }
-        } else {
-            let mut at = 0u32;
-            for point in series.all("chart:data-point") {
-                let shape = styles.shape(point, false);
-                let count = point.tag.count("chart:repeated");
-                // One colour for many points is the series'.
-                if !shape.is_empty() && count <= 64 {
-                    for idx in at..at.saturating_add(count) {
-                        let _ = write!(
-                            out,
-                            r#"<c:dPt><c:idx val="{idx}"/><c:bubble3D val="0"/>{shape}</c:dPt>"#
-                        );
-                    }
-                }
-                at = at.saturating_add(count);
-                if out.len() > 1 << 20 {
-                    break;
-                }
-            }
-        }
-        out += &labels(series, area, &styles);
+        let marked = context.write(series, &mut out, MOST_LITERALS.saturating_sub(written));
         let values = series
             .get("chart:values-cell-range-address")
             .and_then(|address| table.data(address, false));
@@ -381,16 +431,29 @@ pub(super) fn part(whole: &Node) -> Option<String> {
             // No kind of chart has more than two beside its values.
             .take(2)
             .collect();
+        let smooth = || {
+            let way = |node| styles.chart(node, "chart:interpolation");
+            // Excel says it of the area where any series is, and means those
+            // that say it themselves.
+            let all = way(area).filter(|_| by == By::Other);
+            u8::from(styles.smooth(way(series).or(all)))
+        };
         match kind {
             Kind::Scatter | Kind::Bubble => {
                 let mut domains = domains.into_iter();
                 let mut values = values;
                 if kind == Kind::Bubble {
                     // Its own cells are the sizes; the two others are how
-                    // high and how far along.
+                    // high and how far along, which Excel has the other way
+                    // round, and so do the files zcel writes.
                     let size = values.take();
-                    values = domains.next();
-                    x_values = domains.next().or(x_values);
+                    let mut both = [domains.next(), domains.next()];
+                    if by != By::Other && both[1].is_some() {
+                        both.reverse();
+                    }
+                    let [high, along] = both;
+                    values = high;
+                    x_values = along.or(x_values);
                     push(&mut out, "xVal", x_values.as_ref());
                     push(&mut out, "yVal", values.as_ref());
                     push(&mut out, "bubbleSize", size.as_ref());
@@ -399,60 +462,79 @@ pub(super) fn part(whole: &Node) -> Option<String> {
                     x_values = domains.next().or(x_values).or_else(|| categories.clone());
                     push(&mut out, "xVal", x_values.as_ref());
                     push(&mut out, "yVal", values.as_ref());
-                    let smooth = styles
-                        .chart(area, "chart:interpolation")
-                        .is_some_and(|i| i != "none");
-                    let _ = write!(out, r#"<c:smooth val="{}"/>"#, u8::from(smooth));
+                    let _ = write!(out, r#"<c:smooth val="{}"/>"#, smooth());
                 }
             }
             _ => {
                 push(&mut out, "cat", categories.as_ref());
                 push(&mut out, "val", values.as_ref());
-                if kind == Kind::Line {
-                    out += r#"<c:smooth val="0"/>"#;
+                if matches!(kind, Kind::Line | Kind::Stock) && !solid {
+                    let _ = write!(out, r#"<c:smooth val="{}"/>"#, smooth());
                 }
             }
         }
         out += "</c:ser>";
         written += out.len();
-        match plots.iter_mut().find(|(k, _)| *k == (kind, second)) {
-            Some((_, list)) => list.push_str(&out),
-            None => plots.push(((kind, second), out)),
+        let same = |p: &&mut Plot| (p.kind, p.second, p.heap) == (kind, second, heap);
+        match plots.iter_mut().find(same) {
+            Some(plot) => {
+                plot.series += &out;
+                plot.count += 1;
+                plot.marked |= marked;
+            }
+            None => plots.push(Plot {
+                kind,
+                second,
+                heap,
+                series: out,
+                count: 1,
+                marked,
+            }),
         }
     }
     if plots.is_empty() {
         return None;
     }
-
-    let percent = set("chart:percentage");
-    let stacked = percent || set("chart:stacked");
-    let grouping = if percent {
-        "percentStacked"
-    } else if stacked {
-        "stacked"
-    } else {
-        "standard"
-    };
-    // `vertical` is how the first axis goes.
-    let across = set("chart:vertical");
+    // Excel lays all series of a plot out alike, and has one plot of a
+    // kind on each pair of axes.
     let mut body = String::new();
     let mut second_axes = false;
     // A plot against the second axes cannot be the first.
-    if plots.iter().all(|((_, second), _)| *second) {
-        for ((_, second), _) in &mut plots {
-            *second = false;
+    if plots.iter().all(|p| p.second) {
+        for plot in &mut plots {
+            plot.second = false;
         }
     }
-    let main = plots[0].0.0;
-    for ((kind, second), series) in &plots {
+    plots.sort_by_key(|p| p.second);
+    let main = plots[0].kind;
+    let deep = solid && set("chart:deep");
+    let in_depth = match main {
+        Kind::Line | Kind::Surface => solid,
+        Kind::Bar | Kind::Area => deep && plots[0].heap == Heap::None,
+        _ => false,
+    };
+    let mut lines = between(area, &styles, candles);
+    let turned = View::of(area, &styles, main, by);
+    // The names of the plots against each pair of axes.
+    let mut names: [Vec<&str>; 2] = Default::default();
+    for plot in &plots {
+        let Plot {
+            kind,
+            second,
+            heap,
+            series,
+            ..
+        } = plot;
         second_axes |= *second;
-        let axes = if *second {
-            r#"<c:axId val="3"/><c:axId val="4"/>"#
-        } else {
-            r#"<c:axId val="1"/><c:axId val="2"/>"#
+        let axes = match (*second, solid) {
+            (true, _) => r#"<c:axId val="3"/><c:axId val="4"/>"#,
+            (false, false) => r#"<c:axId val="1"/><c:axId val="2"/>"#,
+            (false, true) if in_depth => r#"<c:axId val="1"/><c:axId val="2"/><c:axId val="5"/>"#,
+            (false, true) => r#"<c:axId val="1"/><c:axId val="2"/><c:axId val="0"/>"#,
         };
-        let markers = u8::from(!series.contains(r#"<c:symbol val="none"/>"#));
-        body += &match kind {
+        let grouping = heap.name();
+        let gap_depth = r#"<c:gapDepth val="150"/>"#;
+        let (name, inside) = match kind {
             Kind::Bar => {
                 let y = if *second {
                     axis("secondary-y").or(y)
@@ -463,71 +545,208 @@ pub(super) fn part(whole: &Node) -> Option<String> {
                     .and_then(|y| value(y, "chart:gap-width"))
                     .unwrap_or(100.)
                     .clamp(0., 500.);
-                let overlap = y
-                    .and_then(|y| value(y, "chart:overlap"))
-                    .unwrap_or(0.)
-                    .clamp(-100., 100.);
-                let overlap = if stacked { 100. } else { overlap };
-                format!(
-                    r#"<c:barChart><c:barDir val="{}"/><c:grouping val="{}"/><c:varyColors val="0"/>{series}<c:gapWidth val="{}"/><c:overlap val="{}"/>{axes}</c:barChart>"#,
+                let overlap = y.and_then(|y| value(y, "chart:overlap"));
+                let overlap = match (heap, by) {
+                    (Heap::None, _) => overlap.unwrap_or(0.),
+                    // Others lay the bars upon each other whatever it says.
+                    (_, By::Other) => 100.,
+                    _ => overlap.unwrap_or(100.),
+                };
+                let overlap = overlap.clamp(-100., 100.);
+                let grouping = match heap {
+                    Heap::None if !in_depth => "clustered",
+                    _ => grouping,
+                };
+                let head = format!(
+                    r#"<c:barDir val="{}"/><c:grouping val="{grouping}"/><c:varyColors val="0"/>{series}<c:gapWidth val="{}"/>"#,
                     if across { "bar" } else { "col" },
-                    if stacked { grouping } else { "clustered" },
                     gap.round(),
-                    overlap.round()
+                );
+                if solid {
+                    let form = match styles
+                        .chart(area, "chart:solid-type")
+                        .or_else(|| styles.chart(chart, "chart:solid-type"))
+                    {
+                        Some("cylinder") => "cylinder",
+                        Some("cone") => "cone",
+                        Some("pyramid") => "pyramid",
+                        _ => "box",
+                    };
+                    (
+                        "bar3DChart",
+                        format!(r#"{head}{gap_depth}<c:shape val="{form}"/>{axes}"#),
+                    )
+                } else {
+                    let joined = if styles.on(area, "chart:connect-bars") && *heap != Heap::None {
+                        "<c:serLines/>"
+                    } else {
+                        ""
+                    };
+                    (
+                        "barChart",
+                        format!(
+                            r#"{head}<c:overlap val="{}"/>{joined}{axes}"#,
+                            overlap.round()
+                        ),
+                    )
+                }
+            }
+            Kind::Line if solid => (
+                "line3DChart",
+                format!(
+                    r#"<c:grouping val="{grouping}"/><c:varyColors val="0"/>{series}{gap_depth}{axes}"#
+                ),
+            ),
+            Kind::Line => (
+                "lineChart",
+                format!(
+                    r#"<c:grouping val="{grouping}"/><c:varyColors val="0"/>{series}{}<c:marker val="{}"/>{axes}"#,
+                    std::mem::take(&mut lines),
+                    u8::from(plot.marked)
+                ),
+            ),
+            Kind::Stock => (
+                "stockChart",
+                format!("{series}{}{axes}", std::mem::take(&mut lines)),
+            ),
+            Kind::Area => (
+                if solid { "area3DChart" } else { "areaChart" },
+                format!(
+                    r#"<c:grouping val="{grouping}"/><c:varyColors val="0"/>{series}{}{axes}"#,
+                    if solid { gap_depth } else { "" }
+                ),
+            ),
+            Kind::Pie if solid => ("pie3DChart", format!(r#"<c:varyColors val="1"/>{series}"#)),
+            Kind::Pie => {
+                let on = |name: &str| chart.get(name) == Some("true");
+                let (bar, pie) = (on("loext:sub-bar"), on("loext:sub-pie"));
+                if bar || pie {
+                    (
+                        "ofPieChart",
+                        format!(
+                            r#"<c:ofPieType val="{}"/><c:varyColors val="1"/>{series}<c:gapWidth val="100"/><c:secondPieSize val="75"/><c:serLines/>"#,
+                            if bar { "bar" } else { "pie" }
+                        ),
+                    )
+                } else {
+                    (
+                        "pieChart",
+                        format!(
+                            r#"<c:varyColors val="1"/>{series}<c:firstSliceAng val="{}"/>"#,
+                            pie_start(area, &styles)
+                        ),
+                    )
+                }
+            }
+            Kind::Ring => (
+                "doughnutChart",
+                format!(
+                    r#"<c:varyColors val="1"/>{series}<c:firstSliceAng val="{}"/><c:holeSize val="{}"/>"#,
+                    pie_start(area, &styles),
+                    value(area, "chart:hole-size")
+                        .unwrap_or(50.)
+                        .clamp(10., 90.)
+                        .round()
+                ),
+            ),
+            Kind::Scatter => (
+                "scatterChart",
+                format!(
+                    r#"<c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>{series}{axes}"#
+                ),
+            ),
+            Kind::Bubble => (
+                "bubbleChart",
+                format!(
+                    r#"<c:varyColors val="0"/>{series}<c:bubbleScale val="100"/><c:showNegBubbles val="0"/>{axes}"#
+                ),
+            ),
+            Kind::Radar | Kind::FilledRadar => (
+                "radarChart",
+                format!(
+                    r#"<c:radarStyle val="{}"/><c:varyColors val="0"/>{series}{axes}"#,
+                    match kind {
+                        Kind::FilledRadar => "filled",
+                        _ if plot.marked => "marker",
+                        _ => "standard",
+                    }
+                ),
+            ),
+            Kind::Surface => {
+                // Seen from right above, or a chart that is not turned.
+                let flat = !solid || turned.tip >= 90.;
+                (
+                    if flat {
+                        "surfaceChart"
+                    } else {
+                        "surface3DChart"
+                    },
+                    format!(
+                        r#"<c:wireframe val="0"/>{series}<c:axId val="1"/><c:axId val="2"/><c:axId val="5"/>"#
+                    ),
                 )
             }
-            Kind::Line => format!(
-                r#"<c:lineChart><c:grouping val="{grouping}"/><c:varyColors val="0"/>{series}<c:marker val="{markers}"/>{axes}</c:lineChart>"#
-            ),
-            Kind::Area => format!(
-                r#"<c:areaChart><c:grouping val="{grouping}"/><c:varyColors val="0"/>{series}{axes}</c:areaChart>"#
-            ),
-            Kind::Pie => format!(
-                r#"<c:pieChart><c:varyColors val="1"/>{series}<c:firstSliceAng val="{}"/></c:pieChart>"#,
-                pie_start(area, &styles)
-            ),
-            Kind::Ring => format!(
-                r#"<c:doughnutChart><c:varyColors val="1"/>{series}<c:firstSliceAng val="{}"/><c:holeSize val="50"/></c:doughnutChart>"#,
-                pie_start(area, &styles)
-            ),
-            Kind::Scatter => format!(
-                r#"<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>{series}{axes}</c:scatterChart>"#
-            ),
-            Kind::Bubble => format!(
-                r#"<c:bubbleChart><c:varyColors val="0"/>{series}<c:bubbleScale val="100"/><c:showNegBubbles val="0"/>{axes}</c:bubbleChart>"#
-            ),
-            Kind::Radar | Kind::FilledRadar => format!(
-                r#"<c:radarChart><c:radarStyle val="{}"/><c:varyColors val="0"/>{series}{axes}</c:radarChart>"#,
-                if *kind == Kind::FilledRadar {
-                    "filled"
-                } else {
-                    "marker"
-                }
-            ),
         };
+        names[usize::from(*second)].push(name);
+        let _ = write!(body, "<c:{name}>{inside}</c:{name}>");
     }
-    if !matches!(main, Kind::Pie | Kind::Ring) {
+    let cells = |address: &str| table.formula(address);
+    if !main.is_round() {
         let values = matches!(main, Kind::Scatter | Kind::Bubble);
         let (low, side) = if across && main == Kind::Bar {
             ("l", "b")
         } else {
             ("b", "l")
         };
-        body += &axis_xml(x, &styles, values, (1, 2), low, false);
-        body += &axis_xml(y, &styles, true, (2, 1), side, false);
+        let crossed = |names: &[&str]| {
+            let all = names.iter().all(|n| crosses_between(n) == "midCat");
+            if all { "midCat" } else { "between" }
+        };
+        let axes = Axes {
+            styles: &styles,
+            size,
+            cells: &cells,
+            by,
+        };
+        let between = crossed(&names[0]);
+        body += &axes.write(x, values.then_some("midCat"), (1, 2), low, false);
+        body += &axes.write(y, Some(between), (2, 1), side, false);
         if second_axes {
-            let side = if side == "l" { "r" } else { "t" };
-            // The second axis along the bottom is there and not shown.
-            body += &axis_xml(None, &styles, values, (3, 4), low, true);
-            body += &axis_xml(axis("secondary-y"), &styles, true, (4, 3), side, true);
+            let (far, top) = if side == "l" { ("r", "t") } else { ("t", "r") };
+            let between = crossed(&names[1]);
+            // The second axis along the bottom is mostly there and not
+            // shown.
+            let along = axis("secondary-x");
+            let shown = along.is_some_and(|a| styles.chart(a, "chart:visible") != Some("false"));
+            let place = if shown { top } else { low };
+            body += &axes.write(along, values.then_some("midCat"), (3, 4), place, true);
+            body += &axes.write(axis("secondary-y"), Some(between), (4, 3), far, true);
+        }
+        if in_depth || main == Kind::Surface {
+            body += &axes.depth(axis("primary-z").or_else(|| first("z")));
         }
     }
-    if let Some(wall) = area.child("chart:wall") {
-        body += &styles.shape(wall, false);
+    let mut view = String::new();
+    if solid || main == Kind::Surface {
+        view = turned.xml(solid);
+        for (tag, name) in [
+            ("floor", "chart:floor"),
+            ("sideWall", "chart:wall"),
+            ("backWall", "chart:wall"),
+        ] {
+            let shape = area.child(name).map(|w| styles.shape(w, Of::Shape));
+            let _ = write!(
+                view,
+                r#"<c:{tag}><c:thickness val="0"/>{}</c:{tag}>"#,
+                shape.unwrap_or_default()
+            );
+        }
+    } else if let Some(wall) = area.child("chart:wall") {
+        body += &styles.shape(wall, Of::Shape);
     }
     let heading = chart
         .child("chart:title")
-        .map(|t| title(t, &styles))
+        .map(|t| styles.title(t, size, &cells))
         .unwrap_or_default();
     let legend = chart
         .child("chart:legend")
@@ -539,7 +758,13 @@ pub(super) fn part(whole: &Node) -> Option<String> {
                 Some("top-end") => "tr",
                 _ => "r",
             };
-            format!(r#"<c:legend><c:legendPos val="{place}"/><c:overlay val="0"/></c:legend>"#)
+            let over = u8::from(legend.get("loext:overlay") == Some("true"));
+            format!(
+                r#"<c:legend><c:legendPos val="{place}"/>{}<c:overlay val="{over}"/>{}{}</c:legend>"#,
+                styles.place(legend, size, None, true),
+                styles.shape(legend, Of::Shape),
+                styles.text(legend)
+            )
         })
         .unwrap_or_default();
     let blanks = match styles
@@ -550,18 +775,119 @@ pub(super) fn part(whole: &Node) -> Option<String> {
         Some("ignore") => "span",
         _ => "gap",
     };
+    let inner = area.child("chart:coordinate-region");
+    let layout = styles.place(area, size, inner, true);
+    let layout = if layout.contains("<c:w ") {
+        layout
+    } else {
+        "<c:layout/>".into()
+    };
     Some(format!(
-        r#"{DECLARATION}<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart>{heading}<c:autoTitleDeleted val="{}"/><c:plotArea><c:layout/>{body}</c:plotArea>{legend}<c:plotVisOnly val="{}"/><c:dispBlanksAs val="{blanks}"/></c:chart>{}</c:chartSpace>"#,
+        r#"{DECLARATION}<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart>{heading}<c:autoTitleDeleted val="{}"/>{view}<c:plotArea>{layout}{body}</c:plotArea>{legend}<c:plotVisOnly val="{}"/><c:dispBlanksAs val="{blanks}"/></c:chart>{}{}</c:chartSpace>"#,
         u8::from(heading.is_empty()),
         u8::from(!set("chart:include-hidden-cells")),
-        styles.shape(chart, false),
+        styles.shape(chart, Of::Shape),
+        styles.text(chart),
     ))
+}
+
+/// The lines and bars between the series of `area`, for the first plot of
+/// lines.
+fn between(area: &Node, styles: &Styles<'_>, candles: bool) -> String {
+    let mut out = String::new();
+    if let Some(line) = area.child("chart:stock-range-line") {
+        let shape = styles.shape(line, Of::Line);
+        let _ = write!(out, "<c:hiLowLines>{shape}</c:hiLowLines>");
+    }
+    let (up, down) = (
+        area.child("chart:stock-gain-marker"),
+        area.child("chart:stock-loss-marker"),
+    );
+    if up.is_some() || down.is_some() || candles {
+        out += r#"<c:upDownBars><c:gapWidth val="150"/>"#;
+        for (tag, bar) in [("upBars", up), ("downBars", down)] {
+            let shape = bar.map(|b| styles.shape(b, Of::Shape)).unwrap_or_default();
+            let _ = write!(out, "<c:{tag}>{shape}</c:{tag}>");
+        }
+        out += "</c:upDownBars>";
+    }
+    out
+}
+
+/// How a chart with depth is seen.
+struct View {
+    tip: f64,
+    turn: f64,
+    right: bool,
+    perspective: f64,
+}
+
+impl View {
+    fn of(area: &Node, styles: &Styles<'_>, kind: Kind, by: By) -> Self {
+        let right = styles.on(area, "chart:right-angled-axes");
+        let numbers = |name: &str| -> Option<Vec<f64>> {
+            let text = area.get(name)?;
+            let (_, inside) = text.split_once('(')?;
+            let (inside, _) = inside.split_once(')')?;
+            let list = inside.split_ascii_whitespace().take(9);
+            let list: Option<Vec<f64>> = list.map(|n| n.parse().ok()).collect();
+            list.filter(|l| l.iter().all(|n| n.is_finite()))
+        };
+        let three = |name: &str, usual| match numbers(name).as_deref() {
+            Some(&[x, y, z]) => [x, y, z],
+            _ => usual,
+        };
+        let turned = numbers("dr3d:transform").filter(|m| m.len() == 9).map(|m| {
+            let seen = plane(three("dr3d:vpn", NORMAL), three("dr3d:vup", UP));
+            let at = |row: usize, way: usize| -> f64 {
+                (0..3).map(|i| m[row * 3 + i] * seen[way][i]).sum()
+            };
+            let tip = at(1, 2).atan2(at(1, 1)).to_degrees();
+            // Of one seen from right above the turn is in its first row.
+            let turn = (-at(2, 0)).atan2(at(0, 0)).to_degrees();
+            let tip = if kind == Kind::Pie { tip + 90. } else { tip };
+            (tip, turn)
+        });
+        let (tip, turn) = turned.unwrap_or((15., 20.));
+        let far = numbers("dr3d:vrp").and_then(|v| perspective(*v.first()?));
+        let perspective = match by {
+            _ if area.get("dr3d:projection") == Some("parallel") => 0.,
+            // Others count from another place.
+            By::Other => 30.,
+            _ => far.filter(|_| !right).unwrap_or(30.),
+        };
+        Self {
+            tip: tip.round().clamp(-90., 90.),
+            turn: turn.round().rem_euclid(360.),
+            right,
+            perspective,
+        }
+    }
+
+    /// `solid` is not said of what is seen from right above.
+    fn xml(&self, solid: bool) -> String {
+        let (tip, turn) = if solid {
+            (self.tip, self.turn)
+        } else {
+            (90., 0.)
+        };
+        let far = self.perspective;
+        format!(
+            r#"<c:view3D><c:rotX val="{tip}"/><c:rotY val="{turn}"/><c:rAngAx val="{}"/><c:perspective val="{far}"/></c:view3D>"#,
+            u8::from(self.right)
+        )
+    }
 }
 
 fn push(out: &mut String, tag: &str, data: Option<&String>) {
     if let Some(data) = data {
         let _ = write!(out, "<c:{tag}>{data}</c:{tag}>");
     }
+}
+
+/// Whether a series is against the second axes.
+fn is_second(series: &Node) -> bool {
+    series.get("chart:attached-axis") == Some("secondary-y")
 }
 
 /// Where the first slice starts: Excel counts from the top the way a clock
@@ -571,124 +897,187 @@ fn pie_start(area: &Node, styles: &Styles<'_>) -> f64 {
     (90. - angle).rem_euclid(360.).round() % 360.
 }
 
-fn labels(series: &Node, area: &Node, styles: &Styles<'_>) -> String {
-    let get = |name| {
-        styles
-            .chart(series, name)
-            .or_else(|| styles.chart(area, name))
-    };
-    let shown = get("chart:data-label-number").unwrap_or("none");
-    let value = matches!(shown, "value" | "value-and-percentage");
-    let percent = matches!(shown, "percentage" | "value-and-percentage");
-    let text = get("chart:data-label-text") == Some("true");
-    let name = get("chart:data-label-series") == Some("true");
-    if !(value || percent || text || name) {
-        return String::new();
-    }
-    let mut out = String::from("<c:dLbls>");
-    for (tag, on) in [
-        ("showLegendKey", false),
-        ("showVal", value),
-        ("showCatName", text),
-        ("showSerName", name),
-        ("showPercent", percent),
-        ("showBubbleSize", false),
-    ] {
-        let _ = write!(out, r#"<c:{tag} val="{}"/>"#, u8::from(on));
-    }
-    out + "</c:dLbls>"
+/// What the axes of a chart have in common.
+struct Axes<'a> {
+    styles: &'a Styles<'a>,
+    size: (f64, f64),
+    cells: &'a dyn Fn(&str) -> Option<String>,
+    by: By,
 }
 
-/// An axis and the one it crosses, by their numbers.
-fn axis_xml(
-    node: Option<&Node>,
-    styles: &Styles<'_>,
-    values: bool,
-    (own, other): (u8, u8),
-    place: &str,
-    second: bool,
-) -> String {
-    let none = Node::default();
-    let axis = node.unwrap_or(&none);
-    let on = |name: &str, usual: bool| styles.chart(axis, name).map_or(usual, |v| v == "true");
-    let mut out = format!(r#"<c:axId val="{own}"/><c:scaling>"#);
-    if on("chart:logarithmic", false) {
-        out += r#"<c:logBase val="10"/>"#;
-    }
-    let _ = write!(
-        out,
-        r#"<c:orientation val="{}"/>"#,
-        if on("chart:reverse-direction", false) {
-            "maxMin"
-        } else {
-            "minMax"
+impl Axes<'_> {
+    /// An axis and the one it crosses, by their numbers. `values` is for
+    /// one of values where the other crosses it.
+    fn write(
+        &self,
+        node: Option<&Node>,
+        values: Option<&str>,
+        (own, other): (u8, u8),
+        place: &str,
+        second: bool,
+    ) -> String {
+        let none = Node::default();
+        let styles = self.styles;
+        let axis = node.unwrap_or(&none);
+        let on = |name: &str, usual: bool| styles.chart(axis, name).map_or(usual, |v| v == "true");
+        let mut out = format!(r#"<c:axId val="{own}"/><c:scaling>"#);
+        if on("chart:logarithmic", false) {
+            out += r#"<c:logBase val="10"/>"#;
         }
-    );
-    if values {
-        for (tag, name) in [("max", "chart:maximum"), ("min", "chart:minimum")] {
-            if let Some(value) = styles.value(axis, name) {
-                let _ = write!(out, r#"<c:{tag} val="{}"/>"#, number(value));
+        let _ = write!(
+            out,
+            r#"<c:orientation val="{}"/>"#,
+            if on("chart:reverse-direction", false) {
+                "maxMin"
+            } else {
+                "minMax"
+            }
+        );
+        let scale = axis.child("chartooo:date-scale");
+        let kind = axis.get("chartooo:axis-type");
+        let dates = values.is_none() && (kind == Some("date") || scale.is_some());
+        if values.is_some() || dates {
+            for (tag, name) in [("max", "chart:maximum"), ("min", "chart:minimum")] {
+                if let Some(value) = styles.value(axis, name) {
+                    let _ = write!(out, r#"<c:{tag} val="{}"/>"#, number(value));
+                }
             }
         }
-    }
-    let shown = node.is_some() && on("chart:visible", true);
-    let _ = write!(
-        out,
-        r#"</c:scaling><c:delete val="{}"/><c:axPos val="{place}"/>"#,
-        u8::from(!shown)
-    );
-    for (class, tag) in [("major", "majorGridlines"), ("minor", "minorGridlines")] {
-        let grid = axis
-            .all("chart:grid")
-            .find(|g| g.get("chart:class").unwrap_or("major") == class);
-        if let Some(grid) = grid {
-            let _ = write!(out, "<c:{tag}>{}</c:{tag}>", styles.shape(grid, true));
-        }
-    }
-    if let Some(text) = axis.child("chart:title") {
-        out += &title(text, styles);
-    }
-    let marks = |inner: &str, outer: &str, usual: bool| match (on(inner, false), on(outer, usual)) {
-        (true, true) => "cross",
-        (true, false) => "in",
-        (false, true) => "out",
-        (false, false) => "none",
-    };
-    let _ = write!(
-        out,
-        r#"<c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="{}"/><c:minorTickMark val="{}"/><c:tickLblPos val="{}"/>{}<c:crossAx val="{other}"/><c:crosses val="{}"/>"#,
-        marks(
-            "chart:tick-marks-major-inner",
-            "chart:tick-marks-major-outer",
-            true
-        ),
-        marks(
-            "chart:tick-marks-minor-inner",
-            "chart:tick-marks-minor-outer",
-            false
-        ),
-        if !on("chart:display-label", true) {
-            "none"
+        let shown = node.is_some() && on("chart:visible", true);
+        let _ = write!(
+            out,
+            r#"</c:scaling><c:delete val="{}"/><c:axPos val="{place}"/>"#,
+            u8::from(!shown)
+        );
+        out += &self.beside(axis);
+        let marks =
+            |inner: &str, outer: &str, usual: bool| match (on(inner, false), on(outer, usual)) {
+                (true, true) => "cross",
+                (true, false) => "in",
+                (false, true) => "out",
+                (false, false) => "none",
+            };
+        let format = styles.format(axis, false).map_or_else(
+            || r#"formatCode="General" sourceLinked="1""#.to_owned(),
+            |code| format!(r#"formatCode="{}" sourceLinked="0""#, text_value(&code)),
+        );
+        let _ = write!(
+            out,
+            r#"<c:numFmt {format}/><c:majorTickMark val="{}"/><c:minorTickMark val="{}"/><c:tickLblPos val="{}"/>{}{}<c:crossAx val="{other}"/>"#,
+            marks(
+                "chart:tick-marks-major-inner",
+                "chart:tick-marks-major-outer",
+                true
+            ),
+            marks(
+                "chart:tick-marks-minor-inner",
+                "chart:tick-marks-minor-outer",
+                false
+            ),
+            if !on("chart:display-label", true) {
+                "none"
+            } else {
+                match styles.chart(axis, "chart:axis-label-position") {
+                    Some("outside-start") => "low",
+                    Some("outside-end") => "high",
+                    _ => "nextTo",
+                }
+            },
+            styles.shape(axis, Of::Line),
+            styles.text(axis),
+        );
+        let position = styles.chart(axis, "chart:axis-position");
+        let at = position.and_then(|p| p.parse::<f64>().ok());
+        if let Some(at) = at.filter(|at| at.is_finite() && *at != 0.) {
+            let _ = write!(out, r#"<c:crossesAt val="{}"/>"#, number(at));
         } else {
-            match styles.chart(axis, "chart:axis-label-position") {
-                Some("outside-start") => "low",
-                Some("outside-end") => "high",
-                _ => "nextTo",
-            }
-        },
-        styles.shape(axis, true),
-        if second && values { "max" } else { "autoZero" },
-    );
-    if values {
-        if let Some(step) = styles
-            .value(axis, "chart:interval-major")
-            .filter(|s| *s > 0.)
-        {
-            let _ = write!(out, r#"<c:majorUnit val="{}"/>"#, number(step));
+            let crosses = match position {
+                // What Excel says of any axis that is where it usually is.
+                Some("start") if self.by != By::Excel => "min",
+                Some("end") => "max",
+                None if second && values.is_some() => "max",
+                _ => "autoZero",
+            };
+            let _ = write!(out, r#"<c:crosses val="{crosses}"/>"#);
         }
-        return format!("<c:valAx>{out}</c:valAx>");
+        let step = |name: &str| styles.value(axis, name).filter(|s| *s > 0.);
+        let major = step("chart:interval-major");
+        if let Some(between) = values {
+            let _ = write!(out, r#"<c:crossBetween val="{between}"/>"#);
+            if let Some(major) = major {
+                let _ = write!(out, r#"<c:majorUnit val="{}"/>"#, number(major));
+                let parts = step("chart:interval-minor-divisor").filter(|p| *p >= 1.);
+                if let Some(parts) = parts {
+                    let _ = write!(out, r#"<c:minorUnit val="{}"/>"#, number(major / parts));
+                }
+            }
+            return format!("<c:valAx>{out}</c:valAx>");
+        }
+        let auto = u8::from(!matches!(kind, Some("date" | "text")));
+        let _ = write!(out, r#"<c:auto val="{auto}"/>"#);
+        if dates {
+            out += r#"<c:lblOffset val="100"/>"#;
+            let said = |name: &str| scale.and_then(|s| s.get(&format!("chart:{name}")));
+            let unit =
+                |name: &str| said(name).filter(|u| matches!(*u, "days" | "months" | "years"));
+            if let Some(unit) = unit("base-time-unit") {
+                let _ = write!(out, r#"<c:baseTimeUnit val="{unit}"/>"#);
+            }
+            for way in ["major", "minor"] {
+                let by = said(&format!("{way}-interval-value"));
+                let by = by.and_then(|b| b.parse::<f64>().ok());
+                let Some(by) = by.filter(|b| b.is_finite() && *b > 0.) else {
+                    continue;
+                };
+                let _ = write!(out, r#"<c:{way}Unit val="{}"/>"#, number(by));
+                if let Some(unit) = unit(&format!("{way}-interval-unit")) {
+                    let _ = write!(out, r#"<c:{way}TimeUnit val="{unit}"/>"#);
+                }
+            }
+            return format!("<c:dateAx>{out}</c:dateAx>");
+        }
+        if let Some(skip) = major.filter(|s| *s >= 1. && *s <= 32_767.) {
+            let _ = write!(out, r#"<c:tickLblSkip val="{}"/>"#, skip.round());
+        }
+        format!("<c:catAx>{out}</c:catAx>")
     }
-    format!("<c:catAx>{out}<c:auto val=\"1\"/></c:catAx>")
+
+    /// The gridlines and the title of an axis.
+    fn beside(&self, axis: &Node) -> String {
+        let mut out = String::new();
+        for (class, tag) in [("major", "majorGridlines"), ("minor", "minorGridlines")] {
+            let grid = axis
+                .all("chart:grid")
+                .find(|g| g.get("chart:class").unwrap_or("major") == class);
+            if let Some(grid) = grid {
+                let shape = self.styles.shape(grid, Of::Line);
+                let _ = write!(out, "<c:{tag}>{shape}</c:{tag}>");
+            }
+        }
+        if let Some(text) = axis.child("chart:title") {
+            out += &self.styles.title(text, self.size, self.cells);
+        }
+        out
+    }
+
+    /// The axis that goes into the depth of a chart.
+    fn depth(&self, node: Option<&Node>) -> String {
+        let none = Node::default();
+        let axis = node.unwrap_or(&none);
+        let shown = node.is_some() && self.styles.chart(axis, "chart:visible") != Some("false");
+        format!(
+            r#"<c:serAx><c:axId val="5"/><c:scaling><c:orientation val="{}"/></c:scaling><c:delete val="{}"/><c:axPos val="b"/>{}<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>{}{}<c:crossAx val="1"/><c:crosses val="autoZero"/></c:serAx>"#,
+            if self.styles.on(axis, "chart:reverse-direction") {
+                "maxMin"
+            } else {
+                "minMax"
+            },
+            u8::from(!shown),
+            self.beside(axis),
+            self.styles.shape(axis, Of::Line),
+            self.styles.text(axis),
+        )
+    }
 }
 
 #[cfg(test)]
@@ -700,7 +1089,14 @@ mod tests {
         let xml = format!(
             r##"<office:document-content><office:automatic-styles><style:style style:name="s" style:family="chart"><style:chart-properties chart:vertical="true" chart:stacked="true"/><style:graphic-properties draw:fill-color="#156082" draw:stroke="none"/></style:style></office:automatic-styles><office:body><office:chart>{chart}</office:chart></office:body></office:document-content>"##
         );
-        part(&Pull::new(xml.as_bytes()).all())
+        let mut lost = Lost::default();
+        part(
+            &Pull::new(xml.as_bytes()).all(),
+            None,
+            By::Other,
+            &mut |_| None,
+            &mut lost,
+        )
     }
 
     #[test]
@@ -737,6 +1133,134 @@ mod tests {
             ),
             "{xml}"
         );
+    }
+
+    /// A chart as LibreOffice writes it, with the styles `styles`, and what
+    /// is passed over of it.
+    fn others(styles: &str, chart: &str) -> (String, Vec<&'static str>) {
+        let xml = format!(
+            r#"<office:document-content><office:automatic-styles>{styles}</office:automatic-styles><office:body><office:chart>{chart}</office:chart></office:body></office:document-content>"#
+        );
+        let mut lost = Lost::default();
+        let whole = Pull::new(xml.as_bytes()).all();
+        let xml = part(&whole, None, By::Other, &mut |_| None, &mut lost);
+        (xml.unwrap(), lost.0)
+    }
+
+    fn style(name: &str, says: &str) -> String {
+        format!(
+            r#"<style:style style:name="{name}" style:family="chart"><style:chart-properties {says}/></style:style>"#
+        )
+    }
+
+    #[test]
+    fn what_libreoffice_adds_is_read() {
+        let styles = style("x", r#"chart:axis-position="start""#)
+            + &style(
+                "p",
+                r#"loext:custom-label-pos-x="1" chart:data-label-number="value""#,
+            )
+            + &style("l", r#"chart:data-label-number="value""#)
+            + &style(
+                "e",
+                r#"chart:error-category="constant" chart:error-upper-limit="2" chart:error-lower-limit="2" chart:error-upper-indicator="true" chart:error-lower-indicator="true""#,
+            )
+            + &style(
+                "t",
+                r#"chart:regression-type="linear" loext:regression-extrapolate-forward="1.5""#,
+            );
+        let (xml, lost) = others(
+            &styles,
+            r#"<chart:chart chart:class="chart:line"><chart:title loext:overlay="true"><text:p>T</text:p></chart:title><chart:plot-area><chart:axis chart:dimension="x" chart:name="primary-x" chart:style-name="x" chartooo:axis-type="date"><chartooo:date-scale chart:base-time-unit="months" chart:major-interval-value="2" chart:major-interval-unit="years"/></chart:axis><chart:axis chart:dimension="y" chart:name="primary-y"/><chart:series chart:style-name="l" chart:values-cell-range-address="A.B1:A.B3"><chart:data-point chart:repeated="2"/><chart:data-point chart:style-name="p" loext:custom-label-pos-x="0.1" loext:custom-label-pos-y="-0.05"/><chart:error-indicator chart:dimension="y" chart:style-name="e"/><chart:regression-curve chart:style-name="t"/></chart:series></chart:plot-area></chart:chart>"#,
+        );
+        for part in [
+            r#"<c:overlay val="1"/>"#,
+            r#"<c:baseTimeUnit val="months"/><c:majorUnit val="2"/><c:majorTimeUnit val="years"/>"#,
+            r#"<c:crosses val="min"/>"#,
+            r#"<c:dLbl><c:idx val="2"/><c:layout><c:manualLayout><c:x val="0.1"/><c:y val="-0.05"/>"#,
+            r#"<c:errBarType val="both"/><c:errValType val="fixedVal"/><c:noEndCap val="0"/><c:val val="2"/>"#,
+            r#"<c:trendlineType val="linear"/><c:forward val="1.5"/>"#,
+        ] {
+            assert!(xml.contains(part), "{part} in {xml}");
+        }
+        assert_eq!(lost, [""; 0]);
+    }
+
+    /// The standard has the heights of bubbles first, and Excel how far
+    /// along they are.
+    #[test]
+    fn bubbles_lie_where_their_program_puts_them() {
+        let chart = r#"<chart:chart chart:class="chart:bubble"><chart:plot-area><chart:series chart:values-cell-range-address="Data.D1:Data.D3"><chart:domain table:cell-range-address="Data.B1:Data.B3"/><chart:domain table:cell-range-address="Data.C1:Data.C3"/></chart:series></chart:plot-area></chart:chart>"#;
+        let xml = format!(
+            "<office:document-content><office:body><office:chart>{chart}</office:chart></office:body></office:document-content>"
+        );
+        let whole = Pull::new(xml.as_bytes()).all();
+        for (by, along) in [(By::Other, "C"), (By::Excel, "B"), (By::Zcel, "B")] {
+            let xml = part(&whole, None, by, &mut |_| None, &mut Lost::default()).unwrap();
+            let x = format!("<c:xVal><c:numRef><c:f>Data!${along}$1:${along}$3</c:f>");
+            assert!(xml.contains(&x), "{by:?}: {xml}");
+        }
+    }
+
+    /// Of areas that hide each other the first is in front, and in Excel
+    /// the last.
+    #[test]
+    fn areas_are_in_the_order_they_are_drawn_in() {
+        let series = |c: &str| {
+            format!(r#"<chart:series chart:values-cell-range-address="Data.{c}1:Data.{c}3"/>"#)
+        };
+        let list = series("B") + &series("C") + &series("D");
+        for (says, order) in [("false", "DCB"), ("true", "BCD")] {
+            let says = format!(r#"chart:stacked="{says}""#);
+            let (xml, _) = others(
+                &style("s", &says),
+                &format!(
+                    r#"<chart:chart chart:class="chart:area" chart:style-name="s"><chart:plot-area>{list}</chart:plot-area></chart:chart>"#
+                ),
+            );
+            let at = |c: char| xml.find(&format!("Data!${c}$1")).unwrap();
+            assert!(order.chars().is_sorted_by_key(at), "{order}: {xml}");
+        }
+    }
+
+    #[test]
+    fn what_excel_has_no_form_for_is_named() {
+        let styles = style(
+            "c",
+            r#"chart:regression-type="moving-average" chart:regression-moving-type="central""#,
+        ) + r#"<style:style style:name="h" style:family="chart"><style:chart-properties chart:symbol-type="image"/><style:graphic-properties draw:fill="hatch" draw:fill-hatch-name="none"/></style:style>"#;
+        let (xml, lost) = others(
+            &styles,
+            r#"<chart:chart chart:class="chart:line"><chart:subtitle><text:p>less</text:p></chart:subtitle><chart:plot-area><chart:series chart:style-name="h" chart:values-cell-range-address="A.B1:A.B3"><chart:mean-value/><chart:regression-curve chart:style-name="c"/></chart:series></chart:plot-area><loext:data-table/></chart:chart>"#,
+        );
+        assert!(crate::charts::read(&xml, [0; 6]).is_some());
+        for what in [
+            "subtitles and footers of charts",
+            "data tables of charts",
+            "pictures that mark points of charts",
+            MORE,
+        ] {
+            assert!(lost.contains(&what), "{what} in {lost:?}");
+        }
+    }
+
+    /// A file that says a point is there a thousand million times.
+    #[test]
+    fn repeated_points_take_only_so_much_room() {
+        let styles = style("p", r#"chart:data-label-number="value""#);
+        let point = r#"<chart:data-point chart:style-name="p" chart:repeated="1000000000"/>"#;
+        let series = format!(
+            r#"<chart:series chart:values-cell-range-address="A.B1:A.B3">{point}{point}</chart:series>"#
+        );
+        let (xml, lost) = others(
+            &styles,
+            &format!(
+                r#"<chart:chart chart:class="chart:line"><chart:plot-area>{}</chart:plot-area></chart:chart>"#,
+                series.repeat(200)
+            ),
+        );
+        assert!(xml.len() < 100_000_000, "{}", xml.len());
+        assert!(lost.contains(&MORE), "{lost:?}");
     }
 
     #[test]

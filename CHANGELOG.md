@@ -1258,6 +1258,16 @@ ordinary code changes meet the optimised build before a tag.
   ActiveX controls. Pictures of cells are no longer left in the file.
 - Excel shows the pie and doughnut charts of the `.ods` files zcel saves.
   It left them out without a word.
+- Charts in `.ods` files keep their looks: shadows, transparency,
+  gradients, pictures, dashes, the kinds and sizes of marks, fonts and
+  turned text, slices pulled out, looks and labels of single points, labels
+  with words of their own, trendlines, error bars, up and down bars, how a
+  3-D chart is turned, stock, surface, bubble and radar charts, date axes,
+  where axes cross, and where titles, legend and plot were moved to. They
+  were left out without a word, on saving and on opening. The question
+  before the save now names what of a chart the format has no place for,
+  and opening a file names what zcel passes over. Areas that hide each
+  other are in Excel's order.
 - Saving as `.ods` keeps the values of a chart series that reads a
   defined name, which was written empty. The question before the save now
   names links' screen tips, links on empty cells, a sheet only a macro
