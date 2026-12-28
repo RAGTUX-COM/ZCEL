@@ -9338,7 +9338,7 @@ places at every scale.
 
 Exit: hands trained on Excel do not stop.
 
-- **M** D1. Excel's keys. Do nothing now: Ctrl+[ and ], Ctrl+' and
+- **M** ~~D1. Excel's keys. Do nothing now: Ctrl+[ and ], Ctrl+' and
   Ctrl+Shift+', Ctrl+Shift+*, Ctrl+Shift+& and _, Ctrl+2, 3 and 4,
   Ctrl+6, Ctrl+., Ctrl+/ and \, Shift+F4 and F5, F3, Alt+F1, Ctrl+F2,
   Ctrl+F4, Ctrl+Tab, Ctrl+F9 and F10, Alt+PageUp and PageDown,
@@ -9347,7 +9347,16 @@ Exit: hands trained on Excel do not stop.
   Most have their command already. Decide: Ctrl+G as Excel's on Windows
   and Linux, Cmd+G stays on macOS. Test: a table of keys and commands
   held against Microsoft's list. Files: `zcel/src/workbook.rs`
-  (bindings), `state.rs` (End mode), `docs/shortcuts.md`.
+  (bindings), `state.rs` (End mode), `docs/shortcuts.md`.~~ Done
+  2026-12-28: `workbook/excel_keys.rs` has the bindings and
+  `state/keys.rs` what they do; the table of Microsoft's list is in
+  `excel_keys/tests.rs` (`every_published_key_runs_its_command`), with the
+  keys zcel has nothing for and why. Decided: Linux has the same keys as
+  Windows, Ctrl+Q included; Ctrl+= stays Zoom In, which Excel has nothing
+  on; Ctrl+- and Ctrl+Shift+= ask before they move cells, since deleting
+  whole rows lost what stood beside them. Left: Quick Analysis (D11),
+  Scroll Lock (GPUI does not report it), and what `docs/limitations.md`
+  lists under Keys.
 - **M** D2. HTML on the clipboard. Excel puts a table with its formats on
   the clipboard and reads one from a browser, Word or mail. zcel has text
   and pictures only, and says it waits on GPUI. A crate that writes HTML

@@ -16,9 +16,9 @@ use super::text_input::TextTarget;
 use super::{
     Confirm, LINE_H, MoveDown, MoveUp, Workbook, apply_names, arrange, autocorrect, chart_design,
     commands, copy_picture, create_names, custom_lists, custom_views, diagrams, dialog,
-    error_checking, forecast_sheet, format_control, function_dialogs, header_picture, pivot_pages,
-    screenshot, series_dialog, signature_line, special_dialog, spelling, toolpak, what_if, working,
-    zoom_dialog,
+    error_checking, excel_keys, forecast_sheet, format_control, function_dialogs, header_picture,
+    pivot_pages, screenshot, series_dialog, signature_line, special_dialog, spelling, toolpak,
+    what_if, working, zoom_dialog,
 };
 
 /// The dialog that is open.
@@ -54,6 +54,8 @@ pub(super) enum Form {
     ArrangeWindows(arrange::ArrangeDialog),
     Control(Box<format_control::FormatControlDialog>),
     PickWindow(arrange::PickWindow),
+    Cells(excel_keys::CellsDialog),
+    PasteName(excel_keys::PasteNameDialog),
     Signature(Box<signature_line::SignatureDialog>),
     ScreenWindows(screenshot::WindowsDialog),
     ScreenClipping(screenshot::ClippingDialog),
@@ -121,6 +123,8 @@ impl FormsUi {
             | Form::CustomViews(_)
             | Form::ArrangeWindows(_)
             | Form::PickWindow(_)
+            | Form::Cells(_)
+            | Form::PasteName(_)
             | Form::ScreenWindows(_)
             | Form::ScreenClipping(_)
             | Form::MoveOrCopy(_)
@@ -162,6 +166,8 @@ impl FormsUi {
             | Form::CustomViews(_)
             | Form::ArrangeWindows(_)
             | Form::PickWindow(_)
+            | Form::Cells(_)
+            | Form::PasteName(_)
             | Form::ScreenWindows(_)
             | Form::ScreenClipping(_)
             | Form::MoveOrCopy(_)
@@ -330,6 +336,8 @@ impl Workbook {
             Form::Control(d) => self.format_control_panel(d, window, cx),
             Form::ArrangeWindows(d) => self.arrange_panel(d, window, cx),
             Form::PickWindow(d) => self.pick_window_panel(d, window, cx),
+            Form::Cells(d) => self.cells_panel(*d, window, cx),
+            Form::PasteName(d) => self.paste_name_panel(d, window, cx),
             Form::Signature(d) => self.signature_panel(d, window, cx),
             Form::ScreenWindows(d) => self.screen_windows_panel(d, window, cx),
             Form::ScreenClipping(d) => self.screen_clipping_panel(d, window, cx),

@@ -465,7 +465,7 @@ impl PasteSpecial {
 }
 
 /// A computed value typed back as an input that gives it again.
-fn value_as_input(value: &CellValue) -> String {
+pub(super) fn value_as_input(value: &CellValue) -> String {
     match value {
         CellValue::Number(n) => zcel_core::fill::number_input(*n),
         CellValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),

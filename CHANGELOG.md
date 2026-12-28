@@ -76,6 +76,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Excel's keys for Windows, on Windows and Linux. Among those that did
+  nothing before: Ctrl+[ and Ctrl+] go to precedents and dependents,
+  Ctrl+' and Ctrl+Shift+' copy the formula or the value from above,
+  Ctrl+Shift+* selects the current region, Ctrl+Shift+& draws an outline
+  and Ctrl+Shift+_ takes the borders off, Ctrl+2, 3 and 4 are bold,
+  italic and underlined, Ctrl+6 hides the drawings, Ctrl+. goes round the
+  corners of the selection, F3 lists the names to put in a formula, Alt+F1
+  makes a chart, Ctrl+Tab goes to the next window, Alt+Page Up and Page
+  Down go a screen to the side, and End followed by an arrow jumps.
+  Ctrl+Shift and the wheel scroll sideways. `docs/shortcuts.md` has them
+  all.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature
@@ -914,6 +925,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- On Windows and Linux some keys do what they do in Excel instead of what
+  they did: Ctrl+G opens Go To (Find Next is Shift+F4), Ctrl+Shift+G opens
+  Workbook Statistics (Find Previous is Ctrl+Shift+F4), Ctrl+Shift+-
+  removes borders (Zoom Out is Ctrl+Alt+-), and Ctrl+Q no longer quits: it
+  is Excel's Quick Analysis, which zcel does not have yet, and the status
+  bar says so. Ctrl+- and Ctrl+Shift+= with cells selected ask where the
+  cells beside them go, where they took or added whole rows at once.
+  Ctrl+A selects the block of data first and the whole sheet when pressed
+  again. Ctrl+Shift+#, @ and $ give Excel's formats (`d-mmm-yy`,
+  `h:mm AM/PM`, and currency with negative amounts red in parentheses).
+  The keys on macOS are as they were.
 - On a scaled screen columns are as wide as Excel's: at 175% a column
   nobody has resized is 7% wider than before, and amounts that fit in
   Excel no longer show as hashes. The widths in your files are not

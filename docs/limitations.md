@@ -79,8 +79,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   an undo step, and authors are one text, split by semicolons, rather
   than a list of people. Comments of several lines are shown on one, and
   become one line when they are edited.
-- **Workbook Statistics.** It has no shortcut: Excel's Ctrl+Shift+G is
-  Find Previous in zcel.
 - **Formats of very large blocks.** A format on whole columns or rows, or
   on a block that reaches the end of the sheet, is saved whole. One on
   another block of more than 500,000 cells is saved only as far as the
@@ -1174,6 +1172,16 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   descriptions. The Function Library's menus name the functions in
   English whatever the formula language.
 - **Go To Special.** Objects, Precedents and Dependents are disabled. Last cell does not count cells that are only formatted.
+- **Keys.** Quick Analysis (Ctrl+Q) is not there; the key says so in the
+  status bar. Ctrl+6 hides the drawings of the window it is pressed in and
+  is not saved with the workbook, where Excel saves it. Ctrl+F2 edits the
+  cell as F2 does and does not go to the formula bar. Ctrl+Shift+' puts a
+  date that a formula gives in as its number. Insert and Delete Cells
+  offer the way that suits the selection's shape first; which one Excel
+  offers was not measured. Paste Name (F3) has no Paste List. Scroll Lock does nothing (waiting
+  on GPUI, which does not report it). F1, Ctrl+F7, Ctrl+F8, Ctrl+Alt+P,
+  Ctrl+Shift+F10 and the keys of macros, Power Query and Copilot do
+  nothing. Shift and the wheel over an outline do not fold it.
 - **Formula bar.** The bar grows with an entry of several lines even when it
   is not expanded, which Excel's does not, and has no scroll arrows.
 - **Sheet tabs.** The tab scroll buttons move one tab; Ctrl+click and

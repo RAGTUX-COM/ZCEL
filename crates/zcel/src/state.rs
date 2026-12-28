@@ -18,6 +18,7 @@ mod format_painter;
 mod functions;
 mod group;
 mod justify;
+mod keys;
 mod scenarios;
 mod series;
 mod solver;
@@ -797,6 +798,8 @@ pub struct GridState {
     /// Which workbooks linked to are open, and which are to be read (see
     /// `book_links.rs`).
     link_reads: book_links::LinkReads,
+    /// End mode and what other keys leave behind (see `keys.rs`).
+    key_modes: keys::KeyModes,
 }
 
 impl GridState {
@@ -868,6 +871,7 @@ impl GridState {
             header_digits: 3,
             formula_locale: FormulaLocale::default(),
             link_reads: book_links::LinkReads::default(),
+            key_modes: keys::KeyModes::default(),
             validating: validation::Validating::default(),
             conditional: Default::default(),
             stats: Default::default(),
@@ -1643,6 +1647,7 @@ impl GridState {
             None if self.adding_to_selection() => "Add or Remove Selection",
             // F8's mode likewise.
             None if self.extending_selection() => "Extend Selection",
+            None if self.end_mode() => "End Mode",
             None => "Ready",
             Some(e) if e.point.is_some() => "Point",
             Some(e) if e.kind == EditKind::Enter => "Enter",
@@ -2728,6 +2733,9 @@ impl GridState {
     /// Arrow keys. While typing a formula they point at a reference; in
     /// Edit mode left/right move the caret; otherwise they commit and move.
     pub fn arrow(&mut self, dir: Direction, extend: bool) {
+        if self.jump_from_end(dir, extend) {
+            return;
+        }
         let extend = self.extends(extend);
         let before = (self.anchor, self.extent, self.active, self.origin);
         let nudging = self.drawing.is_some() && self.editor.is_none();
@@ -2909,6 +2917,10 @@ impl GridState {
                 e.point = None;
             }
             _ => {
+                if self.leave_end_mode() {
+                    self.go_end(extend);
+                    return;
+                }
                 if self.select_limit().is_some() {
                     self.limited_home();
                     return;
@@ -2920,9 +2932,12 @@ impl GridState {
         }
     }
 
-    /// End: caret to the end of its line while editing; otherwise does
-    /// nothing (no End mode yet).
+    /// End: caret to the end of its line while editing; on the grid it
+    /// turns End mode on, in which the next arrow jumps, or off again.
     pub fn end(&mut self, extend: bool) {
+        if self.editor.is_none() && !cfg!(target_os = "macos") {
+            self.toggle_end_mode();
+        }
         if let Some(e) = &mut self.editor
             && e.kind == EditKind::Edit
         {
@@ -2955,6 +2970,10 @@ impl GridState {
     /// before the caret. Does nothing outside an edit.
     pub fn delete_word_back(&mut self) {
         self.edit_text(TextBuffer::delete_word_back);
+        // On the grid Ctrl+Backspace shows the active cell.
+        if self.editor.is_none() {
+            self.scroll_into_view(self.active);
+        }
     }
 
     /// Alt+Enter: a line break in the entry, starting one if none is in
@@ -3017,6 +3036,10 @@ impl GridState {
     /// Enter / Shift+Enter: commit, then move down / up.
     pub fn confirm(&mut self, forward: bool) {
         if self.editor.is_none() && self.enter_diagram() {
+            return;
+        }
+        if self.leave_end_mode() {
+            self.end_of_row();
             return;
         }
         if !self.commit() {
@@ -3356,6 +3379,7 @@ impl GridState {
         self.chart_part = None;
         self.diagram_node = None;
         self.go_home_to_edit();
+        self.leave_end_mode();
         if self.editor.is_none() {
             self.clip = None;
             self.painter = None;

@@ -54,6 +54,7 @@ pub use super::equation::{
 };
 pub use super::error_checking::ErrorChecking;
 pub use super::evaluate::EvaluateFormula;
+pub use super::excel_keys::{DeleteCells, InsertCells};
 pub use super::focus_cell::{FocusCell, ToggleFocusCell, focus_cell_menu};
 pub use super::forecast_sheet::ForecastSheetDialog;
 pub use super::format_cells::{FormatCells, FormatCellsOn, Tab as FormatCellsPage};

@@ -407,6 +407,7 @@ mod encryption;
 mod equation;
 mod error_checking;
 mod evaluate;
+mod excel_keys;
 mod filter;
 mod final_mark;
 mod find;
@@ -1352,6 +1353,19 @@ impl Workbook {
                 ScrollDelta::Lines(p) => p.y,
                 ScrollDelta::Pixels(p) => f32::from(p.y) / 20.,
             };
+            // With Shift they scroll across, the wheel turned up to the
+            // left.
+            if event.modifiers.shift && !cfg!(target_os = "macos") {
+                // Windows gives a wheel turned with Shift as sideways.
+                let dx = match event.delta {
+                    ScrollDelta::Lines(p) => p.x,
+                    ScrollDelta::Pixels(p) => f32::from(p.x) / 20.,
+                };
+                let turned = if dy == 0. { dx } else { dy };
+                let cols = self.state.across(-(turned * ROWS_PER_LINE).round() as i64);
+                self.look(cx, |s| s.scroll_by(0, cols));
+                return;
+            }
             if dy.abs() >= 0.2 {
                 self.look(cx, |s| s.zoom_by(if dy > 0. { 1 } else { -1 }));
             }
@@ -3994,7 +4008,6 @@ impl Workbook {
             SelectWordRight => |s| s.word_step(true, true),
             DeleteWordBack => GridState::delete_word_back,
             GoToStart => GridState::go_home,
-            SelectAll => GridState::select_all,
             FormatGeneral => |s| s.set_number_format(NumberFormat::general()),
             FormatNumber => |s| s.set_number_format(NumberFormat::new("#,##0.00")),
             FormatCurrency => |s| s.set_number_format(NumberFormat::new("$#,##0.00")),
@@ -4086,6 +4099,9 @@ impl Workbook {
             }))
             .on_action(cx.listener(|this, _: &SelectRow, window, cx| {
                 this.grid_only(window, cx, |s| s.select_whole(Axis::Rows));
+            }))
+            .on_action(cx.listener(|this, _: &SelectAll, window, cx| {
+                this.select_all_or_arguments(window, cx);
             }))
             .on_action(cx.listener(|this, _: &SelectColumn, window, cx| {
                 this.grid_only(window, cx, |s| s.select_whole(Axis::Cols));
@@ -4276,6 +4292,7 @@ impl Workbook {
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);
         let root = Self::on_error_actions(root, cx);
+        let root = Self::on_excel_key_actions(root, cx);
         let root = self.find_actions(root, cx);
         let root = self.tab_actions(root, cx);
         let root = self.theme_actions(root, cx);
@@ -4524,7 +4541,10 @@ impl Workbook {
 pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     use gpui::KeyBinding;
     let ctx = Some(CONTEXT);
-    let mut bindings = vec![
+    // First, so that menus and tips show the better known of two keys:
+    // GPUI gives them the one bound last.
+    let mut bindings = excel_keys::key_bindings();
+    bindings.extend([
         KeyBinding::new("up", MoveUp, ctx),
         KeyBinding::new("down", MoveDown, ctx),
         KeyBinding::new("left", MoveLeft, ctx),
@@ -4549,7 +4569,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new("home", Home, ctx),
         KeyBinding::new("shift-home", SelectHome, ctx),
         KeyBinding::new("end", End, ctx),
-    ];
+    ]);
     bindings.extend([
         KeyBinding::new("shift-end", SelectEnd, ctx),
         KeyBinding::new("shift-f10", ContextMenu, ctx),
@@ -4611,10 +4631,6 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         // Excel's key for Save As on Windows.
         KeyBinding::new("f12", SaveAs, ctx),
         KeyBinding::new(leak(format!("{m}-w")), CloseWindow, ctx),
-        // Shift+= is reported as either key depending on the platform.
-        KeyBinding::new(leak(format!("{m}-shift-=")), InsertLines, ctx),
-        KeyBinding::new(leak(format!("{m}-+")), InsertLines, ctx),
-        KeyBinding::new(leak(format!("{m}--")), DeleteLines, ctx),
         // Shift+9 and Shift+0 are reported as either key depending on
         // the platform.
         KeyBinding::new(leak(format!("{m}-9")), HideRows, ctx),
@@ -4624,15 +4640,12 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         KeyBinding::new(leak(format!("{m}-shift-0")), UnhideColumns, ctx),
         KeyBinding::new(leak(format!("{m}-)")), UnhideColumns, ctx),
         KeyBinding::new(leak(format!("{m}-f")), Find, ctx),
-        KeyBinding::new(leak(format!("{m}-g")), FindNext, ctx),
-        KeyBinding::new(leak(format!("{m}-shift-g")), FindPrevious, ctx),
         KeyBinding::new(leak(format!("{m}-shift-l")), ToggleFilter, ctx),
         KeyBinding::new(
             leak(format!("{m}-alt-l")),
             advanced_filter::ReapplyFilter,
             ctx,
         ),
-        KeyBinding::new(leak(format!("{m}-q")), Quit, None),
     ]);
     // Number formats on Cmd/Ctrl+Shift+~ and 1 to 6, as in other
     // spreadsheets. Shift+digit is reported as either key depending on
@@ -4648,12 +4661,26 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     format_keys!(
         "`", "~" => FormatGeneral,
         "1", "!" => FormatNumber,
-        "2", "@" => FormatTime,
-        "3", "#" => FormatDate,
-        "4", "$" => FormatCurrency,
         "5", "%" => FormatPercent,
         "6", "^" => FormatScientific,
     );
+    // Excel for Windows has other commands or other formats on these keys
+    // (`excel_keys.rs`).
+    if cfg!(target_os = "macos") {
+        bindings.extend([
+            KeyBinding::new("cmd-shift-=", InsertLines, ctx),
+            KeyBinding::new("cmd-+", InsertLines, ctx),
+            KeyBinding::new("cmd--", DeleteLines, ctx),
+            KeyBinding::new("cmd-g", FindNext, ctx),
+            KeyBinding::new("cmd-shift-g", FindPrevious, ctx),
+            KeyBinding::new("cmd-q", Quit, None),
+        ]);
+        format_keys!(
+            "2", "@" => FormatTime,
+            "3", "#" => FormatDate,
+            "4", "$" => FormatCurrency,
+        );
+    }
     bindings.extend(styling::key_bindings());
     bindings.extend(formula_aids::key_bindings());
     bindings.extend(clipboard::key_bindings());
@@ -4939,30 +4966,36 @@ mod tests {
     fn no_shortcut_shadows_another() {
         // gpui runs the binding added last, so a second binding of the
         // same keys silently takes them over.
+        // Where the grid has the keyboard and where text is typed are
+        // apart, and each may have its own command on a key.
         let mut seen = std::collections::HashMap::new();
+        let context = |c: &str| gpui::KeyBindingContextPredicate::parse(c).unwrap();
+        let (grid, text) = (context(super::GRID_CONTEXT), context(super::TEXT_CONTEXT));
         for binding in super::key_bindings() {
+            let places: &[&str] = match binding.predicate() {
+                Some(p) if *p == grid => &["grid"],
+                Some(p) if *p == text => &["text"],
+                _ => &["grid", "text"],
+            };
             let keys: Vec<_> = binding
                 .keystrokes()
                 .iter()
                 .map(|k| k.unparse(gpui::OperatingSystem::Windows))
                 .collect();
             let action = binding.action().name();
-            // Alt+Shift+Left and Right are Excel's Ungroup and Group on the
-            // grid, and select by word where text is typed: contexts
-            // apart (`alt_shift_arrows_group_on_the_grid_alone`).
-            if action.ends_with("::PivotGroup") || action.ends_with("::PivotUngroup") {
-                continue;
-            }
-            // So are the lines of SmartArt, where they set a line's level
-            // as in Excel's text pane (`diagrams::key_bindings`).
+            // Alt+Shift+Left and Right set the level of a line of SmartArt
+            // in a context of its own, as in Excel's text pane
+            // (`diagrams::key_bindings`).
             if action.ends_with("::DemoteLine") || action.ends_with("::PromoteLine") {
                 continue;
             }
-            if let Some(earlier) = seen.insert(keys.clone(), action) {
-                assert_eq!(
-                    earlier, action,
-                    "{keys:?} is bound to both {earlier} and {action}"
-                );
+            for place in places {
+                if let Some(earlier) = seen.insert((keys.clone(), *place), action) {
+                    assert_eq!(
+                        earlier, action,
+                        "{keys:?} is bound to both {earlier} and {action}"
+                    );
+                }
             }
         }
     }
