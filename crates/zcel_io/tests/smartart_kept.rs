@@ -134,8 +134,9 @@ fn a_copied_sheet_saved_twice_keeps_its_diagrams() {
     assert_eq!(kinds(&again, again.first_sheet()), kinds(&book, sheet));
 }
 
-#[test]
-fn a_diagram_put_back_is_not_another_that_has_its_ids() {
+/// The diagrams deleted, others inserted, and the deletion undone, with a
+/// save after each: the workbook, and the files of the last two saves.
+fn put_back() -> (Book, [Vec<u8>; 2]) {
     let (mut book, bytes) = load();
     let sheet = book.first_sheet();
     let loaded = book.drawing_snapshot();
@@ -160,15 +161,23 @@ fn a_diagram_put_back_is_not_another_that_has_its_ids() {
         book.paste_drawing(sheet, new).unwrap();
     }
     let own = saved(&book, &none);
-    assert_apart(&own);
     let _ = book.restore_drawings(loaded);
     let back = saved(&book, &own);
-    assert_apart(&back);
-    assert_eq!(kinds(&read(&back, "xlsx"), sheet), kinds(&book, sheet));
+    (book, [own, back])
 }
 
 #[test]
-fn a_copy_beside_a_diagram_shares_none_of_its_parts() {
+fn a_diagram_put_back_is_not_another_that_has_its_ids() {
+    let (book, [own, back]) = put_back();
+    assert_apart(&own);
+    assert_apart(&back);
+    let sheet = book.first_sheet();
+    assert_eq!(kinds(&read(&back, "xlsx"), sheet), kinds(&book, sheet));
+}
+
+/// A copy beside its original, saved, and then one of the two retyped:
+/// the copy, or the original. The file of the last save is with it.
+fn copied_and_retyped(which: &str) -> (Book, Vec<u8>) {
     let (mut book, bytes) = load();
     let sheet = book.first_sheet();
     let was = named(&book, "default");
@@ -180,6 +189,23 @@ fn a_copy_beside_a_diagram_shares_none_of_its_parts() {
     let twice = saved(&book, &once);
     assert_apart(&twice);
     assert_eq!(kinds(&read(&twice, "xlsx"), sheet), kinds(&book, sheet));
+    let new = retyped(&book, &named(&book, which), 0, "Retyped");
+    assert!(book.set_drawing(sheet, new));
+    let after = saved(&book, &twice);
+    (book, after)
+}
+
+#[test]
+fn a_copy_beside_a_diagram_shares_none_of_its_parts() {
+    for (which, other) in [("Copy", "default"), ("default", "Copy")] {
+        let (book, after) = copied_and_retyped(which);
+        assert_apart(&after);
+        let again = read(&after, "xlsx");
+        let sheet = book.first_sheet();
+        assert_eq!(kinds(&again, sheet), kinds(&book, sheet));
+        assert_eq!(outline(&named(&again, which))[0].text, "Retyped");
+        assert_eq!(outline(&named(&again, other))[0].text, "One");
+    }
 }
 
 /// Cut and pasted: to another sheet, to another workbook, and put back by
@@ -485,10 +511,10 @@ fn the_picture_of_a_point_goes_with_it() {
     assert_eq!(images(&saved(&book, &with)), 0);
 }
 
-/// A file may declare the names its diagrams use at the drawing's root
-/// alone, and by other prefixes than Excel's.
-#[test]
-fn a_retyped_diagram_is_copied_whatever_its_names_are() {
+/// A workbook whose drawing has other prefixes than Excel's, with a
+/// diagram retyped, its sheet copied and itself pasted on a third; and the
+/// file of that.
+fn renamed_and_copied() -> (Book, Vec<u8>) {
     let (_, bytes) = load();
     let mut all = parts(&bytes);
     let part = "xl/drawings/drawing1.xml";
@@ -507,12 +533,21 @@ fn a_retyped_diagram_is_copied_whatever_its_names_are() {
     let new = retyped(&book, &named(&book, "default"), 0, "Other");
     let copy = zcel_io::copied_drawing(&book, sheet, &new, Some(&bytes)).unwrap();
     assert!(book.set_drawing(sheet, new));
-    let other = book.duplicate_sheet(sheet).unwrap();
+    book.duplicate_sheet(sheet).unwrap();
     let third = book.add_sheet(None, None).unwrap();
     book.paste_drawing(third, copy).unwrap();
     let after = saved(&book, &bytes);
+    (book, after)
+}
+
+/// A file may declare the names its diagrams use at the drawing's root
+/// alone, and by other prefixes than Excel's.
+#[test]
+fn a_retyped_diagram_is_copied_whatever_its_names_are() {
+    let (book, after) = renamed_and_copied();
     let again = read(&after, "xlsx");
-    for sheet in [sheet, other, third] {
+    assert_eq!(book.sheet_ids().len(), 3);
+    for sheet in book.sheet_ids() {
         let there = again.sheet_by_name(book.sheet_name(sheet)).unwrap();
         assert_eq!(kinds(&again, there), kinds(&book, sheet));
     }
@@ -522,6 +557,27 @@ fn a_retyped_diagram_is_copied_whatever_its_names_are() {
             assert!(xml.contains("xmlns:q=") || !xml.contains("<q:"), "{name}");
         }
     }
+}
+
+/// The three saves above, for Excel to say what it reads
+/// (`tools/oracle/windows/read-smartart.ps1`).
+#[test]
+#[ignore = "writes files for Excel"]
+fn write_saves_for_excel() {
+    let out = std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR");
+    let write = |name: &str, bytes: Vec<u8>| {
+        std::fs::write(Path::new(&out).join(name), bytes).unwrap();
+    };
+    write("as-loaded.xlsx", load().1);
+    let [own, back] = put_back().1;
+    write("kept-own.xlsx", own);
+    write("kept-back.xlsx", back);
+    write("kept-copy-retyped.xlsx", copied_and_retyped("Copy").1);
+    write(
+        "kept-original-retyped.xlsx",
+        copied_and_retyped("default").1,
+    );
+    write("kept-names.xlsx", renamed_and_copied().1);
 }
 
 /// The places of the shapes of a diagram's drawing part: left, top, width
