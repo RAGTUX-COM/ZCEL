@@ -322,10 +322,11 @@ pub(super) fn read(stream: &[u8], with: &mut Making) -> Option<String> {
     let has_texts = [0x0014, 0x0015]
         .iter()
         .any(|kind| whole.first(*kind).is_some_and(|n| !n.data.is_empty()));
-    // Upright pages have the second bit; the third says that nothing is known.
+    // Upright pages have the second bit; the third says that nothing is
+    // known, and the seventh, which Excel's own have, not which way it is.
     let lies = whole
         .first(0x00A1)
-        .is_some_and(|n| n.data.len() >= 12 && n.u16(10) & 6 == 0);
+        .is_some_and(|n| n.data.len() >= 12 && n.u16(10) & 0x46 == 0);
     if has_texts || lies {
         (with.with.lost)(PAGES);
     }
