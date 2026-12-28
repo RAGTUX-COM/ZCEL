@@ -14,7 +14,7 @@ use zcel_core::{
     MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, format_general,
 };
 
-use crate::state::{GridState, ScrollBar};
+use crate::state::{GridState, Picked, Reach, ScrollBar};
 
 /// What a held-down mouse button is doing.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -259,6 +259,26 @@ enum Line {
     Column(u32),
 }
 
+impl From<Line> for Picked {
+    fn from(line: Line) -> Self {
+        match line {
+            Line::Row(row) => Self::Row(row),
+            Line::Column(col) => Self::Column(col),
+        }
+    }
+}
+
+/// How a press with `keys` held picks cells for a dialog's box.
+fn pick_reach(keys: &gpui::Modifiers) -> Reach {
+    if keys.shift {
+        Reach::Extend
+    } else if keys.control || keys.platform {
+        Reach::Add
+    } else {
+        Reach::New
+    }
+}
+
 /// A number as shown in a cell `room` pixels wide. General numbers drop
 /// decimal places (then switch to scientific notation) to fit; numbers in
 /// any other format that do not fit show as `###`, as in other spreadsheets.
@@ -471,6 +491,7 @@ mod printers;
 mod printing;
 mod prompt;
 mod protection;
+mod range_pick;
 mod recent;
 mod recovery;
 mod repeat;
@@ -982,6 +1003,7 @@ pub struct Workbook {
     equation: equation::EquationTools,
     pictures: picture_tools::PictureTools,
     charts: charts::ChartsUi,
+    range_pick: range_pick::PickUi,
     /// The Sparkline Options dialog.
     sparkline_ui: sparkline_dialog::SparklineUi,
     /// The protection dialogs.
@@ -1186,6 +1208,7 @@ impl Workbook {
             equation: equation::EquationTools::new(cx),
             pictures: picture_tools::PictureTools::new(cx),
             charts: charts::ChartsUi::new(cx),
+            range_pick: range_pick::PickUi::default(),
             sparkline_ui: sparkline_dialog::SparklineUi::new(cx),
             protection: protection::ProtectionUi::new(cx),
             text_files: text_import::TextFiles::new(cx),
@@ -1426,13 +1449,8 @@ impl Workbook {
             // along its columns.
             let cols = self.state.across(cols as i64);
             let scroll = |s: &mut GridState| s.scroll_by(rows as i64, cols);
-            // A range being picked for a chart may lie further on.
-            if self.charts.picking()
-                || self.arguments_open()
-                || self.what_if_takes_cells()
-                || self.tool_takes_cells()
-                || self.data_takes_cells()
-            {
+            // The cells a dialog's box asks for may lie further on.
+            if self.range_pick.takes_cells() {
                 self.apply(cx, scroll);
             } else {
                 self.look(cx, scroll);
@@ -1447,30 +1465,9 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Edit Chart is waiting for a range: the press picks it.
-        if self.charts.picking() {
-            self.chart_pick_mouse_down(cell, event.modifiers.shift, window, cx);
-            self.drag = Drag::Cells;
-            return;
-        }
-        // Function Arguments takes the cells pressed into its box.
-        if self.arguments_open() {
-            self.point_argument(cell, event.modifiers.shift, window, cx);
-            self.drag = Drag::Cells;
-            return;
-        }
-        if self.what_if_takes_cells() {
-            self.point_what_if(cell, window, cx);
-            self.drag = Drag::Cells;
-            return;
-        }
-        if self.tool_takes_cells() {
-            self.point_tool(cell, event.modifiers.shift, window, cx);
-            self.drag = Drag::Cells;
-            return;
-        }
-        if self.data_takes_cells() {
-            self.point_data_dialog(cell, event.modifiers.shift, window, cx);
+        // The box of a dialog that asks for cells takes them.
+        let reach = pick_reach(&event.modifiers);
+        if self.pick_on_sheet(Picked::Cell(cell), reach, window, cx) {
             self.drag = Drag::Cells;
             return;
         }
@@ -1636,27 +1633,10 @@ impl Workbook {
         if self.drag != Drag::Cells {
             return;
         }
-        if self.arguments_open() {
-            self.point_argument(cell, true, window, cx);
-            return;
-        }
-        // The What-If dialogs take one cell: the one the pointer is on.
-        if self.what_if_takes_cells() {
-            self.point_what_if(cell, window, cx);
-            return;
-        }
-        if self.tool_takes_cells() {
-            self.point_tool(cell, true, window, cx);
-            return;
-        }
-        if self.data_takes_cells() {
-            self.point_data_dialog(cell, true, window, cx);
+        if self.pick_on_sheet(Picked::Cell(cell), Reach::Extend, window, cx) {
             return;
         }
         if self.state.drag_to(cell) {
-            if self.charts.picking() {
-                self.chart_pick_from_selection(cx);
-            }
             cx.notify();
         }
     }
@@ -1811,9 +1791,8 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         let extend = event.modifiers.shift;
-        // Edit Chart is waiting for a range: the press picks the line.
-        if self.charts.picking() {
-            self.chart_pick_line(line, extend, window, cx);
+        let reach = pick_reach(&event.modifiers);
+        if self.pick_on_sheet(line.into(), reach, window, cx) {
             self.drag = Drag::Lines;
             return;
         }
@@ -1839,8 +1818,7 @@ impl Workbook {
         if self.drag != Drag::Lines || event.pressed_button != Some(MouseButton::Left) {
             return;
         }
-        if self.charts.picking() {
-            self.chart_pick_line(line, true, window, cx);
+        if self.pick_on_sheet(line.into(), Reach::Extend, window, cx) {
             return;
         }
         self.update_at_once(cx, |s| match line {
@@ -3056,6 +3034,9 @@ impl Workbook {
         let frame = frame.filter(|_| !several);
         let clips = self.state.clip_ranges().into_iter().skip(1);
         let clips = clips.map(|r| (Some(r), (colors::grid_selection(), panes::Outline::Dashed)));
+        // What the box of a dialog names.
+        let picked = self.picked_ranges().into_iter();
+        let picked = picked.map(|r| (Some(r), (colors::point(), panes::Outline::Dashed)));
         let outlines = [
             (frame, (colors::grid_selection(), panes::Outline::Frame)),
             (
@@ -3079,6 +3060,7 @@ impl Workbook {
         .into_iter()
         .chain(areas)
         .chain(clips)
+        .chain(picked)
         .chain([removing])
         .chain(references)
         .filter_map(|(range, look)| Some((range?, look)))
@@ -3835,7 +3817,11 @@ impl Render for Workbook {
         keyboard::begin_frame(owner);
         // What a crash in this frame would cost is written by it.
         self.keep_for_crash();
-        dialog::begin_frame(&self.dialog_keys, self.title_bar_height());
+        let in_reach = self.range_pick.takes_cells().then(|| {
+            let right = self.sheet_width(window);
+            (self.grid_top(), right)
+        });
+        dialog::begin_frame(&self.dialog_keys, self.title_bar_height(), in_reach);
         // Edits made here outside a command reach the other windows.
         self.sync_siblings(cx);
         self.watch_dialogs(window, cx);
@@ -4515,6 +4501,16 @@ impl Workbook {
         // Made before the dialogs, which open over it.
         l.dock = layer(|| dialog::scope_as(Part::TaskPane, || self.render_task_pane(window, cx)));
         let over = &mut l.over;
+        // Only the box that takes the cells is left of the dialogs.
+        if self.range_pick.is_folded() && self.keep_folded() {
+            over.clear();
+            l.modeless.clear();
+            l.rules_panel = None;
+            over.extend(layer(|| {
+                dialog::scope(|| self.render_folded_dialog(window, cx))
+            }));
+            return;
+        }
         entering(over, "motion: paste_special", DIALOG, || {
             dialog::scope(|| self.render_paste_special(window, cx))
         });
@@ -5450,6 +5446,9 @@ mod areas_tests;
 
 #[cfg(test)]
 mod entry_tests;
+
+#[cfg(test)]
+mod range_pick_tests;
 
 #[cfg(test)]
 mod integration_tests;

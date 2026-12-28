@@ -23,6 +23,7 @@ mod functions;
 mod group;
 mod justify;
 mod keys;
+mod rule_manager;
 mod scenarios;
 mod series;
 mod solver;
@@ -85,6 +86,7 @@ mod conditional;
 mod create_names;
 #[cfg(test)]
 mod cut_over;
+mod name_manager;
 mod names;
 mod navigation;
 #[cfg(test)]
@@ -92,10 +94,13 @@ mod sort_keys;
 mod sort_warning;
 
 pub use create_names::NamesMade;
+pub use name_manager::{ListedName, NameFilter};
 pub use names::NameInfo;
 use names::NameStep;
 pub use navigation::{NavRow, SheetLists};
+pub use range_pick::{BoxStyle, Home, Picked, RangePick, Reach, Writing};
 pub use repeat::Again;
+pub use rule_manager::RuleDraft;
 
 mod edit_ranges;
 mod excess;
@@ -126,6 +131,7 @@ mod pivot_sort;
 mod pivots;
 mod properties;
 mod protection;
+mod range_pick;
 mod repeat;
 mod rich;
 mod shift;

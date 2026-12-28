@@ -659,9 +659,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   is a window that floats or docks at any side. It lists the watches
   of its own workbook, not those of every open one. One row is chosen
   at a time; the columns have fixed shares of the pane and are not
-  sorted by their heads. Add Watch takes a reference or a name typed
-  in its box, not cells picked on the sheet while it is open, and at
-  most 1,000 cells at once. Adding and deleting a watch are steps to
+  sorted by their heads. Add Watch takes at most 1,000 cells at once. Adding and deleting a watch are steps to
   undo, which they are not in Excel.
 - **Precision as displayed.** Excel cannot undo it; zcel can, until the
   workbook is closed. Formats pasted or painted onto a number do not round
@@ -670,16 +668,29 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   not all of Excel's, so its rounding can differ from Excel's there.
 - **R1C1 reference style** is each workbook's own. Excel has one style for
   all that are open, the first one's, and writes it into every file it
-  saves. The formula bar, the cells, the name box, Go To, the Name Manager
-  and the headings, printed ones too, are in R1C1; the other dialogs
-  (Function Arguments, conditional formats, validation, tracing, what-if)
-  and the names of columns in Sort and Filter are in A1. An A1 reference
+  saves. The formula bar, the cells, the name box, Go To, the Name
+  Manager, the boxes of the dialogs that take a reference and the
+  headings, printed ones too, are in R1C1; the names of columns in Sort
+  and Filter are in A1. An A1 reference
   typed in R1C1 is understood, which Excel takes for a name. The letters
   are R and C in every formula language, where a German Excel has Z and S.
   An .ods file has no place for the style. A LAMBDA or LET name called `r`
   or `c` stays that name where it is known; the formula's own row beside it
   is written `R[0]`. Excel writes `R` for both, and refuses such a formula
   when it is typed in R1C1.
+- **Ranges picked for a dialog.** While a box that takes a reference has
+  the keyboard, the sheet under the dialog can be used: a press, a drag,
+  Shift, Ctrl for one more area, a header and the arrows write into the
+  box, as in Excel. A press on another sheet's tab folds the dialog away
+  to that box, which Excel's does not until its button is pressed; Enter
+  comes back with the reference and Escape without it. The button in the
+  box folds it on the same sheet. It is not a stop of the Tab key. What is
+  picked takes the place of all that a box for a plain reference holds,
+  where Excel puts it at the caret; in a box for a formula it goes in at
+  the caret, after a `+` when the formula was complete. Go To's Reference,
+  the text of a "Specific Text" rule and a chart's title are typed. Page
+  Setup opened from the Print page has no sheet to pick on. Subtotal asks
+  for no reference, in Excel as here.
 - **1904 dates.** EDATE, NETWORKDAYS and the other functions that Excel had
   from its Analysis ToolPak read a date given to them as text
   (`EDATE("3/4/2024",1)`) four years off in Excel when the workbook counts
@@ -942,8 +953,6 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Iterative calculation** offers fixed choices of iteration limits rather
   than typed values. Saved results of iterative workbooks can differ from
   Excel's, which depend on how many recalculations ran before saving.
-- **Relative names** are shown in the Name Manager as stored, where Excel
-  shows them relative to the active cell.
 - **Accounting `_x` padding** is a plain space rather than the width of the
   character.
 
@@ -1171,9 +1180,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   right to left. Percentile ends of a bar with an automatic axis are drawn
   as zcel works them out; Excel draws them otherwise, unexplained. The
   axis is drawn dashed where Excel dots it. In the New Formatting Rule
-  dialog a value is typed, not picked on the sheet (there is no
-  reference box to collapse the dialog), and an icon of an icon set is
-  chosen by its name from a list where Excel shows a gallery of
+  dialog an icon of an icon set is chosen by its name from a list where Excel shows a gallery of
   pictures. The dialog says what it cannot take in a line of its own,
   in zcel's words, where Excel raises a message box. "Automatic" at the
   top of a scale's or a bar's colour list is the colour Excel's dialog
@@ -1182,8 +1189,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   lights at 33 and 67 percent: those were set from memory of Excel's
   dialog, whose drop-down lists could not be driven to check them (the
   2-colour scale and the rules for ranked, average and duplicate values
-  were checked). Pivot tables' rules are edited as rules of their cells;
-  the dialog has no "Apply Rule To" choices.
+  were checked). A pivot table's rule stays the table's when it is
+  edited, and becomes one of its cells when it is given others in the
+  Rules Manager; the dialog has no "Apply Rule To" choices.
 - **Filters.** A column of stocks or other data types that is filtered or
   sorted by one of their fields is said to be left out when the file
   opens. The Custom Autofilter dialog's values are typed, not
@@ -1352,9 +1360,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   status bar has no resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
   kind only, with no text of its own for each; INDEX and the other
-  functions of several forms show one form, without asking which; its
-  boxes have no button that folds the dialog away (cells can be pressed
-  while it is open); a whole column's value is written from its first 64
+  functions of several forms show one form, without asking which; a
+  whole column's value is written from its first 64
   rows. The search looks for the words in zcel's own names and
   descriptions. The Function Library's menus name the functions in
   English whatever the formula language.
@@ -1502,9 +1509,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     Columns are listed as
     "Name (A)" where Excel shows "Name". The selected level follows the last level
     clicked or changed, not the keyboard's focus.
-  - *Data Validation.* The messages are typed on one line in a tall
-    box. "Apply these changes to all other cells with the same
-    settings" is disabled. The Error Alert page has no picture of the
+  - *Data Validation.* "Apply these changes to all other cells
+    with the same settings" is greyed for a cell without settings, and
+    Cancel selects what was selected before it was ticked; neither was
+    checked in Excel. The Error Alert page has no picture of the
     alert's icon. The labels of the Date, Time and Length fields for
     "equal to" were not measured and are zcel's guess at Excel's.
   - *Page Setup.* Print quality, Options, Comments and notes and, in
@@ -1539,9 +1547,15 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     how many were left out. Paste Names (F3) is not there. The sides ticked when the dialog opens are those Excel's
     object model picks for the selection, which were not compared with
     the dialog itself.
-  - *Name Manager.* The list has no Value column and no Filter; a
-    name's comment is shown and not edited; what a name refers to is
-    changed in Edit Name, not in the box under the list.
+  - *Name Manager.* A name's comment is shown and not edited, one
+    name is selected at a time, and Delete does not ask first (Undo
+    brings the name back). Formulas that use a name are not rewritten
+    when it is renamed, and show `#NAME?` until they are changed; Excel
+    rewrites them. The names of tables are listed, as in Excel, and can
+    be renamed, with the formulas that use them. A value of many cells is cut after 255
+    characters. New Name does not take a name that is there already;
+    Excel leaves such a name as it was too, and what it says then was
+    not seen, so the words were not checked.
   - *Calculation Options.* A dialog of its own holding the Calculation
     options of Excel's Options. Partial and Recalculate workbook before
     saving are disabled. Maximum Iterations is a field, not a spin box,
@@ -1605,8 +1619,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     what Excel itself has for OLAP sources only (subtotals of filtered
     page items, items with no data on rows and columns, editing values).
     The description under Alt Text is typed on one line.
-    Connection Properties and Enable Selection are disabled too. A range
-    is typed; cells cannot be pointed at while the dialog is open. Grouping's
+    Connection Properties and Enable Selection are disabled too. Grouping's
     units are check boxes, not a list, and a field that is neither dates
     nor numbers opens it with its items to tick. Calculated fields and
     items already there are picked in a box of their own, not from the
@@ -1615,14 +1628,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     names and open the dialog they are changed in; nothing is typed in
     the ribbon. Group Field can be pressed on any field and says when it
     has no dates or numbers, where Excel disables it.
-  - *Conditional formatting.* The Rules Manager lists the rules of the
-    sheet shown; it cannot show another sheet's or the selection's.
-    Apply is disabled: every change is made at once, and Close does not
-    take it back (Undo does). While New Rule or Edit Rule has its dialog
+  - *Conditional formatting.* In the Rules Manager a wrong "Applies to"
+    is said and stays to be mended, where Excel quietly puts the old one
+    back. Move Up and Move Down go past the rules of the sheet that the
+    list leaves out. While New Rule or Edit Rule has its dialog
     open the manager is hidden, where Excel leaves it behind the
     dialog. Duplicate Rule puts the copy just before the rule copied,
-    which was not checked against Excel. The
-    range a rule applies to is shown and not edited. The Stop If True
+    which was not checked against Excel. The Stop If True
     box carries its words in each row.
 - **Screen readers.** The window, its menus, dialogs and the cells on
   screen are read through the platform's accessibility interface,

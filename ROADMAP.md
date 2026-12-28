@@ -883,9 +883,9 @@ lost; see M0):
   reference part lacking `$` is stored relative to A1 and read relative
   to the cell using the name, round the sheet's edges (`Sheet1!A1048576`
   is the cell above), exactly as Excel does it (checked with a resaved
-  workbook); dependencies follow the cell too. The Name Manager still
-  shows the definition as stored, where Excel shows it relative to the
-  active cell.
+  workbook); dependencies follow the cell too. Since 2026-12-28 the
+  Name Manager shows and takes the definition relative to the active
+  cell, as Excel does.
 - **S** ~~Excel limits: 8192 characters, 64 nesting levels, 255 arguments.~~
   Done 2026-11-09; the parser reports each as a formula error.
 
@@ -9728,29 +9728,62 @@ Exit: hands trained on Excel do not stop.
 Exit: no everyday dialog needs a reference typed by hand or a second
 dialog to do what Excel does in one.
 
-- **M** E1. Ranges picked on the sheet from every box that takes a
+- **M** ~~E1. Ranges picked on the sheet from every box that takes a
   reference: validation, conditional formats, names, print areas and
   titles, PivotTable, Goal Seek, Subtotal, the functions' arguments.
   zcel has it for charts and a few more. Needs: the one of the charts
   made a part of `dialog_field`, folding the dialog away while picking.
   Test: one shared test run over every such box. Files:
-  `zcel/src/workbook/dialog_field.rs`, then one line in each dialog.
+  `zcel/src/workbook/dialog_field.rs`, then one line in each dialog.~~
+  Done 2026-12-28: `Workbook::dialog_ref_field`
+  (`zcel/src/workbook/range_pick.rs`) is the box, and what is written
+  into it is in `zcel/src/state/range_pick.rs`: other sheets' names, R1C1
+  and the formula language, F4, the arrows, Shift and Ctrl, whole rows and
+  columns. The charts' own picker is gone. Every such box has it, those of
+  Solver, scenarios, Consolidate, Advanced Filter, Text to Columns, the
+  Analysis ToolPak, forecasts, sparklines, tables, watches, editable
+  ranges, custom lists and form controls too. Subtotal has no reference
+  box, in Excel either. Held by
+  `every_box_that_takes_a_reference_takes_cells_from_the_sheet`
+  (`range_pick_tests.rs`), which a new dialog's boxes are added to.
 - **M** E2. Find by format, in notes and comments, and by columns; the
   format chosen from a cell. Test: Excel's `Find` with
   `SearchFormat`. Files: `zcel/src/workbook/find.rs`, the search in
   `zcel_core`.
-- **S** E3. Rules Manager: "Applies to" changed in place, the rules of
+- **S** ~~E3. Rules Manager: "Applies to" changed in place, the rules of
   the selection or another sheet, Apply. Test: a rule's range changed,
-  saved, read by Excel. Files: `zcel/src/workbook/conditional.rs`.
-- **S** E4. Validation messages of several lines, and "Apply these
+  saved, read by Excel. Files: `zcel/src/workbook/conditional.rs`.~~
+  Done 2026-12-28: `zcel/src/workbook/conditional/manager.rs` over
+  `zcel/src/state/rule_manager.rs`, where every change is made in a copy
+  of the rules that OK and Apply put into the workbook as one step. The
+  dialog opens on the rules of the selection, as Excel's does. A rule
+  given other cells has its formulas rewritten as Excel rewrites them. A
+  rule of plain division, `=3/4/2024`, keeps its `=` in Edit Rule, where
+  OK turned it into a date. Held by the tests of both files and by
+  `zcel_io/tests/conditional_ranges.rs`, whose files Excel read.
+- **S** ~~E4. Validation messages of several lines, and "Apply these
   changes to all other cells with the same settings". Test: a message
   with a line break read by Excel. Files:
-  `zcel/src/workbook/validation.rs`.
-- **S** E5. Names and small faults: values and the filter in Name
+  `zcel/src/workbook/validation.rs`.~~
+  Done 2026-12-28, as Excel was seen to do both: Enter breaks the line in
+  either message, and the box ticked selects every cell of the sheet with
+  exactly the same settings, which OK then changes in one step
+  (`GridState::select_same_validation`). Held by the tests of
+  `workbook/validation.rs` and by `zcel_io/tests/excel_validation.rs`;
+  Excel read the line breaks from an .xlsx and an .xlsb.
+- **S** ~~E5. Names and small faults: values and the filter in Name
   Manager, a question before Define Name overwrites a name, the cell's
   own code shown and selected in the Custom list, Insert Function's
   opening text cut off. Files: `zcel/src/workbook/names.rs`,
-  `format_cells/number.rs`, `function_dialogs.rs`.
+  `format_cells/number.rs`, `function_dialogs.rs`.~~
+  Done 2026-12-28, each as Excel was seen to do it. The Name Manager has
+  the Value column, the Filter menu, the tables' names and the box under
+  the list in which a reference is changed (`zcel/src/state/name_manager.rs`
+  and `workbook/names.rs`). New Name refuses a name that is there: Excel
+  leaves that name as it was and comes back to the dialog, so there is no
+  question to answer. Format Cells opens the Custom list on the cell's own
+  code, and Insert Function's box wraps its text on two lines. Held by the
+  tests of those files. Left: a name's comment is not edited.
 - **L** E6. Sheets moved or copied to another open workbook, and copies
   that keep PivotTables, slicers and timelines. Excel does both; zcel's
   dialog has no "To book" and a copied sheet loses them. Needs styles,

@@ -77,6 +77,24 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- Every box of a dialog that takes a reference takes cells picked on the
+  sheet: data validation, conditional formats, names, print areas and
+  titles, PivotTables, Goal Seek, data tables, scenarios, Solver, Function
+  Arguments and the rest, as charts had it. The mouse, the arrows with
+  Shift and Ctrl, row and column headers and F4 work as in Excel, F2 gives
+  the arrows to the caret, and a button in the box folds the dialog away
+  while you pick. Another sheet's cells come with its name. These boxes
+  show and take R1C1 in a workbook that uses it.
+- The Name Manager shows each name's value, filters the list by scope,
+  errors and tables, lists the tables' names, and changes what a name
+  refers to in the box under the list.
+- The Conditional Formatting Rules Manager lists the rules of the
+  selection, of this sheet or of another, changes the cells a rule applies
+  to in its row, and keeps every change until OK or Apply. Cancel leaves
+  the workbook as it was.
+- The messages of Data Validation take several lines, with Enter between
+  them, and "Apply these changes to all other cells with the same
+  settings" selects those cells and changes them with the one edited.
 - Turned and stacked text is drawn turned in the sheet, at any angle, over
   the cells beside it as Excel draws it: wrapped, shrunk, in runs, merged
   and aligned both ways. The sides and the fill of a cell with borders lean
@@ -1241,6 +1259,31 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A conditional formatting rule that compares with a division such as
+  `=3/4/2024` was shown without its `=` in Edit Rule, and OK made it a
+  date.
+- Relative references of a name are shown and typed in the Name Manager
+  as from the active cell, as Excel has them: with C5 active, `=B5` is the
+  cell to the left wherever the name is used. They were counted from A1. A
+  reference typed without a sheet gets the sheet shown.
+- A name keeps its comment when it is renamed or given another scope, and
+  gets it back when its deletion is undone.
+- The Name Manager and the Rules Manager scroll to the name or rule
+  selected, and thousands of names no longer make the Name Manager slow.
+- The messages of Data Validation take no more characters than Excel's:
+  32 for a title, 255 for an input message and 225 for an error message.
+- "Apply these changes to all other cells with the same settings" no
+  longer takes minutes for a rule over thousands of separate ranges.
+- The font and size lists of Format Cells open at the font and the size of
+  the cell.
+- A pivot table's conditional format stays the table's when it is edited in
+  the Rules Manager.
+- New Name no longer goes over a name that is there already without a
+  word; it says so and leaves the name as it was, as Excel does.
+- Format Cells opens the Custom list on the cell's own code, and the
+  opening text of Insert Function is no longer cut off.
+- F4 turns a reference of whole rows or columns, such as `$2:$2`, through
+  its forms.
 - Pictures in `.xls` and `.ods` files keep their images when the workbook
   is saved more than once: after a drawing was deleted, others showed its
   neighbours' pictures from the second save on, and shapes with a picture

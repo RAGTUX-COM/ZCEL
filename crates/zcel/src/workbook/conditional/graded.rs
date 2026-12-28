@@ -5,13 +5,13 @@
 //! icons), set on a copy of the rule while its threshold values are typed
 //! in the dialog's fields.
 
-use zcel_core::formula::FormulaLocale;
 use zcel_core::{
     CellValue, Color, DataBar, DateSystem, IconSet, IconStyle, Rule, ScalePoint, Threshold,
     ThresholdKind,
 };
 
 use super::icon_glyph;
+use crate::state::Writing;
 
 /// How many threshold values the dialog can ask for: an icon set's five.
 pub(super) const VALUES: usize = 5;
@@ -89,11 +89,11 @@ impl Graded {
     }
 
     /// The fields' texts for the rule's threshold values, formulas in
-    /// `locale`.
-    pub(super) fn texts(&self, locale: FormulaLocale) -> [String; VALUES] {
+    /// `writing`.
+    pub(super) fn texts(&self, writing: Writing) -> [String; VALUES] {
         let mut out: [String; VALUES] = Default::default();
         for (field, t) in self.thresholds() {
-            out[field] = value_text(t, locale);
+            out[field] = value_text(t, writing);
         }
         out
     }
@@ -153,11 +153,11 @@ impl Graded {
     }
 
     /// The rule with the values typed in the fields (`texts`, by field,
-    /// formulas in `locale`, dates as serials in `dates`), or why they will not do.
+    /// formulas as `writing` has them, dates as serials in `dates`), or why they will not do.
     pub(super) fn build(
         &self,
         texts: &[&str],
-        locale: FormulaLocale,
+        writing: Writing,
         dates: DateSystem,
     ) -> Result<Rule, String> {
         let mut out = self.clone();
@@ -170,7 +170,7 @@ impl Graded {
             if !t.kind.has_value() {
                 continue;
             }
-            t.value = threshold_value(t.kind, text, locale, dates)?;
+            t.value = threshold_value(t.kind, text, writing, dates)?;
         }
         Ok(out.rule)
     }
@@ -312,16 +312,15 @@ pub(super) fn kind_label(kind: ThresholdKind) -> &'static str {
 }
 
 /// A threshold's value as its field shows it: a number as it is, anything
-/// else as a formula in `locale`.
-fn value_text(t: &Threshold, locale: FormulaLocale) -> String {
+/// else as a formula as `writing` has them.
+fn value_text(t: &Threshold, writing: Writing) -> String {
     if !t.kind.has_value() {
         return String::new();
     }
-    match CellValue::parse_input(&t.value) {
-        Some(CellValue::Number(_)) => t.value.clone(),
-        _ if t.value.is_empty() => String::new(),
-        _ => format!("={}", locale.localize(&t.value)),
+    if t.value.is_empty() || super::rule_dialog::is_plain(&t.value) {
+        return t.value.clone();
     }
+    format!("={}", writing.shown(&t.value))
 }
 
 /// The value typed for a threshold of `kind`, as the rule keeps it: a
@@ -330,7 +329,7 @@ fn value_text(t: &Threshold, locale: FormulaLocale) -> String {
 fn threshold_value(
     kind: ThresholdKind,
     typed: &str,
-    locale: FormulaLocale,
+    writing: Writing,
     dates: DateSystem,
 ) -> Result<String, String> {
     let what = kind_label(kind).to_lowercase();
@@ -338,7 +337,7 @@ fn threshold_value(
         return Err(format!("Type a {what} for each threshold"));
     }
     if let Some(f) = typed.strip_prefix('=') {
-        return Ok(locale.delocalize(f.trim()).into_owned());
+        return Ok(writing.typed(f.trim()));
     }
     let value = CellValue::parse_input_in(typed, dates).map(|(value, _)| value);
     match value {
@@ -349,7 +348,7 @@ fn threshold_value(
             }
             Ok(zcel_core::format_general(n))
         }
-        _ if kind == ThresholdKind::Formula => Ok(locale.delocalize(typed).into_owned()),
+        _ if kind == ThresholdKind::Formula => Ok(writing.typed(typed)),
         _ => Err(format!(
             "Type a number, or a formula starting with =, for each {what}"
         )),
@@ -404,9 +403,10 @@ pub(super) fn style_name(style: IconStyle) -> &'static str {
 mod tests {
     use super::*;
     use ThresholdKind::{AutoMax, AutoMin, Formula, Max, Min, Number, Percent, Percentile};
+    use zcel_core::formula::FormulaLocale;
     use zcel_core::{BarAxis, BarDirection};
 
-    const EN: FormulaLocale = FormulaLocale::EnUs;
+    const EN: Writing = Writing::a1(FormulaLocale::EnUs);
 
     fn texts(g: &Graded) -> Vec<String> {
         g.texts(EN).to_vec()
@@ -700,7 +700,7 @@ mod tests {
 
     #[test]
     fn values_and_formulas_are_shown_and_typed_in_the_formula_language() {
-        let de = FormulaLocale::DeDe;
+        let de = Writing::a1(FormulaLocale::DeDe);
         let t = Threshold::new(ThresholdKind::Formula, "MAX(1.5,$A$1)");
         assert_eq!(value_text(&t, de), "=MAX(1,5;$A$1)");
         assert_eq!(

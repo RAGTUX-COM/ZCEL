@@ -10,7 +10,7 @@ use super::dialog_field::{column, disabled_choice, disabled_field, heading, labe
 use super::pivot_dialogs::{FieldDialogs, PivotPanel};
 use super::text_input::TextTarget;
 use super::{Workbook, dialog, widgets};
-use crate::state::PivotChoices;
+use crate::state::{BoxStyle, PivotChoices};
 
 /// Excel's widths, in its own dialogs at 100%.
 const CREATE_W: f32 = 397.;
@@ -234,7 +234,14 @@ impl Workbook {
     pub(super) fn create_panel(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let d = self.pivots.fields.create.as_ref()?;
         let source_label = dialog::label("&Table/Range:");
-        let source = self.pivot_text("Table/Range", &d.texts[0], 0, window, cx);
+        let source = self.pivot_box(
+            "Table/Range",
+            &d.texts[0],
+            0,
+            BoxStyle::CELLS.named(),
+            window,
+            cx,
+        );
         if d.makes == Makes::Offers {
             let line = row()
                 .child(labelled(source_label, 77.))
@@ -278,7 +285,14 @@ impl Workbook {
         } else {
             (
                 dialog::label("&Location:"),
-                self.pivot_text("Location", &d.texts[1], 1, window, cx),
+                self.pivot_box(
+                    "Location",
+                    &d.texts[1],
+                    1,
+                    BoxStyle::CELLS.named(),
+                    window,
+                    cx,
+                ),
             )
         };
         let line = |label: Div, width: f32, field: Stateful<Div>| {

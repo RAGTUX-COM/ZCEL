@@ -363,11 +363,11 @@ impl GridState {
 
     /// `range` as a dialog writes it: `Sheet1!$A$1:$E$8`.
     pub(super) fn written_range(&self, sheet: SheetId, range: CellRange) -> String {
-        format!(
+        self.shown_reference(&format!(
             "{}!{}",
             zcel_core::formula::quote_sheet_name(self.book.sheet_name(sheet)),
             zcel_core::print::absolute_range(range)
-        )
+        ))
     }
 
     /// Where Create PivotTable proposes an existing worksheet's table:
@@ -378,10 +378,10 @@ impl GridState {
 
     /// The sheet and cells `text` names, with or without its sheet.
     fn range_named(&self, text: &str) -> Option<(SheetId, CellRange)> {
-        let text = text.trim().trim_start_matches('=').trim();
-        let (sheet, range) = match zcel_core::print::sheet_prefix(text) {
+        let text = self.typed_reference(text.trim().trim_start_matches('=').trim());
+        let (sheet, range) = match zcel_core::print::sheet_prefix(&text) {
             Some((name, rest)) => (self.book.sheet_by_name(&name)?, rest),
-            None => (self.sheet, text),
+            None => (self.sheet, text.as_str()),
         };
         Some((sheet, zcel_core::print::parse_range(range)?))
     }
