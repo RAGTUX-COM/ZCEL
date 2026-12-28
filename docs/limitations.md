@@ -1624,11 +1624,35 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     how many were left out. Paste Names (F3) is not there. The sides ticked when the dialog opens are those Excel's
     object model picks for the selection, which were not compared with
     the dialog itself.
-  - *Name Manager.* A name's comment is shown and not edited, one
-    name is selected at a time, and Delete does not ask first (Undo
-    brings the name back). Formulas that use a name are not rewritten
-    when it is renamed, and show `#NAME?` until they are changed; Excel
-    rewrites them. The names of tables are listed, as in Excel, and can
+  - *Name Manager.* One name is selected at a time. The comment's box
+    is one line, and tables have none. Delete asks first; Excel's
+    question was not seen, so its words were not checked. What uses a
+    name follows when it is renamed, as in Excel, with these
+    differences. Where the new name is one a sheet has too, what uses the
+    workbook's there is written with another sheet before it
+    (`=Sheet2!Tax`) and gives what it gave; Excel shows `=Tax`, gives the
+    same, and reads the sheet's once the file is saved and opened again. Where
+    a sheet's name comes to hide the workbook's, formulas read the nearer one
+    at once; Excel does so only after saving and opening. A name that would
+    make a formula longer than 8,192 characters is refused; Excel takes it,
+    and then does not save the workbook as `.xlsx`. In another open workbook
+    such a formula keeps the old name and shows an error, and so does one
+    that Undo brings back there after the renaming. A name
+    formulas already ask for (`=Tax` showing `#NAME?`) can be given, and
+    they find it; Excel refuses it. Beside a variable of `LET` or
+    `LAMBDA` spelt like the new name, zcel writes `Sheet1!Tax` for the
+    name, where Excel shows two alike; it reads such formulas of Excel's
+    files the same way. A `LAMBDA` called so, `Sheet1!AddOne(3)`, is saved
+    as its value in `.xlsb` and `.ods`, and saving says so. An unqualified name in the definition of another
+    is looked up from the sheet of the formula that uses it, where Excel
+    always means the workbook's, so the two differ where a sheet has a name
+    spelt like the workbook's. `[0]!Tax`, as Excel's files write the
+    workbook's name `Tax` once typed with the workbook before it, gives
+    `#REF!`. A workbook that reads a renamed
+    name follows without a step of its own to undo, and only while it is
+    open. A print area or titles renamed to another name, or a name
+    renamed to one, leaves the formulas that use it. The names of tables
+    are listed, as in Excel, and can
     be renamed, with the formulas that use them. A value of many cells is cut after 255
     characters. New Name does not take a name that is there already;
     Excel leaves such a name as it was too, and what it says then was

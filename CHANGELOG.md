@@ -124,6 +124,8 @@ ordinary code changes meet the optimised build before a tag.
   the arrows to the caret, and a button in the box folds the dialog away
   while you pick. Another sheet's cells come with its name. These boxes
   show and take R1C1 in a workbook that uses it.
+- New Name and Edit Name take a comment for the name, and the Name Manager
+  asks before it deletes one.
 - The Name Manager shows each name's value, filters the list by scope,
   errors and tables, lists the tables' names, and changes what a name
   refers to in the box under the list.
@@ -1348,6 +1350,26 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Renaming a name in the Name Manager renames it in everything that uses
+  it, as in Excel, where the formulas were left with `#NAME?`: cells, arrays,
+  data tables and table columns, other names and print areas, conditional
+  formats, data validation, charts, sparklines, linked shapes and form
+  controls, and the other workbooks open. A sheet's name and the
+  workbook's of the same spelling are told apart; variables of `LET` and
+  `LAMBDA` and text in quotes stay. One Undo takes all of it back.
+- A workbook with `LET` or `LAMBDA` in a conditional format or a validation
+  rule, or with an array constant before a later variable of `LET`
+  (`=LET(x,{1,2},y,3,SUM(x)+y)`), was saved so that Excel refused to open
+  it. `=LET(Tax,Tax+1,Tax)` gave `#NAME?` in Excel after saving.
+- In Excel's files a defined name beside a variable of `LET` or `LAMBDA`
+  spelt alike was taken for the variable, which gave another number. It is
+  shown as `Sheet1!Tax` now. A `LAMBDA` a name holds can be called with a
+  sheet before it, `=Sheet1!AddOne(3)`.
+- A print area that is a name of up to three letters (`=Tax`) is read from a
+  file as that name, not as the column of those letters.
+- Renaming a table, or typing a new heading, is followed by formulas zcel
+  keeps without calculating them and by charts, and a PivotTable made of a
+  renamed table can be refreshed.
 - A filter in an `.ods` file that asks for one of several values in one
   column and for something else in another keeps both when the file is
   opened and saved.

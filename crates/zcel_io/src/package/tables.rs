@@ -215,7 +215,7 @@ pub(super) fn render(table: &Table, dxfs: &mut Vec<String>) -> String {
 /// whether the book still holds the table as it was.
 fn canonical(xml: &str) -> Option<String> {
     // The sheet is not part of the part.
-    let table = crate::tables::parse_table(xml, Book::new().first_sheet(), &[])?;
+    let table = crate::tables::parse_table(xml, (Book::new().first_sheet(), "Sheet1"), &[])?;
     Some(render(&table, &mut Vec::new()))
 }
 

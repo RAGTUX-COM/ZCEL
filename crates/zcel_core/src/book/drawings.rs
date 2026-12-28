@@ -810,6 +810,11 @@ impl Drawings {
         &self.items
     }
 
+    /// The drawing `id`, to change anything of it but its id.
+    pub(super) fn one_mut(&mut self, id: DrawingId) -> Option<&mut Drawing> {
+        self.items.one_mut(id)
+    }
+
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Drawing> {
         self.items.iter()
     }

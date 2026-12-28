@@ -17,7 +17,7 @@ use super::create_names::CreateFromSelection;
 use super::dialog_field::{self, column, error_line, glyph_button, row};
 use super::text_input::TextTarget;
 use super::{CONTEXT, Cancel, Confirm, Workbook, colors, controls, dialog, formula_bar, widgets};
-use crate::state::{BoxStyle, ListedName, NameFilter};
+use crate::state::{BoxStyle, GridState, ListedName, NameFilter};
 use crate::workbook::tokens::{self, TokenStyle};
 
 actions!(zcel, [NameManager, DefineName]);
@@ -36,6 +36,7 @@ const NAME_CHEVRON_PAD: f32 = 6.;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Field {
     Name,
+    Comment,
     RefersTo,
 }
 
@@ -48,8 +49,7 @@ pub(super) struct NameForm {
     name: TextBuffer,
     refers_to: TextBuffer,
     scope: Option<SheetId>,
-    /// The name's comment, which is shown and kept.
-    comment: String,
+    comment: TextBuffer,
     field: Field,
 }
 
@@ -73,7 +73,7 @@ pub(super) struct NameDialog {
 pub(super) struct NamesUi {
     pub(super) dialog: Option<NameDialog>,
     /// The question whether to keep what was typed under the list is
-    /// being asked.
+    /// being asked, or whether to delete a name.
     asking: bool,
     pub(super) focus: FocusHandle,
     /// The name box's dropdown of names is open.
@@ -97,6 +97,7 @@ impl NamesUi {
         };
         Some(match form.field {
             Field::Name => &mut form.name,
+            Field::Comment => &mut form.comment,
             Field::RefersTo => &mut form.refers_to,
         })
     }
@@ -108,6 +109,7 @@ impl NamesUi {
         };
         Some(match form.field {
             Field::Name => &form.name,
+            Field::Comment => &form.comment,
             Field::RefersTo => &form.refers_to,
         })
     }
@@ -214,7 +216,7 @@ impl Workbook {
             None => Err(NO_DEFINITION.to_owned()),
             Some(kept) => {
                 let mut result = Ok(());
-                self.apply(cx, |s| result = s.define_name(&name, scope, &kept));
+                self.update_name(cx, |s| result = s.define_name(&name, scope, &kept));
                 result
             }
         };
@@ -327,6 +329,16 @@ impl Workbook {
         cx.notify();
     }
 
+    /// Runs `f`, which changes a name, for as long as a command may take,
+    /// what it leaves uncalculated going on after it.
+    fn update_name(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut GridState)) {
+        let run = super::calculating::command_run(cx);
+        self.apply(cx, |s| match run {
+            Some(run) => run.watch(|| f(s)),
+            None => f(s),
+        });
+    }
+
     fn edit_name_dialog(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut NameDialog)) {
         if let Some(d) = &mut self.names.dialog {
             f(d);
@@ -357,7 +369,7 @@ impl Workbook {
                     name: TextBuffer::new(n.info.name.clone()),
                     refers_to: TextBuffer::new(shown),
                     scope: n.info.scope,
-                    comment: n.info.comment.clone().unwrap_or_default(),
+                    comment: TextBuffer::new(n.info.comment.clone().unwrap_or_default()),
                     field: Field::Name,
                 },
                 None => NameForm {
@@ -366,7 +378,7 @@ impl Workbook {
                     name: TextBuffer::default(),
                     refers_to: TextBuffer::new(definition),
                     scope: None,
-                    comment: String::new(),
+                    comment: TextBuffer::default(),
                     field: Field::Name,
                 },
             });
@@ -381,6 +393,7 @@ impl Workbook {
         let name = form.name.text().trim().to_owned();
         let refers_to = self.state.typed_definition(form.refers_to.text());
         let (scope, editing, table) = (form.scope, form.editing.clone(), form.table);
+        let comment: String = form.comment.text().chars().take(MOST_COMMENT).collect();
         let old = editing.as_ref().map(|(name, on)| (name.as_str(), *on));
         let result = if table {
             let old = old.map(|(name, _)| name).unwrap_or_default();
@@ -393,11 +406,10 @@ impl Workbook {
             Err(taken.to_owned())
         } else if let Some(refers_to) = refers_to {
             let mut result = Ok(());
-            self.apply(cx, |s| {
-                result = match old {
-                    Some(old) => s.edit_name(old, &name, scope, &refers_to),
-                    None => s.define_name(&name, scope, &refers_to),
-                };
+            // The calculation a renaming or a definition needs goes on
+            // after a moment, like that of an entry.
+            self.update_name(cx, |s| {
+                result = s.save_name(old, &name, scope, &refers_to, &comment);
             });
             result
         } else {
@@ -424,18 +436,35 @@ impl Workbook {
         }
     }
 
-    fn delete_selected_name(&mut self, cx: &mut Context<Self>) {
+    /// Delete: asks, as Excel does, and deletes the selected name.
+    fn delete_selected_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((row, name)) = self.names.dialog.as_ref().and_then(|d| {
             let row = d.selected?;
             Some((row, d.names.get(row)?.info.clone()))
         }) else {
             return;
         };
-        self.apply(cx, |s| {
-            s.delete_name(&name.name, name.scope);
-        });
-        self.list_names(row);
-        cx.notify();
+        if self.names.asking {
+            return;
+        }
+        self.names.asking = true;
+        let question = format!("Are you sure you want to delete the name {}?", name.name);
+        let answers = ["OK", "Cancel"];
+        let answer = window.prompt(PromptLevel::Warning, &question, None, &answers, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update_in(cx, |wb, _, cx| {
+                wb.names.asking = false;
+                if answer == Ok(0) {
+                    wb.update_name(cx, |s| {
+                        s.delete_name(&name.name, name.scope);
+                    });
+                    wb.list_names(row);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Goes to a name's cells, as typing it in the name box would.
@@ -597,23 +626,38 @@ impl Workbook {
     ) -> Stateful<Div> {
         let (name, buffer) = match field {
             Field::Name => ("Name", &form.name),
+            Field::Comment => ("Comment", &form.comment),
             Field::RefersTo => ("Refers to", &form.refers_to),
         };
+        let enter = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+            this.edit_name_dialog(cx, |d| {
+                if let Some(f) = &mut d.form {
+                    f.field = field;
+                }
+            });
+        };
+        let current = form.field == field;
+        if field == Field::Comment {
+            return self.dialog_text_box(
+                TextTarget::Names,
+                name,
+                buffer.text(),
+                current,
+                COMMENT_H,
+                window,
+                cx,
+                enter,
+            );
+        }
         self.dialog_ref_field(
             TextTarget::Names,
             name,
             buffer.text(),
-            form.field == field,
+            current,
             (field == Field::RefersTo).then_some(NAME_BOX),
             window,
             cx,
-            move |this, _, cx| {
-                this.edit_name_dialog(cx, |d| {
-                    if let Some(f) = &mut d.form {
-                        f.field = field;
-                    }
-                });
-            },
+            enter,
         )
     }
 
@@ -657,12 +701,20 @@ impl Workbook {
                 });
             }
         });
-        // zcel keeps a name's comment and does not edit it.
-        let comment_label = lead(widgets::disabled_label("C&omment:"));
-        let comment = dialog_field::disabled_field("Comment", form.comment.clone())
-            .flex_1()
-            .h(px(COMMENT_H))
-            .items_start();
+        // zcel keeps no comments of tables.
+        let (comment_label, comment) = match form.table {
+            true => (
+                lead(widgets::disabled_label("C&omment:")),
+                dialog_field::disabled_field("Comment", String::new())
+                    .h(px(COMMENT_H))
+                    .items_start(),
+            ),
+            false => (
+                lead(dialog::label("C&omment:")),
+                self.nm_field(Field::Comment, form, window, cx),
+            ),
+        };
+        let comment = comment.flex_1();
         let refers_label = lead(dialog::label("&Refers to:"));
         let refers_to = match form.table {
             true => dialog_field::disabled_field("Refers to", form.refers_to.text().to_owned()),
@@ -783,9 +835,9 @@ impl Workbook {
         };
         // A table goes with its cells, not from here.
         let delete = match chosen {
-            Some(n) if !n.table => {
-                dialog::button("&Delete", cx, |this, _, cx| this.delete_selected_name(cx))
-            }
+            Some(n) if !n.table => dialog::button("&Delete", cx, |this, window, cx| {
+                this.delete_selected_name(window, cx);
+            }),
             _ => dialog::disabled_button("&Delete"),
         };
         let bar = div()
@@ -956,6 +1008,8 @@ const FORM_W: f32 = 314.;
 const FORM_LABEL_W: f32 = 52.;
 const SCOPE_W: f32 = 159.;
 const COMMENT_H: f32 = 80.;
+/// The characters Excel takes in a comment.
+const MOST_COMMENT: usize = 255;
 
 #[cfg(test)]
 mod tests {
@@ -1038,7 +1092,9 @@ mod tests {
         let scope = of(Role::ComboBox, "Scope");
         assert_eq!(scope.value.as_deref(), Some("Workbook"));
         assert_eq!(scope.shortcut.as_deref(), Some("Alt+S"));
-        assert!(of(Role::TextInput, "Comment").disabled);
+        let comment = of(Role::TextInput, "Comment");
+        assert!(!comment.disabled);
+        assert_eq!(comment.shortcut.as_deref(), Some("Alt+O"));
         assert_eq!(
             of(Role::TextInput, "Refers to").shortcut.as_deref(),
             Some("Alt+R")
@@ -1245,6 +1301,63 @@ mod tests {
         assert_eq!(definition(&wb, vcx, "Rate"), "Sheet1!$B$2");
     }
 
+    /// Excel 16's Edit Name: the formulas follow, and one step takes the
+    /// name, its comment and the formulas back.
+    #[gpui::test]
+    fn edit_name_renames_with_the_comment_in_one_step(cx: &mut TestAppContext) {
+        let (wb, vcx) = manager(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                s.set_cell("F1".parse().unwrap(), "=Rate*2").unwrap()
+            });
+        });
+        let formula = |vcx: &mut VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let at = "F1".parse().unwrap();
+                let input = wb.state.book.input(wb.state.sheet(), at);
+                input.unwrap_or_default().into_owned()
+            })
+        };
+        let comment = |vcx: &mut VisualTestContext| {
+            wb.read_with(vcx, |wb, _| {
+                let names = wb.state.name_list();
+                names.iter().find_map(|n| n.comment.clone())
+            })
+        };
+        // Bad, Rate: the second row.
+        wb.update(vcx, |wb, _| wb.choose_name(1));
+        keys(vcx, "alt-e ctrl-a t a x alt-o v a t enter");
+        assert!(rows()[3].starts_with("tax,"), "{:?}", rows());
+        assert_eq!(formula(vcx), "=tax*2");
+        assert_eq!(comment(vcx).as_deref(), Some("vat"));
+        wb.update(vcx, |wb, cx| wb.apply(cx, |s| s.undo()));
+        assert_eq!(formula(vcx), "=Rate*2");
+        assert_eq!(comment(vcx), None);
+        assert_eq!(definition(&wb, vcx, "tax"), "");
+        // New Name takes one too, cut where Excel's box ends.
+        keys(vcx, "alt-n n e w alt-o");
+        wb.update(vcx, |wb, _| {
+            let form = wb.names.dialog.as_mut().unwrap().form.as_mut().unwrap();
+            form.comment = TextBuffer::new("x".repeat(300));
+        });
+        keys(vcx, "enter");
+        assert_eq!(comment(vcx).map(|c| c.len()), Some(255));
+    }
+
+    #[gpui::test]
+    fn delete_asks_first(cx: &mut TestAppContext) {
+        let (wb, vcx) = manager(cx);
+        wb.update(vcx, |wb, _| wb.choose_name(1));
+        for (answer, left) in [("Cancel", "Sheet1!$B$2"), ("OK", "")] {
+            keys(vcx, "alt-d");
+            assert!(vcx.has_pending_prompt());
+            vcx.simulate_prompt_answer(answer);
+            vcx.run_until_parked();
+            assert_eq!(definition(&wb, vcx, "Rate"), left);
+        }
+        assert_eq!(rows().len(), 3);
+    }
+
     /// Excel, with B3 active, made `Sheet1!C4` of `=C4` and
     /// `Sheet1!A$1+SUM(Sheet1!B:B)` of `=A$1+SUM(B:B)`, and showed them
     /// one further for D8.
@@ -1272,7 +1385,7 @@ mod tests {
         assert_eq!(refers(), "=Sheet1!E9");
         assert!(rows()[1].contains("Refers To: =Sheet1!E9,"), "{:?}", rows());
         // The form shows and takes it the same way, round the edges too.
-        keys(vcx, "alt-e tab tab ctrl-a");
+        keys(vcx, "alt-e tab tab tab ctrl-a");
         assert_eq!(refers(), "=Sheet1!E9");
         vcx.simulate_input("=C$1+SUM(D:D)");
         keys(vcx, "enter");
@@ -1317,6 +1430,8 @@ mod tests {
         keys(vcx, "enter");
         assert!(selected().starts_with("Name_2000b,"), "{}", selected());
         keys(vcx, "alt-d");
+        vcx.simulate_prompt_answer("OK");
+        vcx.run_until_parked();
         assert!(selected().starts_with("Name_2001,"), "{}", selected());
         // Back to the list from Delete, and up.
         keys(vcx, "shift-tab shift-tab shift-tab up up");

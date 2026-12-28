@@ -1403,6 +1403,7 @@ impl Book {
                 let column = Some((old.as_str(), wanted.as_str()));
                 formula::rename_in_structured(src, &table_name, false, None, column)
             });
+            self.rename_table_column_elsewhere(&table_name, (sheet, range), (&old, &wanted));
             for (sheet, at, input) in rewrites {
                 let addr = Addr { sheet, at };
                 self.write_rewritten(addr, input);

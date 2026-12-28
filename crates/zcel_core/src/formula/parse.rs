@@ -313,7 +313,7 @@ fn mark_params(tokens: &mut [Spanned]) {
     if !tokens.iter().any(binds) {
         return;
     }
-    let params = bound_params(tokens).0;
+    let params = bound_params(tokens);
     for i in 0..tokens.len() {
         let Token::Ident(name) = &tokens[i].0 else {
             continue;
@@ -326,12 +326,7 @@ fn mark_params(tokens: &mut [Spanned]) {
         let ends = before == Some(&Token::Colon)
             && token(Some(i + 1)) != Some(&Token::LParen)
             && !token(i.checked_sub(2)).is_some_and(column);
-        if (starts || ends)
-            && column(&tokens[i].0)
-            && params
-                .iter()
-                .any(|(p, from, to)| p.eq_ignore_ascii_case(name) && i > *from && i < *to)
-        {
+        if (starts || ends) && column(&tokens[i].0) && params.binds(i, name) {
             tokens[i].0 = Token::Param(name.clone());
         }
     }
@@ -383,7 +378,7 @@ pub(super) fn rewrite_tokens(src: &str) -> Vec<Spanned> {
 /// Such a run is the cell, the `:` and the prefix of the end: a sheet
 /// called `A2` is written in quotes. So is one that starts with what is no
 /// sheet of the book (`Total:Sheet1!B3`), where `sheets` knows them.
-fn split_qualified_ends(tokens: Vec<Spanned>, sheets: SheetLookup) -> Vec<Spanned> {
+pub(super) fn split_qualified_ends(tokens: Vec<Spanned>, sheets: SheetLookup) -> Vec<Spanned> {
     let mut out: Vec<Spanned> = Vec::with_capacity(tokens.len());
     for (token, start, end) in tokens {
         let after_prefix = matches!(out.last(), Some((Token::Sheet(_), _, e)) if *e == start);
@@ -1344,55 +1339,146 @@ pub fn without_implicit(src: &str) -> Vec<String> {
     vec![without(false), without(true)]
 }
 
-/// Every parameter LET and LAMBDA name, with the token indexes the call
-/// goes from and to, and the indexes of the `[y]` of optional ones.
-fn bound_params(tokens: &[Spanned]) -> (Vec<(String, usize, usize)>, Vec<usize>) {
-    let mut params: Vec<(String, usize, usize)> = Vec::new();
-    let mut optional: Vec<usize> = Vec::new();
+/// The names LET and LAMBDA give in a formula (see [`bound_params`]).
+#[derive(Default)]
+pub(super) struct BoundParams {
+    /// Each, lower-cased, with the tokens in which it is meant.
+    names: Vec<(String, Range<usize>)>,
+    /// The tokens that are the `[y]` of optional parameters.
+    optional: Vec<usize>,
+}
+
+impl BoundParams {
+    /// Whether `name` as the token `i` is a variable or a parameter.
+    pub(super) fn binds(&self, i: usize, name: &str) -> bool {
+        !self.names.is_empty() && {
+            let name = name.to_lowercase();
+            self.names
+                .iter()
+                .any(|(n, at)| at.contains(&i) && *n == name)
+        }
+    }
+}
+
+/// The names LET and LAMBDA give, each with the tokens in which it is
+/// meant: where it is given, and from after its value on. The value of a
+/// LET variable is worked out before there is one, so in
+/// `LET(Rate,Rate+1,Rate)` the second is the name outside. Text as a file
+/// has it, with `_xlfn.LET` and `_xlpm.Rate`, is read alike.
+pub(super) fn bound_params(tokens: &[Spanned]) -> BoundParams {
+    let mut out = BoundParams::default();
     for (i, (token, _, _)) in tokens.iter().enumerate() {
-        let Token::Ident(name) = token else {
+        let Token::Ident(function) = token else {
             continue;
         };
-        if !binds_names(name) || tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) {
+        let function = function.strip_prefix("_xlfn.").unwrap_or(function);
+        if !binds_names(function) || tokens.get(i + 1).map(|t| &t.0) != Some(&Token::LParen) {
             continue;
         }
-        // Walk the arguments at depth one: for LET every even one but the
-        // last, for LAMBDA every one but the last, is a name.
+        let lambda = function.eq_ignore_ascii_case("LAMBDA");
+        // The arguments start where the call's own commas end, not those
+        // of a call or an array constant within it.
+        let mut starts = vec![i + 2];
         let mut depth = 0usize;
-        let mut arg_starts = vec![i + 2];
         let mut end = tokens.len();
-        for (j, (t, _, _)) in tokens.iter().enumerate().skip(i + 1) {
-            match t {
-                Token::LParen => depth += 1,
-                Token::RParen => {
-                    depth -= 1;
+        for (j, (token, _, _)) in tokens.iter().enumerate().skip(i + 1) {
+            match token {
+                Token::LParen | Token::LBrace => depth += 1,
+                Token::RParen | Token::RBrace => {
+                    depth = depth.saturating_sub(1);
                     if depth == 0 {
                         end = j;
                         break;
                     }
                 }
-                Token::Comma if depth == 1 => arg_starts.push(j + 1),
+                Token::Comma if depth == 1 => starts.push(j + 1),
                 _ => {}
             }
         }
-        let last = arg_starts.len() - 1;
-        for (k, &start) in arg_starts.iter().enumerate() {
-            let is_name = k < last && (name.eq_ignore_ascii_case("LAMBDA") || k % 2 == 0);
-            if !is_name {
+        // Every one but the last is a name in LAMBDA, every other in LET.
+        let named = starts.len() - 1;
+        for (k, &at) in starts[..named].iter().enumerate() {
+            if !lambda && k % 2 == 1 {
                 continue;
             }
-            match tokens.get(start) {
-                Some((Token::Ident(p), _, _)) => params.push((p.clone(), i, end)),
-                // `[y]`: an optional parameter, stored as `_xlop.y`.
-                Some((Token::Bracket(p), _, _)) => {
-                    params.push((p.clone(), i, end));
-                    optional.push(start);
+            let name = match tokens.get(at) {
+                Some((Token::Ident(name), _, _)) => {
+                    let own = name.strip_prefix(PARAM).or(name.strip_prefix(OPTIONAL));
+                    own.unwrap_or(name)
                 }
-                _ => {}
-            }
+                // `[y]`: an optional parameter, stored as `_xlop.y`.
+                Some((Token::Bracket(name), _, _)) => {
+                    out.optional.push(at);
+                    name.trim()
+                }
+                _ => continue,
+            };
+            let name = name.to_lowercase();
+            let from = match lambda {
+                true => at,
+                false => starts.get(k + 2).copied().unwrap_or(end),
+            };
+            out.names.push((name.clone(), at..at + 1));
+            out.names.push((name, from..end));
         }
     }
-    (params, optional)
+    out
+}
+
+/// What files put before a variable of LET or a parameter of LAMBDA, and
+/// before an optional one where it is given.
+const PARAM: &str = "_xlpm.";
+const OPTIONAL: &str = "_xlop.";
+
+/// Formula text without the `_xlpm.` files put before the names LET and
+/// LAMBDA give. In a file `LET(_xlpm.Tax,5,_xlpm.Tax+Tax)` the last is the
+/// defined name `Tax`; without the prefix it would be the variable, so it
+/// is written with a sheet before it: the one `seen_from` says the name is
+/// to be looked up from.
+pub fn params_from_file(src: &str, seen_from: &dyn Fn(&str) -> String) -> String {
+    let tokens = rewrite_tokens(src);
+    let params = bound_params(&tokens);
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    let mut columns_to = 0;
+    for (i, (token, start, end)) in tokens.iter().enumerate() {
+        let (Token::Ident(name) | Token::Param(name)) = token else {
+            continue;
+        };
+        if let Some(own) = name.strip_prefix(PARAM) {
+            out.push_str(&src[copied..*start]);
+            out.push_str(own);
+            copied = *end;
+            continue;
+        }
+        if i < columns_to {
+            continue;
+        }
+        if let Some((_, last)) = RangeText::at(&tokens, i)
+            && last > i
+        {
+            columns_to = last + 1;
+            continue;
+        }
+        let next = tokens.get(i + 1).map(|t| &t.0);
+        let called = next == Some(&Token::LParen);
+        let prefixed = i > 0 && matches!(tokens[i - 1].0, Token::Sheet(_));
+        if params.binds(i, name)
+            && !prefixed
+            && !matches!(next, Some(Token::Bracket(_)))
+            && !(called && functions::is_function(&name.to_ascii_uppercase()))
+        {
+            out.push_str(&src[copied..*start]);
+            out.push_str(&quote_sheet_name(&seen_from(name)));
+            out.push('!');
+            copied = *start;
+        }
+    }
+    // What does not read, the end of an open string say, has them too.
+    let read = tokens.last().map_or(0, |t| t.2).max(copied);
+    out.push_str(&src[copied..read]);
+    out.push_str(&src[read..].replace(PARAM, ""));
+    out
 }
 
 /// Formula text with the parameter names of LET and LAMBDA calls written
@@ -1403,15 +1489,15 @@ pub fn params_to_file(src: &str) -> String {
     let Ok(tokens) = tokenize(src) else {
         return src.to_owned();
     };
-    let (params, optional) = bound_params(&tokens);
-    if params.is_empty() {
+    let params = bound_params(&tokens);
+    if params.names.is_empty() {
         return src.to_owned();
     }
-    let mut out = String::with_capacity(src.len() + 8 * params.len());
+    let mut out = String::with_capacity(src.len() + 8 * params.names.len());
     let mut copied = 0;
     let mut columns_to = 0;
     for (i, (token, start, _)) in tokens.iter().enumerate() {
-        if optional.contains(&i) {
+        if params.optional.contains(&i) {
             let (Token::Bracket(p), _, end) = &tokens[i] else {
                 unreachable!("optional parameters were checked");
             };
@@ -1435,10 +1521,10 @@ pub fn params_to_file(src: &str) -> String {
             continue;
         };
         // A parameter called as a function, `f(4)`, is a parameter still.
-        let in_scope = params
-            .iter()
-            .any(|(p, from, to)| p.eq_ignore_ascii_case(name) && i > *from && i < *to);
-        if in_scope && RefText::parse(name).is_none() && copied <= *start {
+        // After a sheet it is the defined name.
+        let prefixed = i > 0 && matches!(tokens[i - 1].0, Token::Sheet(_));
+        if params.binds(i, name) && !prefixed && RefText::parse(name).is_none() && copied <= *start
+        {
             out.push_str(&src[copied..*start]);
             out.push_str("_xlpm.");
             copied = *start;
@@ -1456,7 +1542,7 @@ pub fn eta_to_file(src: &str) -> String {
     let Ok(tokens) = tokenize(src) else {
         return src.to_owned();
     };
-    let (params, _) = bound_params(&tokens);
+    let params = bound_params(&tokens);
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
     for (i, (token, start, _)) in tokens.iter().enumerate() {
@@ -1464,9 +1550,7 @@ pub fn eta_to_file(src: &str) -> String {
             continue;
         };
         // A parameter may be named as a function is, `n` or `t`.
-        let bound = params
-            .iter()
-            .any(|(p, from, to)| p.eq_ignore_ascii_case(name) && i > *from && i < *to);
+        let bound = params.binds(i, name);
         let upper = name.to_ascii_uppercase();
         let function =
             !bound && functions::is_function(&upper) && !matches!(upper.as_str(), "TRUE" | "FALSE");
@@ -2281,7 +2365,7 @@ fn move_references_over(
 pub type SheetLookup<'a> = &'a dyn Fn(&str) -> Option<SheetId>;
 
 /// Longest formula text Excel accepts, in characters.
-const MAX_FORMULA_CHARS: usize = 8192;
+pub(crate) const MAX_FORMULA_CHARS: usize = 8192;
 /// How deep function calls may nest.
 const MAX_NESTING: usize = 64;
 /// How deep brackets may be inside one another: Excel's own limit.
@@ -2697,7 +2781,16 @@ impl Parser<'_> {
             if first != last {
                 return err(format!("Invalid reference \"{text}\""), ref_at);
             }
-            return Ok(self.node(Expr::SheetName(first, text.into()), at));
+            // `Sheet2!AddOne(3)`: the LAMBDA it holds, called. A function of
+            // Excel's own takes no sheet.
+            let callable = !functions::is_function(&text.to_ascii_uppercase());
+            let mut expr = self.node(Expr::SheetName(first, text.into()), at);
+            while callable && self.peek() == Some(&Token::LParen) {
+                self.pos += 1;
+                let args = self.nested(|this| this.arg_list("the call", at, false))?;
+                expr = self.node(Expr::Apply(Box::new(expr), args), at);
+            }
+            return Ok(expr);
         };
         if self.peek() == Some(&Token::Hash) {
             self.pos += 1;
@@ -3314,6 +3407,58 @@ mod tests {
             "SUM(LET(_xlpm.a,A1:A3,SUM(_xlpm.a)))*LET(_xlpm.b,1,_xlpm.b)"
         );
         assert_eq!(params_to_file("SUM(A1:A3)"), "SUM(A1:A3)");
+        for (ours, file) in [
+            // The commas of array constants, calls, text and brackets are
+            // not LET's own.
+            (
+                "LET(x,{1,2},y,3,SUM(x)+y)",
+                "LET(_xlpm.x,{1,2},_xlpm.y,3,SUM(_xlpm.x)+_xlpm.y)",
+            ),
+            (
+                "LET(x,{1,2;3,4},y,3,SUM(x)+y)",
+                "LET(_xlpm.x,{1,2;3,4},_xlpm.y,3,SUM(_xlpm.x)+_xlpm.y)",
+            ),
+            (
+                "LET(x,SUM({1,2},3),y,\"{,\",z,'a,{b'!A1,w,T[[a],[b]],y&z&w)",
+                "LET(_xlpm.x,SUM({1,2},3),_xlpm.y,\"{,\",_xlpm.z,'a,{b'!A1,_xlpm.w,T[[a],[b]],\
+                 _xlpm.y&_xlpm.z&_xlpm.w)",
+            ),
+            // The names outside, as Excel writes them.
+            (
+                "LET(Tax,Tax+1,Tax+Data!Tax)",
+                "LET(_xlpm.Tax,Tax+1,_xlpm.Tax+Data!Tax)",
+            ),
+        ] {
+            assert_eq!(params_to_file(ours), file);
+            assert_eq!(params_from_file(file, &|_| "S".into()), ours);
+        }
+    }
+
+    /// Excel 16 (build 20625) shows two alike, and gives 12 for the first
+    /// where `Tax` is 7.
+    #[test]
+    fn a_name_beside_a_variable_spelt_alike_is_told_apart() {
+        for (file, ours) in [
+            (
+                "_xlfn.LET(_xlpm.Tax,5,_xlpm.Tax+Tax)",
+                "_xlfn.LET(Tax,5,Tax+'S 1'!Tax)",
+            ),
+            (
+                "_xlfn.LAMBDA(_xlpm.Tax,_xlop.b,_xlpm.tax*TAX+b)",
+                "_xlfn.LAMBDA(Tax,_xlop.b,tax*'S 1'!TAX+'S 1'!b)",
+            ),
+            ("LET(_xlpm.f,5,_xlpm.f+f(3))+f", "LET(f,5,f+'S 1'!f(3))+f"),
+            (
+                "LET(_xlpm.sum,5,SUM(_xlpm.sum,A1))",
+                "LET(sum,5,SUM(sum,A1))",
+            ),
+            (
+                "LET(_xlpm.x,\"_xlpm.x\",_xlpm.x&Data!x)",
+                "LET(x,\"_xlpm.x\",x&Data!x)",
+            ),
+        ] {
+            assert_eq!(params_from_file(file, &|_| "S 1".into()), ours);
+        }
     }
 
     #[test]

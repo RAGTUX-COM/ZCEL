@@ -42,7 +42,7 @@ impl NameStep {
     }
 
     /// The same for a name with these details ([`GridState::name_details`]).
-    fn with(self, details: Option<(bool, Option<String>)>) -> Self {
+    pub(super) fn with(self, details: Option<(bool, Option<String>)>) -> Self {
         Self { details, ..self }
     }
 
@@ -60,6 +60,12 @@ pub(super) fn absolute(range: CellRange) -> String {
     } else {
         format!("{}:{}", cell(range.start), cell(range.end))
     }
+}
+
+/// Whether `name` is what a sheet's print area or titles are called.
+fn is_print(name: &str) -> bool {
+    let print = [zcel_core::PRINT_AREA_NAME, zcel_core::PRINT_TITLES_NAME];
+    print.iter().any(|p| p.eq_ignore_ascii_case(name))
 }
 
 /// What Excel says of a reference that is none.
@@ -330,17 +336,22 @@ impl GridState {
         let formula = &formula::from_either_style(formula, CellRef::new(0, 0));
         self.type_links(&format!("={formula}"))?;
         // Excel makes one for the whole workbook the sheet's.
-        let print = [zcel_core::PRINT_AREA_NAME, zcel_core::PRINT_TITLES_NAME];
-        let scope = match print.iter().any(|p| p.eq_ignore_ascii_case(name)) {
-            true => scope.or(Some(self.sheet)),
-            false => scope,
-        };
+        let scope = self.scope_given(name, scope);
         let previous = self
             .book
             .redefine(name, scope, formula)
             .map_err(|e| e.to_string())?;
         self.record_name(NameStep::new(name.to_owned(), scope, previous));
         Ok(())
+    }
+
+    /// The sheet `name` belongs to when it is defined for `scope`: a print
+    /// area or titles are always of one.
+    pub(super) fn scope_given(&self, name: &str, scope: Option<SheetId>) -> Option<SheetId> {
+        match is_print(name) {
+            true => scope.or(Some(self.sheet)),
+            false => scope,
+        }
     }
 
     /// Removes `name` from `scope`, as one undoable step. Says whether
@@ -358,6 +369,7 @@ impl GridState {
     }
 
     /// Changes a name's name, scope or definition, as one undoable step.
+    /// What uses a renamed name follows it.
     pub fn edit_name(
         &mut self,
         old: (&str, Option<SheetId>),
@@ -365,6 +377,17 @@ impl GridState {
         scope: Option<SheetId>,
         formula: &str,
     ) -> Result<(), String> {
+        // A print area that is plain ranges is no name of the book's, and
+        // one that comes to be a print area, or was one, is made anew.
+        let had = self.book.name_formula(old.0, old.1);
+        if old.1 == scope && had.is_some() && !is_print(old.0) && !is_print(name) {
+            if old.0 != name {
+                return self.rename_name(old.0, scope, name, formula);
+            }
+            if had == Some(formula) {
+                return Ok(());
+            }
+        }
         let same_slot = old.0.eq_ignore_ascii_case(name) && old.1 == scope;
         if same_slot {
             return self.define_name(name, scope, formula);
@@ -386,13 +409,17 @@ impl GridState {
 
     /// What there is of a name besides its definition: whether lists leave
     /// it out, and its comment.
-    fn name_details(&self, name: &str, scope: Option<SheetId>) -> Option<(bool, Option<String>)> {
+    pub(super) fn name_details(
+        &self,
+        name: &str,
+        scope: Option<SheetId>,
+    ) -> Option<(bool, Option<String>)> {
         let mut names = self.book.names().iter();
         let found = names.find(|n| n.scope() == scope && n.name().eq_ignore_ascii_case(name))?;
         Some((found.hidden(), found.comment().map(str::to_owned)))
     }
 
-    fn record_name(&mut self, step: NameStep) {
+    pub(super) fn record_name(&mut self, step: NameStep) {
         self.push_change(Change {
             names: vec![step],
             ..Change::at(self.view())
@@ -427,7 +454,10 @@ impl GridState {
             .map(std::borrow::Cow::into_owned);
         match &formula {
             Some(f) => {
-                let _ = self.book.redefine(&name, scope, f);
+                // Of a comment alone, nothing is worked out again.
+                if current.as_ref() != Some(f) {
+                    let _ = self.book.redefine(&name, scope, f);
+                }
                 if let Some((hidden, comment)) = details {
                     self.book
                         .set_name_details(&name, scope, hidden, comment.as_deref());
@@ -452,6 +482,109 @@ mod tests {
 
     fn range(a: &str, b: &str) -> CellRange {
         CellRange::new(at(a), at(b))
+    }
+
+    fn typed(s: &GridState, cell: &str) -> String {
+        let input = s.book.input(s.sheet(), at(cell));
+        input.unwrap_or_default().into_owned()
+    }
+
+    /// As in Excel 16: one step takes back the name, its definition and
+    /// everything that used it.
+    #[test]
+    fn renaming_a_name_takes_what_uses_it_along() {
+        let mut s = state();
+        s.define_name("Rate", None, "2").unwrap();
+        s.define_name("Twice", None, "Rate*2").unwrap();
+        s.set_cell(at("C1"), "=Rate+1").unwrap();
+        s.set_cell(at("C2"), "=Twice").unwrap();
+        let steps = s.undo.len();
+        s.edit_name(("Rate", None), "Tax", None, "2").unwrap();
+        assert_eq!(s.undo.len(), steps + 1);
+        assert_eq!(typed(&s, "C1"), "=Tax+1");
+        assert_eq!(s.book.name_formula("Twice", None), Some("Tax*2"));
+        assert_eq!(s.book.display(s.sheet(), at("C1")).unwrap(), "3");
+        s.undo();
+        assert_eq!(typed(&s, "C1"), "=Rate+1");
+        assert_eq!(s.book.name_formula("Tax", None), None);
+        assert_eq!(s.book.name_formula("Twice", None), Some("Rate*2"));
+        s.redo();
+        assert_eq!(typed(&s, "C1"), "=Tax+1");
+        assert_eq!(s.book.display(s.sheet(), at("C2")).unwrap(), "4");
+
+        // With another definition, still one step.
+        s.edit_name(("Tax", None), "Levy", None, "5").unwrap();
+        assert_eq!(s.undo.len(), steps + 2);
+        assert_eq!(s.book.display(s.sheet(), at("C1")).unwrap(), "6");
+        assert_eq!(s.book.display(s.sheet(), at("C2")).unwrap(), "10");
+        s.undo();
+        assert_eq!(typed(&s, "C1"), "=Tax+1");
+        assert_eq!(s.book.display(s.sheet(), at("C1")).unwrap(), "3");
+        s.redo();
+        assert_eq!(typed(&s, "C1"), "=Levy+1");
+        assert_eq!(s.book.name_formula("Levy", None), Some("5"));
+        assert_eq!(s.book.name_formula("Tax", None), None);
+        assert_eq!(s.book.display(s.sheet(), at("C1")).unwrap(), "6");
+
+        // The case alone, and nothing at all.
+        s.edit_name(("Levy", None), "LEVY", None, "5").unwrap();
+        assert_eq!(typed(&s, "C1"), "=LEVY+1");
+        let steps = s.undo.len();
+        s.edit_name(("LEVY", None), "LEVY", None, "5").unwrap();
+        assert_eq!(s.undo.len(), steps);
+    }
+
+    #[test]
+    fn a_renaming_that_is_refused_changes_nothing() {
+        let mut s = state();
+        s.define_name("Rate", None, "2").unwrap();
+        s.define_name("Other", None, "3").unwrap();
+        s.set_cell(at("C1"), "=Rate").unwrap();
+        let steps = s.undo.len();
+        for name in ["other", "A1", "a b", ""] {
+            assert!(s.edit_name(("Rate", None), name, None, "9").is_err());
+        }
+        assert!(s.edit_name(("Rate", None), "Tax", None, "1+").is_err());
+        assert_eq!(s.undo.len(), steps);
+        assert_eq!(typed(&s, "C1"), "=Rate");
+        assert_eq!(s.book.name_formula("Rate", None), Some("2"));
+        // Nor is the definition when a formula would grow too long.
+        let long = format!("=Rate{}", "+Rate".repeat(1200));
+        s.set_cell(at("C2"), &long).unwrap();
+        let steps = s.undo.len();
+        let e = s.edit_name(("Rate", None), "Rates_of_tax", None, "9");
+        assert!(e.unwrap_err().contains("8192"));
+        assert_eq!(s.undo.len(), steps);
+        assert_eq!(s.book.name_formula("Rate", None), Some("2"));
+        assert_eq!(typed(&s, "C1"), "=Rate");
+        // Nothing of a workbook marked as final is changed.
+        s.set_final(true);
+        let _ = s.edit_name(("Rate", None), "Tax", None, "2");
+        assert_eq!(typed(&s, "C1"), "=Rate");
+        assert_eq!(s.book.name_formula("Rate", None), Some("2"));
+    }
+
+    #[test]
+    fn a_names_comment_is_changed_in_one_step() {
+        let mut s = state();
+        s.define_name("Rate", None, "2").unwrap();
+        s.set_name_comment("Rate", None, "of tax");
+        let comment = |s: &GridState| s.name_list()[0].comment.clone();
+        assert_eq!(comment(&s).as_deref(), Some("of tax"));
+        let steps = s.undo.len();
+        s.set_name_comment("rate", None, "of tax");
+        assert_eq!(s.undo.len(), steps);
+        s.undo();
+        assert_eq!(comment(&s), None);
+        s.redo();
+        assert_eq!(comment(&s).as_deref(), Some("of tax"));
+        assert_eq!(s.book.name_formula("Rate", None), Some("2"));
+        s.set_name_comment("Rate", None, "");
+        assert_eq!(comment(&s), None);
+        s.edit_name(("Rate", None), "Tax", None, "2").unwrap();
+        s.undo();
+        s.undo();
+        assert_eq!(comment(&s).as_deref(), Some("of tax"));
     }
 
     #[test]

@@ -277,7 +277,7 @@ fn within(mut cells: Vec<CellRef>, mut ranges: Vec<CellRange>) -> Vec<CellRef> {
     out
 }
 
-fn reads_external(expr: &Expr) -> bool {
+pub(super) fn reads_external(expr: &Expr) -> bool {
     super::inspect::reads(expr, &|e| {
         matches!(e, Expr::External(_) | Expr::ExternalName(_))
     })

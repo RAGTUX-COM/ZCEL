@@ -13,7 +13,7 @@ use rust_xlsxwriter::{
     Worksheet, XlsxError,
 };
 use zcel_core::validation::{ErrorStyle, ValidationKind, ValidationOp};
-use zcel_core::{Book, CellRange, CellRef, DataValidation, MAX_COLS, MAX_ROWS, SheetId, formula};
+use zcel_core::{Book, CellRange, CellRef, DataValidation, MAX_COLS, MAX_ROWS, SheetId};
 
 use crate::archive::Archive;
 use crate::layout::attributes;
@@ -40,7 +40,7 @@ pub(crate) fn read_validations(archive: &Archive) -> Option<HashMap<String, Vec<
         let Some(xml) = archive.read_entry(&entry) else {
             continue;
         };
-        let rules = sheet_validations(xml.as_bytes());
+        let rules = sheet_validations(xml.as_bytes(), &name);
         if !rules.is_empty() {
             out.insert(name, rules);
         }
@@ -95,7 +95,7 @@ struct Open {
 }
 
 /// The rules of one worksheet part, in both the main and the x14 form.
-fn sheet_validations(source: impl BufRead) -> Vec<FileValidation> {
+fn sheet_validations(source: impl BufRead, sheet: &str) -> Vec<FileValidation> {
     let mut reader = Reader::from_reader(source);
     let mut buf = Vec::new();
     let mut out = Vec::new();
@@ -107,7 +107,7 @@ fn sheet_validations(source: impl BufRead) -> Vec<FileValidation> {
                 open = Some(start_rule(&e));
             }
             Ok(Event::Empty(e)) if e.local_name().as_ref() == "dataValidation" => {
-                out.extend(finish(start_rule(&e)));
+                out.extend(finish(start_rule(&e), sheet));
             }
             Ok(Event::Start(e)) => {
                 if let Some(rule) = &mut open {
@@ -131,7 +131,7 @@ fn sheet_validations(source: impl BufRead) -> Vec<FileValidation> {
                 }
             }
             Ok(Event::End(e)) => match e.local_name().as_ref() {
-                "dataValidation" => out.extend(open.take().and_then(finish)),
+                "dataValidation" => out.extend(open.take().and_then(|o| finish(o, sheet))),
                 "formula1" | "formula2" | "sqref" => {
                     if let Some(rule) = &mut open {
                         rule.part = None;
@@ -208,7 +208,7 @@ fn start_rule(e: &BytesStart<'_>) -> Open {
     }
 }
 
-fn finish(open: Open) -> Option<FileValidation> {
+fn finish(open: Open, sheet: &str) -> Option<FileValidation> {
     let Open {
         mut validation,
         sqref,
@@ -220,7 +220,9 @@ fn finish(open: Open) -> Option<FileValidation> {
     }
     for f in [&mut validation.formula1, &mut validation.formula2] {
         let text = f.trim();
-        *f = crate::arrays::strip_prefixes(text.strip_prefix('=').unwrap_or(text));
+        *f = crate::arrays::strip_prefixes(text.strip_prefix('=').unwrap_or(text), &|_| {
+            sheet.to_owned()
+        });
     }
     Some(FileValidation { ranges, validation })
 }
@@ -275,7 +277,7 @@ fn rule(op: ValidationOp, a: Formula, b: Formula) -> DataValidationRule<Formula>
 
 /// The writer's form of a rule, its formulas written as files store them.
 fn xlsx_validation(v: &DataValidation) -> Result<XlsxValidation, XlsxError> {
-    let f = |text: &str| Formula::new(formula::canonical(text));
+    let f = |text: &str| Formula::new(crate::arrays::rule_to_file(text));
     let (a, b) = (f(&v.formula1), f(&v.formula2));
     let base = XlsxValidation::new();
     let mut x = match v.kind {
@@ -360,7 +362,7 @@ mod tests {
 
     #[test]
     fn reads_both_forms_excel_writes() {
-        let rules = sheet_validations(SHEET.as_bytes());
+        let rules = sheet_validations(SHEET.as_bytes(), "Sheet1");
         assert_eq!(rules.len(), 5);
         let whole = &rules[0];
         let r = |a: &str, b: &str| CellRange::new(at(a), at(b));

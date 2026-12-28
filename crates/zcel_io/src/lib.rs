@@ -1188,6 +1188,26 @@ fn define_names(
     report: &mut LoadReport,
 ) {
     let mut names_skipped = 0;
+    // A definition means the workbook's names, which a sheet with one of its
+    // own spelt alike does not see.
+    let mut own: HashSet<(SheetId, String)> = HashSet::new();
+    for def in &defined {
+        if let Some(sheet) = def.sheet.as_deref().and_then(sheet_named) {
+            own.insert((sheet, def.name.to_lowercase()));
+        }
+    }
+    let sheets = book.sheet_ids();
+    let sheet_names: Vec<String> = sheets
+        .iter()
+        .map(|&s| book.sheet_name(s).to_owned())
+        .collect();
+    let seen_from = |name: &str| {
+        let name = name.to_lowercase();
+        let lone = sheets
+            .iter()
+            .position(|&s| !own.contains(&(s, name.clone())));
+        sheet_names[lone.unwrap_or_default()].clone()
+    };
     for def in defined {
         // Built-in names (print areas, the filter range) are not ours to
         // keep; the writer adds the filter range itself. The ranges of an
@@ -1219,7 +1239,7 @@ fn define_names(
         };
         // Definitions we cannot read, such as references to other files,
         // are kept as text; a name zcel cannot accept at all is left out.
-        let formula = arrays::from_file(&def.formula);
+        let formula = arrays::from_file(&def.formula, &seen_from);
         let defined = match book.define_name(&def.name, scope, &formula) {
             Ok(_) => true,
             Err(zcel_core::NameError::Formula(_)) => book
@@ -1238,9 +1258,9 @@ fn define_names(
 
 /// A formula's text as zcel writes it, from the text in a file:
 /// the function prefixes taken off and other workbooks named rather than
-/// numbered.
-fn formula_source(text: &str, book_name: &dyn Fn(&str) -> Option<String>) -> String {
-    let src = arrays::from_file(text);
+/// numbered. `sheet` is the name of the one it is on.
+fn formula_source(text: &str, sheet: &str, book_name: &dyn Fn(&str) -> Option<String>) -> String {
+    let src = arrays::from_file(text, &|_| sheet.to_owned());
     // Only a reference in brackets can name another book.
     if src.contains('[') {
         formula::map_external_books(&src, book_name)
@@ -1557,7 +1577,7 @@ fn read_package_in(
             };
             let stored = value.map(|v| cells::stored(v, &strings));
             if let Some(text) = &cell.formula {
-                let src = formula_source(text, &book_name);
+                let src = formula_source(text, &file.name, &book_name);
                 if !src.is_empty() {
                     let cached = || {
                         if let Some(picture) = picture {

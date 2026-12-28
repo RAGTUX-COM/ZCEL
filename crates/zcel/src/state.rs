@@ -108,6 +108,7 @@ pub use names::NameInfo;
 use names::NameStep;
 pub use navigation::{NavRow, SheetLists};
 pub use range_pick::{BoxStyle, Home, Picked, RangePick, Reach, Writing};
+pub use renames::Renamed;
 pub use repeat::Again;
 pub use rule_manager::RuleDraft;
 
@@ -145,6 +146,7 @@ mod pivots;
 mod properties;
 mod protection;
 mod range_pick;
+mod renames;
 mod repeat;
 mod rich;
 mod shift;
@@ -272,6 +274,8 @@ struct Change {
     data: Option<DataStep>,
     /// Defined names, to put back (in the order they were changed).
     names: Vec<NameStep>,
+    /// A name or a table renamed, with what uses it, to take back.
+    renamed: Option<Box<renames::RenameStep>>,
     /// Validation rules, to put back.
     validation: Option<ValidationStep>,
     /// Sheets' conditional formats a cut rewrote, to put back.
@@ -332,6 +336,7 @@ impl Change {
             lines: None,
             data: None,
             names: Vec::new(),
+            renamed: None,
             validation: None,
             rules: Vec::new(),
             links: None,
@@ -847,6 +852,8 @@ pub struct GridState {
     undo: shared::History,
     redo: shared::History,
     clip: Option<Clip>,
+    /// What was renamed and the workbooks that read this one do not know.
+    renamed: Vec<Renamed>,
     /// Formats picked up by the Format Painter (see `format_painter.rs`).
     painter: Option<Painter>,
     /// Bumped by every change to the sheet, so views can tell when the
@@ -1025,6 +1032,7 @@ impl GridState {
             undo: shared::History::default(),
             redo: shared::History::default(),
             clip: None,
+            renamed: Vec::new(),
             painter: None,
             revision: 0,
             linked_pictures: Default::default(),
@@ -4467,6 +4475,8 @@ impl GridState {
             .rev()
             .map(|step| self.revert_name(step))
             .collect();
+        let renamed = change.renamed;
+        let renamed = renamed.map(|step| Box::new(self.revert_rename(*step)));
         let edits = self.book.restore_inputs(&change.edits);
         // Read before the layers go back, which hold a sheet's
         // conditional formats too.
@@ -4558,6 +4568,7 @@ impl GridState {
             lines,
             data,
             names,
+            renamed,
             validation,
             rules,
             links,

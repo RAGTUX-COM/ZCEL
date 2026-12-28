@@ -54,11 +54,11 @@ pub use book::{
     FilterOp, FilterSnapshot, HiddenView, Hyperlink, KeptFormula, LineSet, LineSplit, LinesUndo,
     LinkEdits, LinkSnapshot, LinkTarget, LinkUpdate, LinkUse, Links, Look, LookPart,
     MAX_MERGE_CELLS, Mention, MergeError, NameChoice, NameError, NoButton, Note, NoteBox,
-    NoteSnapshot, RemovedSheet, Reply, RowHeight, SavedLooks, SheetCustomView, SheetError,
-    SheetFormats, SheetOrigin, SheetView, SheetViewMode, SheetVisibility, SheetsCopied, SheetsUndo,
-    SortBy, SortCondition, SortError, SortKey, SortState, SortUndo, StyleEdit, Table, TableColumn,
-    TableError, TableStyleInfo, ValidationRule, ValidationSnapshot, ViewsSnapshot, compare_values,
-    new_guid,
+    NoteSnapshot, RemovedSheet, Reply, Rewritten, RowHeight, SavedLooks, SheetCustomView,
+    SheetError, SheetFormats, SheetOrigin, SheetView, SheetViewMode, SheetVisibility, SheetsCopied,
+    SheetsUndo, SortBy, SortCondition, SortError, SortKey, SortState, SortUndo, StyleEdit, Table,
+    TableColumn, TableError, TableStyleInfo, ValidationRule, ValidationSnapshot, ViewsSnapshot,
+    compare_values, new_guid,
 };
 pub use book::{
     CommentMeta, NO_PROVIDER, Person, comment_time_now, comment_time_shown, new_comment_id,
