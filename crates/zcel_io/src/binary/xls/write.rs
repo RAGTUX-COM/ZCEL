@@ -11,6 +11,7 @@ mod filter;
 mod looks;
 mod objects;
 mod page;
+mod pivots;
 mod records;
 mod rules;
 mod shapes;
@@ -27,11 +28,12 @@ use std::io::{BufRead, Cursor, Write as _};
 use super::super::source::{
     Link, Lost, Written, is_set, links, number, part, rect, rich_values, whole,
 };
-use super::super::xlsb::Range;
 use super::super::xlsb::write::tokens::{
     ERRORS, OtherBook, Place, Table as Named, older_reference,
 };
+use super::super::xlsb::{DAYS_TO_1904, Range};
 use super::super::xml::{Item, Node, Pull};
+use super::pivots::STORAGE;
 use super::{BEGIN, BUILTIN, END, SIGNATURE, macros};
 use crate::Error;
 use crate::archive::Archive;
@@ -153,6 +155,7 @@ struct Writer<'a> {
     /// The chart on a sheet written last: its part, the sheet, how large it
     /// is, and its records.
     last_chart: Option<(Framed, Vec<u8>)>,
+    pivots: pivots::Pivots,
 }
 
 /// The .xls file that says what the .xlsx package `package` does.
@@ -201,6 +204,10 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     let theme_text =
         theme_part.and_then(|name| archive.read_entry(&name).map(|xml| xml.to_string()));
     let styles = Styles::new(&root, &theme.unwrap_or_default(), &mut lost);
+    let later = (workbook.child("workbookPr")).is_some_and(|p| is_set(p, "date1904", false));
+    let from = if later { DAYS_TO_1904 } else { 0. };
+    let parts = sheets.iter().map(|(_, part, _)| &part[..]);
+    let pivots = pivots::Pivots::read(&archive, parts, from);
     let mut writer = Writer {
         archive: &archive,
         formulas: Formulas::default(),
@@ -229,6 +236,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         charts: HashMap::new(),
         room_of_charts: charts::MOST_BYTES,
         last_chart: None,
+        pivots,
     };
     writer.formulas.links.sheets = sheets
         .iter()
@@ -267,6 +275,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     writer
         .styles
         .write(&root, &looks, (&own, count), &mut before);
+    writer.pivots.globals(&mut before);
     before.number(0x0160, 0);
     let mut after = Records::default();
     after.put(0x008C, &[1, 0, 1, 0]);
@@ -333,11 +342,13 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     }
     let signature = macros.as_mut().and_then(|m| m.signature.take());
     let [summary, more] = about::streams(&archive, signature.as_deref());
-    let streams = [
+    let caches: Vec<_> = writer.pivots.streams().collect();
+    let mut streams = vec![
         ("/Workbook", &stream.0[..]),
         (summary.0, &summary.1),
         (more.0, &more.1),
     ];
+    streams.extend(caches.iter().map(|(name, data)| (&name[..], *data)));
     Ok(Written {
         bytes: compound(&streams, macros.as_mut())?,
         lost: writer.lost.0,
@@ -400,6 +411,9 @@ fn compound(streams: &[(&str, &[u8])], macros: Option<&mut Macros>) -> Result<Ve
     // Excel 97 to 2003 write sectors of 512 bytes.
     let mut file =
         cfb::CompoundFile::create_with_version(cfb::Version::V3, Cursor::new(Vec::new()))?;
+    if streams.iter().any(|(name, _)| name.starts_with(STORAGE)) {
+        file.create_storage(STORAGE)?;
+    }
     for (name, data) in streams {
         file.create_stream(name)?.write_all(data)?;
     }
@@ -424,10 +438,6 @@ fn unsaid(archive: &Archive, workbook: &Node, lost: &mut Lost) {
     rich_values(archive, lost);
     let names = archive.names();
     for (start, what) in [
-        (
-            "xl/pivotTables/",
-            "PivotTables, whose cells become plain values",
-        ),
         ("xl/slicers/", "slicers"),
         ("xl/timelines/", "timelines"),
         ("xl/activeX/", "ActiveX controls"),

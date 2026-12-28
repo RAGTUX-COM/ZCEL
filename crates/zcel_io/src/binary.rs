@@ -109,12 +109,15 @@ mod tests {
         ];
         let older = ["looks95", "rules95", "formulas95", "objects95"];
         let older = older.into_iter().chain(["links95", "gone95", "texts95"]);
-        let names = names.map(|name| (name, "/Workbook")).into_iter();
+        let names = names.map(|name| ("twins", name, "/Workbook")).into_iter();
+        let pivots = ["pivot-calc-item-formula", "pivot-charts", "pivots-odd"];
+        let pivots = pivots.into_iter().chain(["pivots-sources"]);
         names
-            .chain(older.map(|name| (name, "/Book")))
-            .map(|(name, stream)| {
-                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/twins");
-                let whole = std::fs::read(format!("{folder}/{name}.xls")).unwrap();
+            .chain(pivots.map(|name| ("xls-pivots", name, "/Workbook")))
+            .chain(older.map(|name| ("twins", name, "/Book")))
+            .map(|(folder, name, stream)| {
+                let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+                let whole = std::fs::read(format!("{fixtures}/{folder}/{name}.xls")).unwrap();
                 let mut file = cfb::CompoundFile::open(std::io::Cursor::new(&whole[..])).unwrap();
                 let mut data = Vec::new();
                 let mut workbook = file.open_stream(stream).unwrap();

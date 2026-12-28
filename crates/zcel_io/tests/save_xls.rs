@@ -157,8 +157,8 @@ fn each_thing_left_out_has_its_words() {
             "checkboxes, which become TRUE and FALSE",
         ),
         (
-            "excel-oracle/pivot-tabular.xlsx",
-            "PivotTables, whose cells become plain values",
+            "excel-oracle/pivot-show-rank-desc.xlsx",
+            "calculations of PivotTables newer than Excel 2007, such as ranks and percentages of a parent",
         ),
         ("excel-oracle/slicers-table.xlsx", "slicers"),
         (

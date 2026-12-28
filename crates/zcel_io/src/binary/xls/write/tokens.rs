@@ -200,6 +200,24 @@ impl Formulas {
         self.narrow(&wide, place)
     }
 
+    /// The tokens of a formula in the cache of a PivotTable, which are of
+    /// fields and items; `None` for one the format cannot say.
+    pub(super) fn of_pivot(&mut self, wide: &Tokens) -> Option<Vec<u8>> {
+        let cell = Place::Cell {
+            sheet: 0,
+            at: (0, 0),
+        };
+        let made = self.narrow(wide, cell)?;
+        // It has no place for arrays, and no name to call by what is newer.
+        let whole = !made.gone && made.arrays.is_empty() && !self.has_names();
+        whole.then_some(made.tokens)
+    }
+
+    /// Whether a formula has asked for a name or an add-in's function.
+    fn has_names(&self) -> bool {
+        !self.functions.is_empty() || !self.links.names.is_empty()
+    }
+
     fn narrow(&mut self, wide: &Tokens, place: Place) -> Option<Narrow> {
         if wide.tokens.len() > MOST_BYTES {
             return Some(Narrow::refused());
@@ -263,6 +281,11 @@ impl Formulas {
                     };
                     bytes.push(count);
                     bytes.units(&units);
+                    value = Some(0);
+                }
+                // A field or an item of a PivotTable.
+                0x18 if r.0.first() == Some(&0x1D) => {
+                    bytes.extend(r.take(5)?);
                     value = Some(0);
                 }
                 0x18 => {

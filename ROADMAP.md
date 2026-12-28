@@ -8929,11 +8929,9 @@ under "Not planned" with its reason.
       those of the `.xlsx`, and where they differed with those of the
       `.xls` Excel saves itself, also: side walls that look other than the
       back one, and the page setup of a chart among cells. What charts take
-      of a file is held to 128 MB. A PivotChart becomes a chart of its cells
-      until PivotTables are written (e), its names on one level.
-  - **L** (e) ~~Tables, form controls and macros.~~ Done 2026-12-28;
-    PivotTables with their caches are left. Done when Excel lists each
-    again.
+      of a file is held to 128 MB.
+  - **L** ~~(e) Tables, form controls, macros and PivotTables. Done when
+    Excel lists each again.~~ Done 2026-12-28.
     - ~~Macros.~~ Done 2026-12-28: the VBA project goes byte by byte
       between the storage in an `.xls` and `vbaProject.bin`, with its
       first kind of signature (`save_xls.rs`). It is never run, so that
@@ -8947,36 +8945,26 @@ under "Not planned" with its reason.
       `xls_tables.rs`. Excel lists the tables, totals, filters and styles
       the same as in the file it saved. Left, and named: tables of
       SharePoint and XML maps, alternative texts, and sorts of a sheet.
-    - PivotTables with their caches. The cells stay as plain ones and the
-      question before the save names them; the four steps are only of use
-      together, since what is read and not written is still lost in a save
-      in place. What Excel 365's own files have (looked at on 2026-12-28,
-      with no code written yet):
-      - **M** (e1) The caches, there and back. Each is a stream
-        `_SX_DB_CUR/0001` and on: `SXDB` (`00C6`), `SXDBEX` (`0122`), for
-        each field `SXFDB` (`00C7`), `01BB` and its shared items (`00CD`
-        for texts), then for each row the places of those in one `SXDBB`
-        (`00C8`), a byte each, and the numbers that are not shared as
-        `SXNUM` (`00C9`), and `EOF`. The workbook's own records name the
-        stream (`00D5`), the kind of source (`00E3`) and the source
-        (`DCONREF`, `0051`). Several PivotTables share one cache.
-      - **L** (e2) The views, there and back: `SXVIEW` (`00B0`) with its
-        cells, for each field `SXVD`, its `SXVI`s and `SXVDEX` (`00B1`,
-        `00B2`, `0100`), the fields on rows and columns (`SXIVD`, `00B4`),
-        `SXPI`, the values (`SXDI`, `00C5`), the lines (`SXLI`, `00B5`, in
-        which a line says how many items it has of the one before), `SXEX`
-        (`00F1`), formats (`00FB`, `00F0`, `00F2`) and `0802` and `0810`.
-      - **M** (e3) What came after Excel 2003 is in `SXADDL` (`0864`), a
-        class and a kind in the sixth and seventh byte, for the cache in
-        the workbook's records and for the view after its own: the version,
-        the names of the fields, the style, and filters.
-      - **S** (e4) PivotCharts: `0858` at the start of the chart names the
-        PivotTable by file, sheet and name, `[book.xls]Sheet!PivotTable1`,
-        with the file's name of the time. Until then they are charts of
-        their cells.
-      The model of `xl/pivotTables` and `xl/pivotCache` from records is in
-      `binary/xlsb/pivots.rs` and `binary/xlsb/write/pivots.rs` (3,200
-      lines), which these can be held against.
+    - ~~PivotTables with their caches, and PivotCharts.~~ Done 2026-12-28:
+      `binary/xls/pivots.rs` and `write/pivots.rs` turn the records (the
+      streams of `_SX_DB_CUR`, `SXVIEW` and what follows it, `SXADDL`)
+      into those of `.xlsb` and back, whose reader and writer make the XML,
+      so that both formats share them; `0858` and `0859` in a chart name
+      its PivotTable. Held to ten workbooks of Excel's and what it reads
+      of them by `xls_pivots.rs`. Excel 365 opened the `.xls` of 406
+      workbooks with PivotTables without repair, listed the tables as in
+      those it saves itself, and showed the same cells after a refresh,
+      and in 16 of them after a filter and changes of layout.
+      Decided: a table is read or written whole or not at all, and a lost
+      setting is named; a cache with a text past 255 letters takes its
+      tables along, since Excel does not open such a file and leaves them
+      out too; the formats of a PivotChart's series, which the file has
+      only in the chart, are made when it is read, and so is that no row
+      says "Values", which the cells show.
+      Left: tables of connections and of the data model, and those of a
+      built-in name such as Print_Area, are left out, and named. A sheet's
+      own name as the source cannot be refreshed in zcel, and whole columns
+      lose their row of blanks there, both with `.xlsx` too.
 - **L** ~~Picture adjustments: Remove Background, Corrections, Color,
   Artistic Effects and Transparency. Done when Excel reads back each
   setting as made.~~ Done 2026-12-25, but for what is under "Left".

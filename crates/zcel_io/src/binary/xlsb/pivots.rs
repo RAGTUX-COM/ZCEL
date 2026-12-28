@@ -20,7 +20,7 @@ use crate::rich::escape_excel;
 
 /// A setting that is on or off, and its place among the flags.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Bit {
+pub(in crate::binary) struct Bit {
     pub at: u32,
     pub name: &'static str,
     /// What it is when an .xlsx file does not say.
@@ -29,7 +29,7 @@ pub(super) struct Bit {
     pub opposite: bool,
 }
 
-pub(super) const fn on(at: u32, name: &'static str) -> Bit {
+pub(in crate::binary) const fn on(at: u32, name: &'static str) -> Bit {
     Bit {
         at,
         name,
@@ -38,7 +38,7 @@ pub(super) const fn on(at: u32, name: &'static str) -> Bit {
     }
 }
 
-pub(super) const fn off(at: u32, name: &'static str) -> Bit {
+pub(in crate::binary) const fn off(at: u32, name: &'static str) -> Bit {
     Bit {
         usual: false,
         ..on(at, name)
@@ -46,7 +46,7 @@ pub(super) const fn off(at: u32, name: &'static str) -> Bit {
 }
 
 /// One that is on, whose flag says that it is off.
-pub(super) const fn not(at: u32, name: &'static str) -> Bit {
+pub(in crate::binary) const fn not(at: u32, name: &'static str) -> Bit {
     Bit {
         opposite: true,
         ..on(at, name)
@@ -54,7 +54,7 @@ pub(super) const fn not(at: u32, name: &'static str) -> Bit {
 }
 
 /// The settings `flags` have that are not the usual ones.
-pub(super) fn said(bits: &[Bit], flags: u128) -> String {
+pub(in crate::binary) fn said(bits: &[Bit], flags: u128) -> String {
     bits.iter()
         .map(|bit| (bit, (flags >> bit.at & 1 != 0) != bit.opposite))
         .filter(|(bit, set)| *set != bit.usual)
@@ -63,7 +63,7 @@ pub(super) fn said(bits: &[Bit], flags: u128) -> String {
 }
 
 /// The settings of a table, from its second byte on.
-pub(super) const VIEW: &[Bit] = &[
+pub(in crate::binary) const VIEW: &[Bit] = &[
     on(0, "showItems"),
     off(1, "editData"),
     off(2, "disableFieldList"),
@@ -116,11 +116,11 @@ pub(super) const VIEW: &[Bit] = &[
 ];
 
 /// How far a compact table's labels are indented, among the same flags.
-pub(super) const INDENT: u32 = 16;
+pub(in crate::binary) const INDENT: u32 = 16;
 
 /// The texts of a table in their order: each one's name and the flag that
 /// says it is there, or for some that it is not.
-pub(super) const VIEW_TEXTS: &[(&str, u32, bool)] = &[
+pub(in crate::binary) const VIEW_TEXTS: &[(&str, u32, bool)] = &[
     ("dataCaption", 43, true),
     ("grandTotalCaption", 44, true),
     ("errorCaption", 62, false),
@@ -136,14 +136,14 @@ pub(super) const VIEW_TEXTS: &[(&str, u32, bool)] = &[
 /// Where the parts of a table begin: the row with the first heading, and
 /// the first row and column with values, each counted from this end of the
 /// table's range.
-pub(super) const LOCATION: &[(&str, usize)] = &[
+pub(in crate::binary) const LOCATION: &[(&str, usize)] = &[
     ("firstHeaderRow", 0),
     ("firstDataRow", 0),
     ("firstDataCol", 2),
 ];
 
 /// The settings of a field: the three bytes after its axis.
-pub(super) const FIELD_LOOK: &[Bit] = &[
+pub(in crate::binary) const FIELD_LOOK: &[Bit] = &[
     off(1, "sumSubtotal"),
     off(2, "countASubtotal"),
     off(3, "avgSubtotal"),
@@ -160,13 +160,13 @@ pub(super) const FIELD_LOOK: &[Bit] = &[
 ];
 
 /// Its subtotals by another function than the usual one.
-pub(super) const OWN_SUBTOTALS: u32 = 0xFFE;
+pub(in crate::binary) const OWN_SUBTOTALS: u32 = 0xFFE;
 
 /// The flags of a field that only a table of a data model has.
 const FIELD_OF_MODELS: u32 = 1 << 16 | 1 << 18 | 1 << 19 | 1 << 23;
 
 /// Its other settings.
-pub(super) const FIELD: &[Bit] = &[
+pub(in crate::binary) const FIELD: &[Bit] = &[
     on(0, "dragToRow"),
     on(1, "dragToCol"),
     on(2, "dragToPage"),
@@ -190,11 +190,11 @@ pub(super) const FIELD: &[Bit] = &[
 ];
 
 /// The flags of a field that say it is sorted, and that it is upwards.
-pub(super) const SORTED: [u32; 2] = [12, 13];
+pub(in crate::binary) const SORTED: [u32; 2] = [12, 13];
 
-pub(super) const ITEM: &[Bit] = &[off(0, "h"), not(1, "sd"), off(2, "f"), off(3, "m")];
+pub(in crate::binary) const ITEM: &[Bit] = &[off(0, "h"), not(1, "sd"), off(2, "f"), off(3, "m")];
 
-pub(super) const AREA: &[Bit] = &[
+pub(in crate::binary) const AREA: &[Bit] = &[
     on(0, "dataOnly"),
     off(1, "labelOnly"),
     off(2, "grandRow"),
@@ -205,7 +205,7 @@ pub(super) const AREA: &[Bit] = &[
 ];
 
 /// The functions a rule's field is asked for, from the second flag on.
-pub(super) const RULE_SUBTOTALS: &[Bit] = &[
+pub(in crate::binary) const RULE_SUBTOTALS: &[Bit] = &[
     off(1, "defaultSubtotal"),
     off(2, "sumSubtotal"),
     off(3, "countASubtotal"),
@@ -220,7 +220,7 @@ pub(super) const RULE_SUBTOTALS: &[Bit] = &[
     off(12, "varPSubtotal"),
 ];
 
-pub(super) const STYLE: &[Bit] = &[
+pub(in crate::binary) const STYLE: &[Bit] = &[
     off(1, "showLastColumn"),
     off(2, "showRowStripes"),
     off(3, "showColStripes"),
@@ -228,7 +228,7 @@ pub(super) const STYLE: &[Bit] = &[
     off(5, "showColHeaders"),
 ];
 
-pub(super) const CACHE: &[Bit] = &[
+pub(in crate::binary) const CACHE: &[Bit] = &[
     on(0, "saveData"),
     off(1, "invalid"),
     off(2, "refreshOnLoad"),
@@ -238,14 +238,14 @@ pub(super) const CACHE: &[Bit] = &[
     off(6, "upgradeOnRefresh"),
 ];
 
-pub(super) const CACHE_FIELD: &[Bit] = &[
+pub(in crate::binary) const CACHE_FIELD: &[Bit] = &[
     off(0, "serverField"),
     not(1, "uniqueList"),
     on(2, "databaseField"),
 ];
 
 /// What the values of a cache's field are.
-pub(super) const SHARED: &[Bit] = &[
+pub(in crate::binary) const SHARED: &[Bit] = &[
     on(0, "containsSemiMixedTypes"),
     on(1, "containsNonDate"),
     off(2, "containsDate"),
@@ -258,19 +258,19 @@ pub(super) const SHARED: &[Bit] = &[
 ];
 
 /// The same flags by what they are asked for here.
-pub(super) const DATES: u16 = 1 << 2;
-pub(super) const TEXTS: u16 = 1 << 3;
-pub(super) const NUMBERS: u16 = 1 << 6;
-pub(super) const BOUNDS: u16 = 1 << 8;
+pub(in crate::binary) const DATES: u16 = 1 << 2;
+pub(in crate::binary) const TEXTS: u16 = 1 << 3;
+pub(in crate::binary) const NUMBERS: u16 = 1 << 6;
+pub(in crate::binary) const BOUNDS: u16 = 1 << 8;
 
 /// What a line, an item or a total is, by its number.
-pub(super) const ITEM_TYPES: [&str; 15] = [
+pub(in crate::binary) const ITEM_TYPES: [&str; 15] = [
     "data", "default", "sum", "countA", "avg", "max", "min", "product", "count", "stdDev",
     "stdDevP", "var", "varP", "grand", "blank",
 ];
 
 /// How values are summed.
-pub(super) const FUNCTIONS: [&str; 11] = [
+pub(in crate::binary) const FUNCTIONS: [&str; 11] = [
     "sum",
     "count",
     "average",
@@ -285,7 +285,7 @@ pub(super) const FUNCTIONS: [&str; 11] = [
 ];
 
 /// How they are shown; those from the tenth on Excel 2010 added.
-pub(super) const SHOWN: [&str; 15] = [
+pub(in crate::binary) const SHOWN: [&str; 15] = [
     "normal",
     "difference",
     "percent",
@@ -303,22 +303,22 @@ pub(super) const SHOWN: [&str; 15] = [
     "rankDescending",
 ];
 
-pub(super) const AREA_TYPES: [&str; 7] = [
+pub(in crate::binary) const AREA_TYPES: [&str; 7] = [
     "none", "normal", "data", "all", "origin", "button", "topRight",
 ];
 
 /// The axes, by the bit each has.
-pub(super) const AXES: [&str; 4] = ["axisRow", "axisCol", "axisPage", "axisValues"];
+pub(in crate::binary) const AXES: [&str; 4] = ["axisRow", "axisCol", "axisPage", "axisValues"];
 
-pub(super) const SCOPES: [&str; 3] = ["selection", "data", "field"];
-pub(super) const RULE_TYPES: [&str; 4] = ["none", "all", "row", "column"];
+pub(in crate::binary) const SCOPES: [&str; 3] = ["selection", "data", "field"];
+pub(in crate::binary) const RULE_TYPES: [&str; 4] = ["none", "all", "row", "column"];
 
-pub(super) const GROUPS: [&str; 8] = [
+pub(in crate::binary) const GROUPS: [&str; 8] = [
     "range", "seconds", "minutes", "hours", "days", "months", "quarters", "years",
 ];
 
 /// The kinds of filters, from number 1.
-pub(super) const FILTERS: [&str; 65] = [
+pub(in crate::binary) const FILTERS: [&str; 65] = [
     "count",
     "percent",
     "sum",
@@ -387,21 +387,21 @@ pub(super) const FILTERS: [&str; 65] = [
 ];
 
 /// The item a filter above a table lets through when it is all of them.
-pub(super) const ALL_ITEMS: u32 = 0x0010_00FE;
+pub(in crate::binary) const ALL_ITEMS: u32 = 0x0010_00FE;
 
 /// How many of a field's items are shown when it does not say.
-pub(super) const USUAL_SHOWN: i32 = 10;
+pub(in crate::binary) const USUAL_SHOWN: i32 = 10;
 
 const X14: &str = r#"xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main""#;
 const X15: &str = r#"xmlns:x15="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main""#;
 
 /// The extensions known here, by what they are of.
-pub(super) const VIEW_EXT: &str = "{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}";
-pub(super) const FIELD_EXT: &str = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
-pub(super) const DATA_EXT: &str = "{E15A36E0-9728-4e99-A89B-3F7291B0FE68}";
-pub(super) const FILTER_EXT: &str = "{0605FD5F-26C8-4aeb-8148-2DB25E43C511}";
-pub(super) const CACHE_EXT: &str = "{725AE2AE-9491-48be-B2B4-4EB974FC3084}";
-pub(super) const REFRESH_EXT: &str = "{DA1E1B2C-A1EE-400B-A0BD-712935E3C959}";
+pub(in crate::binary) const VIEW_EXT: &str = "{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}";
+pub(in crate::binary) const FIELD_EXT: &str = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
+pub(in crate::binary) const DATA_EXT: &str = "{E15A36E0-9728-4e99-A89B-3F7291B0FE68}";
+pub(in crate::binary) const FILTER_EXT: &str = "{0605FD5F-26C8-4aeb-8148-2DB25E43C511}";
+pub(in crate::binary) const CACHE_EXT: &str = "{725AE2AE-9491-48be-B2B4-4EB974FC3084}";
+pub(in crate::binary) const REFRESH_EXT: &str = "{DA1E1B2C-A1EE-400B-A0BD-712935E3C959}";
 
 fn text_attr(name: &str, text: &str) -> String {
     attr(name, escape_excel(text, &[]))
@@ -481,18 +481,18 @@ const NEWER: &[u16] = &[1044, 1061, 1062, 1066, 2079, 5000, 5132];
 const NOTHING: &[u16] = &[1063, 1067, 5001, 5111, 5112, 5114, 5153];
 
 /// A record with those between it and its end.
-struct Record<'a> {
-    kind: u16,
-    data: Bytes<'a>,
-    inner: Vec<Record<'a>>,
+pub(in crate::binary) struct Record<'a> {
+    pub kind: u16,
+    pub data: Bytes<'a>,
+    pub inner: Vec<Record<'a>>,
 }
 
 impl<'a> Record<'a> {
-    fn all(&self, kind: u16) -> impl Iterator<Item = &Record<'a>> {
+    pub(in crate::binary) fn all(&self, kind: u16) -> impl Iterator<Item = &Record<'a>> {
         self.inner.iter().filter(move |r| r.kind == kind)
     }
 
-    fn child(&self, kind: u16) -> Option<&Record<'a>> {
+    pub(in crate::binary) fn child(&self, kind: u16) -> Option<&Record<'a>> {
         self.inner.iter().find(|r| r.kind == kind)
     }
 }
@@ -503,7 +503,7 @@ const MAX_DEPTH: usize = 32;
 
 /// The record `first` a part consists of, and whether there is something
 /// newer in it that is not known; `None` when that is so of its own.
-fn tree(part: &[u8], first: u16) -> Option<(Record<'_>, bool)> {
+pub(in crate::binary) fn tree(part: &[u8], first: u16) -> Option<(Record<'_>, bool)> {
     let mut records = Records(part);
     let mut open: Vec<(Record, u16)> = Vec::new();
     let mut whole: Option<Record> = None;
@@ -575,13 +575,13 @@ fn extensions(all: &str) -> String {
 }
 
 /// A PivotTable part.
-pub(super) struct Table {
+pub(in crate::binary) struct Table {
     pub xml: String,
     /// It has settings from newer versions of Excel that are not read.
     pub unknown: bool,
 }
 
-pub(super) fn table(part: &[u8]) -> Option<Table> {
+pub(in crate::binary) fn table(part: &[u8]) -> Option<Table> {
     let (view, mut unknown) = tree(part, 280)?;
     let mut attributes = view_attributes(view.data)?;
     // In the order .xlsx has them.
@@ -1079,7 +1079,7 @@ fn conditions(record: &Record, filter: &mut Filter) {
 
 /// What a record of a cache has for a field.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Stored {
+pub(in crate::binary) enum Stored {
     /// The place of the value among those listed.
     Listed,
     Number,
@@ -1090,7 +1090,7 @@ pub(super) enum Stored {
 impl Stored {
     /// Of a field with `count` values listed, by the flags of what they
     /// are.
-    pub(super) fn of(flags: u16, count: usize) -> Self {
+    pub(in crate::binary) fn of(flags: u16, count: usize) -> Self {
         if count > 0 {
             Self::Listed
         } else if flags & NUMBERS != 0 {
@@ -1104,7 +1104,7 @@ impl Stored {
 }
 
 /// A cache's definition.
-pub(super) struct Cache {
+pub(in crate::binary) struct Cache {
     pub xml: String,
     /// What its records have for each field that is in the source.
     pub stored: Vec<Stored>,
@@ -1217,7 +1217,7 @@ struct CacheField<'a> {
 }
 
 /// `from` is what the workbook's first day is counted as from that of 1900.
-pub(super) fn cache(
+pub(in crate::binary) fn cache(
     part: &[u8],
     from: f64,
     connections: &HashSet<u32>,
@@ -1314,7 +1314,7 @@ fn formula_of(refs: &mut Refs, tokens: [&[u8]; 2], names: Vec<String>) -> Option
 }
 
 /// A name as the formulas of PivotTables have it.
-pub(super) fn quoted(name: &str) -> String {
+pub(in crate::binary) fn quoted(name: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '?' | '\\');
     if name.chars().all(plain)
         && name.starts_with(|c: char| c.is_alphabetic() || matches!(c, '_' | '\\'))
@@ -1675,7 +1675,7 @@ fn item_name(record: &Record, fields: &[CacheField]) -> Option<String> {
 }
 
 /// The records of a cache whose fields have what `stored` says.
-pub(super) fn records(part: &[u8], stored: &[Stored]) -> Option<Vec<u8>> {
+pub(in crate::binary) fn records(part: &[u8], stored: &[Stored]) -> Option<Vec<u8>> {
     let mut rows = String::new();
     let mut count = 0_usize;
     let mut records = Records(part);

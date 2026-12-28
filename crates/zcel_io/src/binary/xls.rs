@@ -11,6 +11,7 @@ mod charts;
 mod controls;
 mod drawings;
 mod macros;
+mod pivots;
 mod shape_kinds;
 mod tables;
 mod write;
@@ -523,6 +524,11 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
     if has_project && signature.is_some() && signed.is_none() {
         beside.push(SIGNATURE);
     }
+    let caches = if version == 8 {
+        cache_streams(&mut file, bytes.len())
+    } else {
+        HashMap::new()
+    };
     let mut converted = read(
         &stream,
         version,
@@ -531,6 +537,7 @@ pub(super) fn convert(bytes: &[u8]) -> Result<Option<Converted>, Error> {
             about: super::summary::parts(&summary, &more),
             signature: signed.filter(|_| has_project),
             project,
+            caches,
         },
     )?;
     if super::summary::has_own(&more) {
@@ -580,10 +587,12 @@ struct Beside {
     /// The macros, and their signature.
     project: Option<Vec<u8>>,
     signature: Option<Vec<u8>>,
+    /// The streams of the PivotTables' caches, by their numbers.
+    caches: HashMap<u16, Vec<u8>>,
 }
 
 /// The workbook in the stream `stream` of a file of `size` bytes.
-fn read(stream: &[u8], version: u8, size: usize, beside: Beside) -> Result<Converted, Error> {
+fn read(stream: &[u8], version: u8, size: usize, mut beside: Beside) -> Result<Converted, Error> {
     let rewritten;
     let (stream, lost) = if version == 8 {
         (stream, Vec::new())
@@ -600,6 +609,7 @@ fn read(stream: &[u8], version: u8, size: usize, beside: Beside) -> Result<Conve
         room_of_charts: charts::MOST_BYTES,
         ..Converter::default()
     };
+    converter.pivots.streams = std::mem::take(&mut beside.caches);
     converter.workbook(stream);
     if converter.tabs.iter().all(|t| t.kept.is_none()) {
         return Err(Error::NoWorksheet);
@@ -621,6 +631,33 @@ fn stream_of(file: &mut cfb::CompoundFile<Cursor<&[u8]>>, name: &str) -> Option<
     let mut out = Vec::new();
     file.open_stream(name).ok()?.read_to_end(&mut out).ok()?;
     Some(out)
+}
+
+/// The streams of the PivotTables' caches of a file of `size` bytes, each
+/// named by its number: together they are no longer than it.
+fn cache_streams(
+    file: &mut cfb::CompoundFile<Cursor<&[u8]>>,
+    size: usize,
+) -> HashMap<u16, Vec<u8>> {
+    let mut names = Vec::new();
+    if let Ok(entries) = file.read_storage(pivots::STORAGE) {
+        names.extend(entries.map(|entry| (entry.name().to_owned(), entry.len())));
+    }
+    let mut left = size as u64;
+    let mut out = HashMap::new();
+    for (name, length) in names {
+        let Ok(number) = u16::from_str_radix(&name, 16) else {
+            continue;
+        };
+        let Some(rest) = left.checked_sub(length) else {
+            continue;
+        };
+        left = rest;
+        if let Some(stream) = stream_of(file, &format!("{}/{name}", pivots::STORAGE)) {
+            out.insert(number, stream);
+        }
+    }
+    out
 }
 
 /// A sheet as the workbook lists it.
@@ -731,6 +768,10 @@ struct Converter {
     /// The bytes left for more of them.
     room_of_charts: usize,
     tables: tables::Tables,
+    pivots: pivots::Caches,
+    /// The PivotTables that charts are of, by their sheets and names, each
+    /// with how many series the chart has.
+    pivot_charts: Vec<(String, usize)>,
     /// The places among the looks of those table styles and sorts name.
     looks: Vec<Option<u32>>,
     /// The table style whose parts come next still lacks its end.
@@ -1077,6 +1118,15 @@ impl Converter {
                 let look = self.looks.get(r.u32()? as usize).copied().flatten()?;
                 self.out.table_styles += &table_style_element(element, size, look)?;
             }
+            0x00CD
+            | 0x00D0..=0x00D2
+            | 0x00D5
+            | 0x00DC
+            | 0x00E3
+            | 0x0051
+            | 0x0052
+            | 0x01B5
+            | 0x0864 => self.pivots.add(&record)?,
             0x01A9 => self.lose("custom views"),
             0x0801 => self.lose(PUBLISHED),
             _ => {}
@@ -1528,6 +1578,13 @@ impl Converter {
             theme: crate::theme::read(&theme).colors.colors.to_vec(),
             palette: self.palette(),
         };
+        let from = if self.properties.contains(" date1904=") {
+            super::xlsb::DAYS_TO_1904
+        } else {
+            0.
+        };
+        self.pivots.read(from, &mut self.refs);
+        let mut pivots = pivots::Parts::default();
         let streams = self.streams(stream);
         // A save finds a sheet's part by its number, wherever it was moved.
         let different: HashSet<u16> = self.numbers.iter().copied().filter(|n| *n > 0).collect();
@@ -1684,6 +1741,12 @@ impl Converter {
                     .tables
                     .push(format!(r#"<tablePart r:id="table{n}"/>"#));
             }
+            pivots.add(
+                &own[0],
+                std::mem::take(&mut sheet.pivots),
+                &mut self.pivots,
+                &mut links,
+            );
             if !sheet.printer.is_empty() && sheet.page.is_some() {
                 let _ = write!(
                     links,
@@ -1726,6 +1789,13 @@ impl Converter {
             );
         }
 
+        pivots.end(&mut self.pivots, &self.pivot_charts);
+        related += &pivots.related;
+        for (name, kind, data) in std::mem::take(&mut pivots.parts) {
+            part(name, kind, data);
+        }
+        more.append(&mut pivots.more);
+
         let mut references = String::new();
         let mut number_of_book = 0;
         for book in &self.books {
@@ -1752,7 +1822,7 @@ impl Converter {
             ));
         }
 
-        let workbook = self.workbook_xml(&sheet_list, &references);
+        let workbook = self.workbook_xml(&sheet_list, &references, &pivots.list);
         part(
             "xl/workbook.xml".into(),
             "spreadsheetml.sheet.main",
@@ -1791,6 +1861,7 @@ impl Converter {
                 format!(r#"<Override PartName="/{name}" ContentType="{kind}"/>"#)
             })
             .collect();
+        kinds += &pivots.types();
         let mut top = format!(
             r#"<Relationship Id="rId1" Type="{OFFICE}officeDocument" Target="xl/workbook.xml"/>"#
         );
@@ -1878,7 +1949,7 @@ impl Converter {
         })
     }
 
-    fn workbook_xml(&mut self, sheets: &str, references: &str) -> String {
+    fn workbook_xml(&mut self, sheets: &str, references: &str, caches: &str) -> String {
         let mut protection = book_protection(self.protection);
         if !protection.is_empty() && self.password != 0 {
             protection += &attr("workbookPassword", format!("{:04X}", self.password));
@@ -2003,7 +2074,9 @@ impl Converter {
             &wrap("externalReferences", references),
             &wrap("definedNames", &defined),
             &calculation,
-            "/></workbook>",
+            "/>",
+            &wrap("pivotCaches", caches),
+            "</workbook>",
         ]
         .concat()
     }
@@ -2362,6 +2435,9 @@ struct Sheet {
     /// The records of its tables, and the numbers of their parts.
     tables: Vec<tables::Records>,
     tables_made: Vec<usize>,
+    /// There are records of PivotTables, and the tables made of them.
+    has_pivots: bool,
+    pivots: Vec<pivots::Table>,
 }
 
 /// What the values and dates after a newer record are of.
@@ -2468,6 +2544,9 @@ impl Sheet {
         let cells = &self.cells;
         let formula = |at: (u32, u32)| tables::formula_in(cells.get(&at)?);
         self.tables_made = tables::read(list, book, &formula);
+        if self.has_pivots {
+            self.pivots = pivots::tables(stream, book);
+        }
         self.write();
     }
 
@@ -2570,6 +2649,7 @@ impl Sheet {
                     },
                     from_1904: book.properties.contains(" date1904="),
                     room: &mut book.room_of_charts,
+                    pivots: &mut book.pivot_charts,
                 },
             );
             out.push(made.map(|xml| {
@@ -3103,7 +3183,7 @@ impl Sheet {
                 self.continued = Continued::Sorting(place);
             }
             0x0090 => book.lose(super::xlsb::SORTING),
-            0x00B0 => book.lose("PivotTables, whose cells are plain values now,"),
+            0x00B0 => self.has_pivots = true,
             0x009D if self.filter.is_none() => {
                 let name = &book.names[*book.filters.get(&tab)?];
                 let text = match decode(&book.refs, &name.tokens, &name.extra, (0, 0))? {
@@ -3827,7 +3907,12 @@ impl Sheet {
             .map(|r| r.priority)
             .max();
         let last = last.get_or_insert(0);
+        let of_pivots: HashSet<u32> = (self.pivots.iter())
+            .flat_map(|table| table.rules.iter().copied())
+            .collect();
         for group in &mut self.rules {
+            let of_pivot = group.rules.iter().any(|r| of_pivots.contains(&r.priority));
+            let pivot = flag("pivot", of_pivot);
             let mut rules = String::new();
             for rule in &mut group.rules {
                 if rule.priority == 0 {
@@ -3840,7 +3925,7 @@ impl Sheet {
                 let ranges = attr("sqref", ranges_of(&group.ranges));
                 let _ = write!(
                     xml.conditional,
-                    "<conditionalFormatting{ranges}>{rules}</conditionalFormatting>"
+                    "<conditionalFormatting{pivot}{ranges}>{rules}</conditionalFormatting>"
                 );
             }
         }

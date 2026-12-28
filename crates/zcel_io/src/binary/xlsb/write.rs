@@ -9,8 +9,8 @@
 
 mod classes;
 mod connections;
-mod pivots;
-mod records;
+pub(in crate::binary) mod pivots;
+pub(in crate::binary) mod records;
 mod rules;
 mod sheet;
 mod slicers;

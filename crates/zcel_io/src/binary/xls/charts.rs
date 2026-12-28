@@ -299,6 +299,9 @@ pub(super) struct Making<'a, 'b> {
     pub from_1904: bool,
     /// The bytes left for the parts of charts.
     pub room: &'a mut usize,
+    /// The PivotTables that charts are of, each with how many series the
+    /// chart has: `Sheet!Table`.
+    pub pivots: &'a mut Vec<(String, usize)>,
 }
 
 /// The chart part the substream `stream` is; `None` for one with nothing
@@ -315,9 +318,6 @@ pub(super) fn read(stream: &[u8], with: &mut Making) -> Option<String> {
     }
     if chart.of(SERIES).nth(MOST_SERIES).is_some() {
         (with.with.lost)(SOME_SERIES);
-    }
-    if whole.first(0x0858).is_some() {
-        (with.with.lost)("PivotCharts, which are plain charts here");
     }
     let has_texts = [0x0014, 0x0015]
         .iter()
@@ -345,6 +345,7 @@ pub(super) fn read(stream: &[u8], with: &mut Making) -> Option<String> {
         with,
         text: None,
         last_look: None,
+        formats: String::new(),
     };
     let out = reader.xml();
     *reader.with.room = room.saturating_sub(out.len());
@@ -375,6 +376,9 @@ struct Reader<'a, 'b, 'c, 'd> {
     text: Option<usize>,
     /// The look read last and what of: every series can have its group's.
     last_look: Option<(*const u8, String)>,
+    /// How each series of a PivotChart is drawn, for when what it shows
+    /// has changed.
+    formats: String,
 }
 
 /// One kind of drawing in a chart, with the series drawn so.
@@ -519,12 +523,23 @@ impl<'a> Reader<'a, '_, '_, '_> {
         if let Some(style) = style {
             out += &element("style", style);
         }
+        let table = self.pivot();
+        if let Some((table, _)) = &table {
+            let id = self.with.pivots.iter().filter(|(t, _)| t == table).count();
+            let _ = write!(
+                out,
+                "<c:pivotSource><c:name>[Book1.xls]{}</c:name>{}</c:pivotSource>",
+                escape(table),
+                element("fmtId", id)
+            );
+        }
         out += "<c:chart>";
         let hidden = |t: &Node| t.u16(24) & 0x40 != 0;
         if let Some(title) = title.filter(|t| !hidden(t)) {
             out += &self.title(title, "title");
         }
         out += &flag("autoTitleDeleted", title.is_some_and(hidden));
+        let formats = out.len();
         let groups = self.groups();
         if let Some(view) = groups.first().and_then(|g| g.deep) {
             out += &self.view(view, &groups[0]);
@@ -555,7 +570,59 @@ impl<'a> Reader<'a, '_, '_, '_> {
             out += &self.look(frame, 0, Kind::Frame);
         }
         out += &self.chart_text();
+        if let Some((table, has_buttons)) = table {
+            self.with.pivots.push((table, self.series.len()));
+            if !self.formats.is_empty() {
+                let list = format!("<c:pivotFmts>{}</c:pivotFmts>", self.formats);
+                out.insert_str(formats, &list);
+            }
+            // The format has all buttons or none.
+            out += r#"<c:extLst><c:ext uri="{781A3756-C4B2-4CAC-9D66-4F8BD8637D16}" xmlns:c14="http://schemas.microsoft.com/office/drawing/2007/8/2/chart"><c14:pivotOptions>"#;
+            for name in ["Filter", "Categories", "Data", "Series"] {
+                let _ = write!(out, r#"<c14:dropZone{name} val="1"/>"#);
+            }
+            if has_buttons {
+                out += r#"<c14:dropZonesVisible val="1"/>"#;
+            }
+            out += "</c14:pivotOptions></c:ext></c:extLst>";
+        }
         out + "</c:chartSpace>"
+    }
+
+    /// The PivotTable the chart is of, without the workbook's name before
+    /// it, and whether the chart shows its fields' buttons.
+    fn pivot(&self) -> Option<(String, bool)> {
+        let mut r = Bytes(&self.whole.first(0x0858)?.data);
+        r.take(6)?;
+        let size = r.u8()?;
+        let name = r.chars(size.into())?;
+        let table = match name.strip_prefix('[') {
+            Some(rest) => rest.split_once(']')?.1.to_owned(),
+            None => name,
+        };
+        let hidden = self.whole.first(0x0859).is_some_and(|n| n.u16(4) & 1 != 0);
+        table.contains('!').then_some((table, !hidden))
+    }
+
+    /// Keeps how the series `place` is drawn, as `look` and `marker` say
+    /// and its `labels`, those of single points left out.
+    fn keep_format(&mut self, place: usize, look: &str, marker: &str, labels: &str) {
+        if self.whole.first(0x0858).is_none() || !self.has_room(SOME_POINTS) {
+            return;
+        }
+        let labels = labels
+            .strip_prefix("<c:dLbls>")
+            .filter(|rest| !rest.starts_with("<c:dLbl>"))
+            .and_then(|rest| rest.strip_suffix("</c:dLbls>"))
+            .and_then(|rest| rest.split("<c:showLeaderLines").next());
+        let labels = labels.map_or_else(String::new, |labels| {
+            format!("<c:dLbl>{}{labels}</c:dLbl>", element("idx", 0))
+        });
+        let _ = write!(
+            self.formats,
+            "<c:pivotFmt>{}{look}{marker}{labels}</c:pivotFmt>",
+            element("idx", place)
+        );
     }
 
     /// The text that others are like: the one for all of the chart.
@@ -1489,9 +1556,12 @@ impl<'a> Reader<'a, '_, '_, '_> {
             "lineChart" | "scatterChart" | "radarChart" | "stockChart"
         );
         let look = whole.filter(|w| w.first(LINE).is_some() || w.first(AREA).is_some());
-        if let Some(look) = look.or(of_group) {
-            out += &self.series_look(look, order, lines);
-        }
+        let own_look = match look.or(of_group) {
+            Some(look) => self.series_look(look, order, lines),
+            None => String::new(),
+        };
+        out += &own_look;
+        let mut own_marker = String::new();
         let is_pie = matches!(
             name,
             "pieChart" | "pie3DChart" | "doughnutChart" | "ofPieChart"
@@ -1504,7 +1574,8 @@ impl<'a> Reader<'a, '_, '_, '_> {
         if lines {
             let marked = whole.filter(|w| w.first(MARKER).is_some()).or(of_group);
             if let Some(marked) = marked {
-                out += &self.marker(marked, true);
+                own_marker = self.marker(marked, true);
+                out += &own_marker;
             }
         }
         let far = |node: &Node| node.first(0x100B).map_or(0, |n| n.i16(0)).clamp(0, 400);
@@ -1539,7 +1610,9 @@ impl<'a> Reader<'a, '_, '_, '_> {
             out += "</c:dPt>";
             self.spend(out.len() - start);
         }
-        out += &self.labels(place, whole.or(of_group), name, group);
+        let labels = self.labels(place, whole.or(of_group), name, group);
+        self.keep_format(place, &own_look, &own_marker, &labels);
+        out += &labels;
         out += &self.beside(place, matches!(name, "scatterChart" | "bubbleChart"));
         let (names, values) = if matches!(name, "scatterChart" | "bubbleChart") {
             ("xVal", "yVal")

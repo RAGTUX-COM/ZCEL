@@ -19,7 +19,8 @@ use super::pivot_formats::{
 use super::pivot_hand::label_in;
 use super::pivots::{PIVOT_FOLDED, PivotDim, PivotLine, PivotTable};
 use crate::chart::{
-    ButtonKind, ButtonSpec, ButtonsShown, Chart, ChartForm, Datum, LegendPos, PivotLink, Source,
+    ButtonKind, ButtonSpec, ButtonsShown, Chart, ChartForm, Datum, LegendPos, PivotLink, Series,
+    Source,
 };
 use crate::{Book, CellRange, CellRef, CellValue, SheetId, formula, print::absolute_range};
 
@@ -357,7 +358,9 @@ impl Book {
 
     /// Finds the tables of the PivotCharts a file has, once its pivot
     /// tables and drawings are both read, and which of the tables' formats
-    /// each series has.
+    /// each series has. Of a chart an .xls keeps, the values are those of
+    /// every line of the table, headings and totals too: it is made to draw
+    /// what the table shows.
     pub fn bind_pivot_charts(&mut self) {
         for (sheet, id, chart) in self.linked_charts() {
             let mut chart = Chart::clone(&chart);
@@ -378,6 +381,7 @@ impl Book {
             let Some(index) = found else {
                 continue;
             };
+            let mut stale = None;
             let pivot = &self.pivots[index];
             link.table = Some((pivot.sheet, pivot.name.clone()));
             let count = chart.plots.iter().map(|p| p.series.len()).sum::<usize>();
@@ -387,12 +391,27 @@ impl Book {
                     let own = known.filter(|(n, whole)| *whole || !link.worn.contains(&Some(*n)));
                     link.worn.push(own.map(|(n, _)| n));
                 }
-                link.keys = plot.series.into_iter().map(|s| s.key).collect();
-                link.points = plot.points;
+                link.keys = plot.series.iter().map(|s| s.key.clone()).collect();
+                link.points = plot.points.clone();
+                let count = |s: &Series| s.values.as_ref().map_or(0, |v| v.cached.len());
+                // Without rows, the first cell is a value and no name.
+                let is_nameless = pivot.row_dims().is_empty();
+                let is_number = |s: &Series| {
+                    let names = s.categories.as_ref().map_or(&[][..], |c| &c.cached);
+                    names.iter().any(|d| matches!(d, Some(Datum::Number(_))))
+                };
+                let mut series = chart.plots.iter().flat_map(|p| &p.series);
+                stale = series
+                    .any(|s| count(s) != plot.points.len() || is_nameless && is_number(s))
+                    .then_some(plot);
             }
             let shown = chart.shown_formats();
             if let Some(link) = chart.pivot.as_mut() {
                 link.shown = shown;
+            }
+            if let Some(plot) = stale {
+                let made = chart.follow_pivot(&self.pivots[index], &plot);
+                self.pivots[index].formats.extend(made);
             }
             self.set_chart(sheet, id, chart);
         }
