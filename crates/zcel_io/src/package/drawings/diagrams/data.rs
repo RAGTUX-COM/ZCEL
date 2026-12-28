@@ -51,6 +51,10 @@ pub(super) fn read(xml: &str) -> Option<Model> {
             from: said("srcId").unwrap_or_default(),
             to: said("destId").unwrap_or_default(),
             order: cxn.attr("srcOrd").and_then(|v| v.parse().ok()).unwrap_or(0),
+            dest_order: cxn
+                .attr("destOrd")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0),
             par: said("parTransId"),
             sib: said("sibTransId"),
         });
@@ -320,6 +324,58 @@ impl Data {
         Some(())
     }
 
+    /// What the diagram itself says of its design under `key`.
+    pub fn design(&self, key: &str) -> Option<String> {
+        let doc = self.list("ptLst").find(|e| kind_of(e) == PointKind::Doc)?;
+        doc.child("prSet")?.tag.get(key).map(|v| unescape(&v))
+    }
+
+    /// Takes out the shapes of a layout, and with them all that was done to
+    /// them by hand.
+    pub fn forget_shapes(&mut self) {
+        let mut points = self.take("ptLst");
+        points.retain(|e| kind_of(e) != PointKind::Pres);
+        self.give("ptLst", points);
+        let mut links = self.take("cxnLst");
+        links.retain(|e| {
+            let kind = LinkKind::from_name(e.tag.get("type").as_deref());
+            !matches!(kind, LinkKind::PresOf | LinkKind::PresParOf)
+        });
+        self.give("cxnLst", links);
+    }
+
+    /// Takes off what was done by hand to the shapes and the text, as Excel
+    /// does: fills, lines, places, sizes and turns, and all looks of the
+    /// letters but their language and where they lead. A picture in a shape
+    /// is what it shows, and stays.
+    pub fn reset(&mut self) {
+        let mut points = self.take("ptLst");
+        for point in &mut points {
+            if kind_of(point) == PointKind::Doc {
+                continue;
+            }
+            point.remove(&["style"]);
+            if let Some(set) = point.child_mut("prSet") {
+                set.tag.attrs.retain(|(key, _)| !key.starts_with("cust"));
+                if let Some(dir) = set
+                    .child_mut("presLayoutVars")
+                    .and_then(|v| v.child_mut("dir"))
+                {
+                    dir.tag.set("val", "norm");
+                }
+            }
+            if let Some(look) = point.child_mut("spPr") {
+                look.tag.attrs.clear();
+                look.items
+                    .retain(|i| i.element().is_some_and(|e| e.name() == "blipFill"));
+            }
+            if let Some(t) = point.child_mut("t") {
+                plain(t);
+            }
+        }
+        self.give("ptLst", points);
+    }
+
     /// Has the diagram go from right to left, or not: a setting of its
     /// outermost shape, beside the others `definition` gives that.
     pub fn set_way(&mut self, definition: &Definition, right_to_left: bool) -> Option<()> {
@@ -492,6 +548,37 @@ fn retype(body: &mut Element, text: &str) {
     body.remove(&["p"]);
     let new = retyped(&was, text).into_iter().map(Item::Element);
     body.items.extend(new);
+}
+
+/// Takes the looks off a text body.
+fn plain(body: &mut Element) {
+    for part in body.items.iter_mut().filter_map(Item::element_mut) {
+        match part.name() {
+            "bodyPr" | "lstStyle" => {
+                part.tag.attrs.clear();
+                part.items.clear();
+            }
+            "p" => {
+                part.remove(&["pPr"]);
+                for piece in part.items.iter_mut().filter_map(Item::element_mut) {
+                    let look = match piece.name() {
+                        "endParaRPr" => Some(piece),
+                        _ => piece.child_mut("rPr"),
+                    };
+                    let Some(look) = look else {
+                        continue;
+                    };
+                    let kept = ["lang", "altLang", "dirty"];
+                    look.tag.attrs.retain(|(key, _)| {
+                        kept.contains(&key.as_str()) || key.starts_with("xmlns")
+                    });
+                    look.items
+                        .retain(|i| i.element().is_some_and(|e| e.name().starts_with("hlink")));
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// What the letters of a text are in: a run, a field or a break by its

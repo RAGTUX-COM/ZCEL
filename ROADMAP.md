@@ -8907,9 +8907,15 @@ under "Not planned" with its reason.
     styles are zcel's own, so a diagram of Excel's that is given one no
     longer has Excel's definition of its colours or style in the file. A
     second reader went over all of SmartArt the same day; the tests are in
-    `zcel_io/tests/smartart_kept.rs`. Left: a diagram given another
-    layout; the SmartArt Design tab itself, with its KeyTips and folding
-    measured; one laid out anew when columns or rows under it are sized.
+    `zcel_io/tests/smartart_kept.rs`. A diagram takes another layout
+    since the same day, in its menu too (`Design::Layout`): its lines,
+    their levels and looks, the fills of its boxes, its colours, style and
+    size stay, and what was moved, sized or turned by hand and the way
+    from right to left go, all as Excel does it. Excel opened the saves
+    and read each back with what it had
+    (`tools/oracle/windows/read-smartart.ps1`). Left: the SmartArt Design
+    tab itself, with its KeyTips and folding measured; one laid out anew
+    when columns or rows under it are sized.
 - **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on
   recalculation belongs to the withdrawn data platform; if not, both
   behind a setting that is off, IMAGE drawing into a cell as pictures in

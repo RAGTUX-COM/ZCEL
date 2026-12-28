@@ -276,8 +276,8 @@ ordinary code changes meet the optimised build before a tag.
   too: lines can be retyped, added, removed, and set a level lower or
   higher, and the diagram is laid out again by its own rules. It stays
   SmartArt, which Excel opens and edits. The menu of a diagram has Change
-  Colors, SmartArt Styles and Right to Left, and one that is sized is laid
-  out anew in its size.
+  Layout, Change Colors, SmartArt Styles and Right to Left, and one that is
+  sized is laid out anew in its size.
 - A sheet's background is shown, repeated behind the cells and not printed,
   and Page Layout > Background sets or deletes it. Pictures that are linked
   to a file rather than kept in the workbook are shown when the file is on

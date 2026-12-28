@@ -12,7 +12,7 @@ use gpui::{
     SharedString, Stateful, Window, actions, canvas, div, point, prelude::*, px, size,
 };
 use zcel_core::{Diagram, DrawingId, TextBuffer};
-use zcel_io::diagrams::{Design, OwnColors, OwnLayout, OwnStyle, is_right_to_left};
+use zcel_io::diagrams::{Design, OwnColors, OwnLayout, OwnStyle, design_of};
 use zcel_io::{FontBook, raster};
 
 use super::dialog_field::{column, error_line, row};
@@ -35,9 +35,10 @@ pub struct DesignSmartArt {
 }
 
 /// What the menu of the diagram `on` has besides its text.
-pub(super) fn design_menu(on: &Diagram) -> [MenuItem; 3] {
-    let item = |name: String, design| {
-        MenuItem::action(SharedString::from(name), DesignSmartArt { design })
+pub(super) fn design_menu(on: &Diagram) -> [MenuItem; 4] {
+    let now = design_of(on);
+    let item = |name: String, design, checked| {
+        MenuItem::action(SharedString::from(name), DesignSmartArt { design }).checked(checked)
     };
     let menu = |name: &'static str, items| {
         MenuItem::submenu(Menu {
@@ -46,18 +47,26 @@ pub(super) fn design_menu(on: &Diagram) -> [MenuItem; 3] {
             items,
         })
     };
-    let colors = OwnColors::ALL.map(|c| item(c.name(), Design::Colors(c)));
-    let styles = OwnStyle::ALL.map(|s| item(s.name().to_owned(), Design::Style(s)));
-    let is_back = is_right_to_left(on);
+    let colors = OwnColors::ALL.map(|c| item(c.name(), Design::Colors(c), now.colors == Some(c)));
+    let styles = OwnStyle::ALL.map(|s| {
+        let checked = now.style == Some(s);
+        item(s.name().to_owned(), Design::Style(s), checked)
+    });
+    let layouts = OwnLayout::ALL.map(|l| {
+        let checked = now.layout == Some(l);
+        item(l.name().to_owned(), Design::Layout(l), checked)
+    });
+    let is_back = now.right_to_left;
     let way = if is_back {
         "Left to Right"
     } else {
         "Right to Left"
     };
     [
+        menu("Change Layout", layouts.into()),
         menu("Change Colors", colors.into()),
         menu("SmartArt Styles", styles.into()),
-        item(way.to_owned(), Design::RightToLeft(!is_back)),
+        item(way.to_owned(), Design::RightToLeft(!is_back), false),
     ]
 }
 
@@ -595,7 +604,12 @@ mod tests {
             };
             design_menu(on).map(name)
         };
-        let usual = ["Change Colors 14", "SmartArt Styles 4", "Right to Left"];
+        let usual = [
+            "Change Layout 5",
+            "Change Colors 14",
+            "SmartArt Styles 4",
+            "Right to Left",
+        ];
         assert_eq!(names(&diagram(vcx)), usual);
         let was = diagram(vcx);
         vcx.dispatch_action(DesignSmartArt {
@@ -604,7 +618,7 @@ mod tests {
         vcx.run_until_parked();
         let now = diagram(vcx);
         assert_ne!(was, now);
-        assert_eq!(names(&now)[2], "Left to Right");
+        assert_eq!(names(&now)[3], "Left to Right");
     }
 
     #[test]

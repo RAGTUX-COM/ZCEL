@@ -18,10 +18,10 @@ mod tests;
 
 use zcel_core::diagram::definition::Definition;
 use zcel_core::diagram::{
-    Form, Layout, LayoutError, MOST_POINTS, Model, Outline, lay_out, levelled,
+    Form, Layout, LayoutError, LinkKind, MOST_POINTS, Model, Outline, lay_out, levelled,
 };
 use zcel_core::print::Measure;
-use zcel_core::shape::ShapeTheme;
+use zcel_core::shape::{ObjectKind, ShapeTheme};
 
 use super::*;
 use data::Data;
@@ -44,6 +44,10 @@ const NEAR: f64 = 0.06;
 /// it is sized or given a design. The boxes of some lists are as high as
 /// their text, which is higher in one font than in another.
 const ROUGHLY: f64 = 0.2;
+
+/// The colours and the style Excel gives a new diagram.
+const USUAL_COLORS: &str = "urn:microsoft.com/office/officeart/2005/8/colors/accent1_2";
+const USUAL_STYLE: &str = "urn:microsoft.com/office/officeart/2005/8/quickstyle/simple1";
 
 /// What a part another diagram names too counts for, in bytes.
 const SHARED: u64 = 1 << 10;
@@ -325,6 +329,11 @@ pub enum Design {
     Style(OwnStyle),
     /// Whether what follows is at the left of what goes before.
     RightToLeft(bool),
+    /// Another layout, whatever the one it has: see [`in_layout`].
+    Layout(OwnLayout),
+    /// As it is made: what was done by hand to its shapes and to the look
+    /// of its text goes, and so do its colours, its style and its way.
+    Reset,
 }
 
 /// `drawing`, a SmartArt diagram on `sheet` of `book`, with `design`. What
@@ -336,6 +345,9 @@ pub fn with_design(
     design: Design,
     measure: &dyn Measure,
 ) -> Result<Drawing, DiagramError> {
+    if let Design::Layout(layout) = design {
+        return in_layout(book, sheet, drawing, layout, measure);
+    }
     let (_, (w, h)) = place_of(book, sheet, &drawing.anchor);
     let setting = Setting {
         size: (w as f64, h as f64),
@@ -361,22 +373,165 @@ pub fn with_design(
             data.name_design(["qsTypeId", "qsCatId"], [&style.id(), style.group()])
         }
         Design::RightToLeft(on) => data.set_way(&definition, on),
+        Design::Reset => {
+            // Excel's own colours and style of a new diagram are as good.
+            if data.design("csTypeId").as_deref() != Some(USUAL_COLORS) {
+                let colors = OwnColors::Accent(1);
+                opened.put(3, colors.definition());
+                opened.carried.parts[opened.at[3]].rels.clear();
+                data.name_design(["csTypeId", "csCatId"], [&colors.id(), &colors.group()]);
+            }
+            if data.design("qsTypeId").as_deref() != Some(USUAL_STYLE) {
+                let style = OwnStyle::Plain;
+                opened.put(2, style.definition());
+                opened.carried.parts[opened.at[2]].rels.clear();
+                data.name_design(["qsTypeId", "qsCatId"], [&style.id(), style.group()]);
+            }
+            data.reset();
+            Some(())
+        }
+        Design::Layout(_) => None,
     };
     done.ok_or(DiagramError::Damaged)?;
     opened.laid_out(drawing, data, &definition, setting.now_for(size), setting)
 }
 
-/// Whether a diagram goes from right to left.
-pub fn is_right_to_left(diagram: &Diagram) -> bool {
-    let data = diagram.parts.rels.iter().find_map(|rel| match rel.target {
-        CarriedTarget::Part(at) if rel.kind.ends_with(RELS[0].1) => diagram.parts.parts.get(at),
+/// `drawing`, a SmartArt diagram on `sheet` of `book`, in the layout
+/// `layout`, whatever it had before. As in Excel, its lines keep their
+/// levels, their looks and links and the fills and lines of their shapes,
+/// and the diagram its colours, its style and its size; what was done to
+/// the old layout's shapes themselves goes with those (their places, sizes
+/// and turns), and so does its way from right to left.
+fn in_layout(
+    book: &Book,
+    sheet: SheetId,
+    drawing: &Drawing,
+    layout: OwnLayout,
+    measure: &dyn Measure,
+) -> Result<Drawing, DiagramError> {
+    let (_, (w, h)) = place_of(book, sheet, &drawing.anchor);
+    let setting = Setting {
+        size: (w as f64, h as f64),
+        measure,
+        theme: book.shape_theme(),
+    };
+    let mut opened = Opened::new(drawing).ok_or(DiagramError::Damaged)?;
+    let (new, id, group) = layout.definition();
+    let definition = definition::read(new).ok_or(DiagramError::Damaged)?;
+    let mut data = Data::parse(&opened.text(0)).ok_or(DiagramError::Damaged)?;
+    data.name_design(["loTypeId", "loCatId"], [&own::layout_id(id), group])
+        .ok_or(DiagramError::Damaged)?;
+    data.forget_shapes();
+    opened.put(1, new.to_owned());
+    opened.carried.parts[opened.at[1]].rels.clear();
+    opened.laid_out(drawing, data, &definition, setting.size, setting)
+}
+
+/// What a diagram's data says it is made in. What is not zcel's own is
+/// `None`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DesignNow {
+    pub layout: Option<OwnLayout>,
+    pub colors: Option<OwnColors>,
+    pub style: Option<OwnStyle>,
+    pub right_to_left: bool,
+}
+
+/// What `diagram` names under a relationship type that ends with `kind`.
+fn part_of(diagram: &Diagram, kind: &str) -> Option<String> {
+    let part = diagram.parts.rels.iter().find_map(|rel| match rel.target {
+        CarriedTarget::Part(at) if rel.kind.ends_with(kind) => diagram.parts.parts.get(at),
         _ => None,
-    });
-    let model = data.and_then(|d| data::read(&crate::archive::lenient(d.bytes.to_vec()).0));
-    model.is_some_and(|m| {
+    })?;
+    Some(crate::archive::lenient(part.bytes.to_vec()).0)
+}
+
+/// What the shapes of a diagram show.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Shown {
+    /// For each shape drawn, in the order of [`Diagram::object`]'s members,
+    /// the lines in it by their ids: the first is what the shape is for,
+    /// those after it are written under that.
+    pub lines: Vec<Vec<String>>,
+    /// Whether its layout is one of who is under whom, where a shape can be
+    /// put above another.
+    pub is_hierarchy: bool,
+}
+
+/// What the shapes of `diagram` show. This reads its parts, so it is not
+/// for every frame.
+pub fn shown_in(diagram: &Diagram) -> Shown {
+    let made = || {
+        let xml = part_of(diagram, RELS[0].1)?;
+        let model = data::read(&xml)?;
+        let nodes: HashSet<&str> = model
+            .points
+            .iter()
+            .filter(|p| p.kind.is_node())
+            .map(|p| p.id.as_str())
+            .collect();
+        let mut of: HashMap<&str, Vec<(u32, &str)>> = HashMap::new();
+        for link in &model.links {
+            if link.kind == LinkKind::PresOf && nodes.contains(&*link.from) {
+                let place = link.dest_order;
+                of.entry(&link.to).or_default().push((place, &link.from));
+            }
+        }
+        for lines in of.values_mut() {
+            lines.sort_by_key(|(place, _)| *place);
+        }
+        let mut lines: Vec<Vec<String>> = picture::points(&part_of(diagram, DRAWING)?)?
+            .into_iter()
+            .map(|id| {
+                let lines = of.get(&*id).into_iter().flatten();
+                lines.map(|(_, id)| (*id).to_owned()).collect()
+            })
+            .collect();
+        // A drawing of other shapes than these says nothing of them.
+        let ObjectKind::Group { members, .. } = &diagram.object.kind else {
+            return None;
+        };
+        if members.len() != lines.len() {
+            lines.clear();
+        }
+        let group = Data::parse(&xml)?.design("loCatId");
+        Some(Shown {
+            lines,
+            is_hierarchy: group.as_deref() == Some("hierarchy"),
+        })
+    };
+    made().unwrap_or_default()
+}
+
+/// The design `diagram` has now.
+pub fn design_of(diagram: &Diagram) -> DesignNow {
+    let Some(xml) = part_of(diagram, RELS[0].1) else {
+        return DesignNow::default();
+    };
+    let right_to_left = data::read(&xml).is_some_and(|m| {
         let mut all = m.settings.values().flatten();
         all.any(|(key, value)| key == "dir" && value == "rev")
-    })
+    });
+    let named = Data::parse(&xml);
+    let named = |key: &str| named.as_ref().and_then(|d| d.design(key));
+    let [layout, colors, style] = ["loTypeId", "csTypeId", "qsTypeId"].map(named);
+    DesignNow {
+        layout: OwnLayout::ALL
+            .into_iter()
+            .find(|l| layout.as_deref() == Some(&*own::layout_id(l.definition().1))),
+        colors: OwnColors::ALL
+            .into_iter()
+            .find(|c| colors.as_deref() == Some(&*c.id())),
+        style: OwnStyle::ALL
+            .into_iter()
+            .find(|s| style.as_deref() == Some(&*s.id())),
+        right_to_left,
+    }
+}
+
+/// Whether a diagram goes from right to left.
+pub fn is_right_to_left(diagram: &Diagram) -> bool {
+    design_of(diagram).right_to_left
 }
 
 /// `drawing`, whose parts are `opened`, saying `outline`. One that `is_new`

@@ -55,6 +55,14 @@ pub(super) fn places(xml: &str) -> Option<Vec<[f64; 4]>> {
     tree.all("sp").map(place).collect()
 }
 
+/// The points the shapes of the drawing part `xml` are, by their ids.
+pub(super) fn points(xml: &str) -> Option<Vec<String>> {
+    let root = Node::parse(xml)?;
+    let shapes = root.at(&["drawing", "spTree"])?.all("sp");
+    let id = |sp: &Node| sp.attr("modelId").unwrap_or_default().to_owned();
+    Some(shapes.map(id).collect())
+}
+
 fn whole(value: f64) -> String {
     format!(
         "{:.0}",

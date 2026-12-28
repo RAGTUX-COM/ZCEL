@@ -1783,11 +1783,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   names; it has none of Excel's own. The text of any diagram is changed in
   a dialog and not in the shapes: a line's formatting is kept but cannot
   be changed, and Tab goes to the next control, Alt+Shift+Right setting a
-  line in. The menu of a diagram gives it other colours, another style and
-  the other way (Excel has them on a SmartArt Design tab, which zcel has
+  line in. The menu of a diagram gives it another layout, other colours,
+  another style and the other way (Excel has them on a SmartArt Design tab, which zcel has
   not): 14 sets of the theme's colours and four styles of zcel's own,
-  under its own names and not Excel's. The layout of a diagram, and a
-  single shape of it, cannot be changed. zcel lays a changed diagram out by the rules
+  under its own names and not Excel's. The layouts to choose from are
+  zcel's five, so a diagram of Excel's given one can go back to its own
+  only by Undo or in Excel. A single shape of a diagram cannot be changed.
+  zcel lays a changed diagram out by the rules
   in the file, and a few of Excel's layouts come out some hundredths from
   where Excel has them, or more; Excel lays them out its own way at its
   next change. Of a layout zcel does not follow (a line in the dialog says

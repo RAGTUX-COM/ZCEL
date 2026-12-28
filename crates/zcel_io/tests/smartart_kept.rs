@@ -12,8 +12,8 @@ use zcel_core::{
     Marker,
 };
 use zcel_io::diagrams::{
-    Design, DiagramError, OwnColors, OwnLayout, OwnStyle, follows, is_right_to_left, new_diagram,
-    resized, with_design, with_outline,
+    Design, DiagramError, OwnColors, OwnLayout, OwnStyle, design_of, follows, is_right_to_left,
+    new_diagram, resized, shown_in, with_design, with_outline,
 };
 
 fn load() -> (Book, Vec<u8>) {
@@ -715,6 +715,239 @@ fn a_diagram_goes_from_right_to_left_and_back() {
         );
         assert_ne!(drawn(&was), drawn(&there), "{layout:?}");
         assert_eq!(drawn(&was), drawn(&turn(&there, false)), "{layout:?}");
+    }
+}
+
+/// From any layout, followed or not, to each of zcel's: Excel's rules for
+/// what stays and what goes, measured by changing the layout of fourteen
+/// diagrams there.
+#[test]
+fn another_layout_keeps_the_lines_and_the_looks() {
+    let (mut book, bytes) = load();
+    let sheet = book.first_sheet();
+    let fonts = zcel_io::FontBook::system();
+    let all: Vec<Drawing> = book.drawings(sheet).cloned().collect();
+    let named = |xml: &str, key: &str| {
+        let rest = xml.split(&format!(" {key}=\"")).nth(1).unwrap();
+        rest.split('"').next().unwrap().to_owned()
+    };
+    for (n, was) in all.iter().enumerate() {
+        for layout in OwnLayout::ALL {
+            let new = with_design(&book, sheet, was, Design::Layout(layout), fonts).unwrap();
+            let on = format!("{} as {layout:?}", was.name);
+            assert_eq!(outline(&new), outline(was), "{on}");
+            assert_eq!(new.anchor, was.anchor);
+            let DrawingKind::Diagram(diagram) = &new.kind else {
+                panic!("{on}");
+            };
+            assert_eq!(design_of(diagram).layout, Some(layout), "{on}");
+            let (old, now) = (data(was), data(&new));
+            for key in ["csTypeId", "csCatId", "qsTypeId", "qsCatId"] {
+                assert_eq!(named(&now, key), named(&old, key), "{on}");
+            }
+            // The nodes and the ways between them are untouched, the shapes
+            // all new.
+            let (old, now) = (elements(&old), elements(&now));
+            for (id, piece) in &old {
+                let of_layout = ["type=\"pres", "type=\"doc\""];
+                let is_shape = of_layout.iter().any(|t| piece.contains(t));
+                match is_shape {
+                    false => assert_eq!(now.get(id), Some(piece), "{on}"),
+                    true if piece.contains("type=\"doc\"") => {}
+                    true => assert!(!now.contains_key(id), "{on}: {piece}"),
+                }
+            }
+            let drawn = drawn(&new);
+            for line in outline(was) {
+                assert!(
+                    drawn.contains(&format!("<a:t>{}</a:t>", line.text)) || line.text.is_empty(),
+                    "{on}: {}",
+                    line.text
+                );
+            }
+            if layout == OwnLayout::ALL[n % OwnLayout::ALL.len()] {
+                assert!(book.set_drawing(sheet, new));
+            }
+        }
+    }
+    let after = saved(&book, &bytes);
+    assert_apart(&after);
+    let back = read(&after, "xlsx");
+    assert_eq!(kinds(&back, back.first_sheet()), kinds(&book, sheet));
+}
+
+/// What was done to a line or its box stays, and what was done to a shape
+/// of the old layout goes with that, as does the way from right to left.
+#[test]
+fn another_layout_keeps_the_fill_of_a_box_and_not_its_place() {
+    let (book, _) = load();
+    let sheet = book.first_sheet();
+    let fonts = zcel_io::FontBook::system();
+    let look = ONE.replace(
+        "<dgm:spPr/>",
+        r#"<dgm:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></dgm:spPr>"#,
+    );
+    let look = look.replace("lang=\"en-US\"", "lang=\"en-US\" b=\"1\"");
+    let change = |xml: String| {
+        let xml = xml.replacen(ONE, &look, 1);
+        xml.replacen(
+            "presStyleLbl=\"node1\"",
+            "presStyleLbl=\"node1\" custScaleX=\"50000\"",
+            1,
+        )
+    };
+    let was = with_data(&named(&book, "default"), change, &[]);
+    assert!(data(&was).contains("custScaleX"));
+    let was = with_design(&book, sheet, &was, Design::RightToLeft(true), fonts).unwrap();
+    for layout in OwnLayout::ALL {
+        let new = with_design(&book, sheet, &was, Design::Layout(layout), fonts).unwrap();
+        assert!(!data(&new).contains("custScaleX"), "{layout:?}");
+        let DrawingKind::Diagram(diagram) = &new.kind else {
+            panic!("{layout:?}");
+        };
+        assert!(!is_right_to_left(diagram), "{layout:?}");
+        let drawn = drawn(&new);
+        assert_eq!(drawn.matches("FF0000").count(), 1, "{layout:?}");
+        assert!(drawn.contains(" b=\"1\""), "{layout:?}");
+        // And back, or on to another, from what zcel made.
+        let on = with_design(&book, sheet, &new, Design::Layout(OwnLayout::Bars), fonts).unwrap();
+        assert_eq!(outline(&on), outline(&was));
+    }
+}
+
+/// Reset takes off what was done by hand and what design it was given, and
+/// leaves the lines, their language, where they lead and the layout.
+#[test]
+fn reset_leaves_the_words_and_the_layout() {
+    let (book, _) = load();
+    let sheet = book.first_sheet();
+    let fonts = zcel_io::FontBook::system();
+    let look = ONE
+        .replace(
+            "<dgm:spPr/>",
+            r#"<dgm:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></dgm:spPr>"#,
+        )
+        .replace("<a:bodyPr/>", r#"<a:bodyPr anchor="t" lIns="254000"/>"#)
+        .replace("<a:p>", r#"<a:p><a:pPr algn="r"/>"#)
+        .replace("lang=\"en-US\"", "lang=\"de-DE\" b=\"1\" sz=\"900\"");
+    let change = |xml: String| {
+        let xml = xml.replacen(ONE, &look, 1);
+        xml.replacen(
+            "presStyleLbl=\"node1\"",
+            "presStyleLbl=\"node1\" custScaleX=\"50000\"",
+            1,
+        )
+    };
+    let give = |on: &Drawing, design| with_design(&book, sheet, on, design, fonts).unwrap();
+    let first = named(&book, "default");
+    let was = give(&with_data(&first, change, &[]), Design::RightToLeft(true));
+    let was = give(&was, Design::Colors(OwnColors::Colorful));
+    let was = give(&was, Design::Style(OwnStyle::Strong));
+    let new = give(&was, Design::Reset);
+    let xml = data(&new);
+    for gone in [
+        "custScaleX",
+        "FF0000",
+        "254000",
+        "algn",
+        "b=\"1\"",
+        "sz=\"900\"",
+        "rev",
+    ] {
+        assert!(data(&was).contains(gone), "{gone}");
+        assert!(!xml.contains(gone), "{gone}");
+    }
+    assert!(xml.contains("lang=\"de-DE\""));
+    assert_eq!(outline(&new), outline(&first));
+    let DrawingKind::Diagram(diagram) = &new.kind else {
+        panic!("no diagram");
+    };
+    let now = design_of(diagram);
+    assert_eq!(now.colors, Some(OwnColors::Accent(1)));
+    assert_eq!(now.style, Some(OwnStyle::Plain));
+    assert_eq!(places(&new), places(&give(&first, Design::Reset)));
+    // Excel's own usual design is no other than that, and stays Excel's.
+    let kept = data(&give(&first, Design::Reset));
+    assert!(kept.contains("colors/accent1_2") && kept.contains("quickstyle/simple1"));
+    // And once is enough.
+    assert_eq!(new.kind, give(&new, Design::Reset).kind);
+}
+
+/// A shape says which lines it shows, the one it is for first.
+#[test]
+fn a_shape_shows_its_line_and_those_under_it() {
+    let (book, _) = load();
+    let sheet = book.first_sheet();
+    let fonts = zcel_io::FontBook::system();
+    let shows = |drawing: &Drawing| {
+        let DrawingKind::Diagram(diagram) = &drawing.kind else {
+            panic!("no diagram");
+        };
+        let shown = shown_in(diagram);
+        let text = |id: &String| {
+            let line = diagram.outline.iter().find(|e| e.id.as_ref() == Some(id));
+            line.unwrap().text.clone()
+        };
+        let lines = shown.lines.iter().map(|l| l.iter().map(text).collect());
+        let lines: Vec<Vec<String>> = lines.filter(|l: &Vec<_>| !l.is_empty()).collect();
+        (lines, shown.is_hierarchy)
+    };
+    for was in book.drawings(sheet) {
+        let (lines, is_hierarchy) = shows(was);
+        assert_eq!(
+            is_hierarchy,
+            was.name.starts_with("hierarchy"),
+            "{}",
+            was.name
+        );
+        // Every line is in some shape.
+        let mut said: Vec<String> = lines.into_iter().flatten().collect();
+        let mut all: Vec<String> = outline(was).iter().map(|e| e.text.clone()).collect();
+        said.sort();
+        said.dedup();
+        all.sort();
+        all.dedup();
+        assert_eq!(said, all, "{}", was.name);
+    }
+    let line = |level, text: &str| Entry {
+        level,
+        text: text.to_owned(),
+        ..Default::default()
+    };
+    let lines = vec![line(0, "One"), line(1, "Under"), line(0, "Two")];
+    let was = named(&book, "default");
+    let named = ("Diagram 1".to_owned(), was.anchor);
+    let new = new_diagram(&book, sheet, OwnLayout::Blocks, &lines, named, fonts).unwrap();
+    let want = [
+        vec!["One".to_owned(), "Under".to_owned()],
+        vec!["Two".to_owned()],
+    ];
+    assert_eq!(shows(&new), (want.to_vec(), false));
+}
+
+/// The fixture's diagrams in each of zcel's layouts, for Excel to say what
+/// it reads.
+#[test]
+#[ignore = "writes files for Excel"]
+fn write_layouts_for_excel() {
+    let out = std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR");
+    let fonts = zcel_io::FontBook::system();
+    for layout in OwnLayout::ALL {
+        let (mut book, bytes) = load();
+        let sheet = book.first_sheet();
+        let all: Vec<Drawing> = book.drawings(sheet).cloned().collect();
+        for was in all {
+            let new = with_design(&book, sheet, &was, Design::Layout(layout), fonts).unwrap();
+            let first: Vec<_> = places(&new)
+                .iter()
+                .take(3)
+                .map(|p| p.map(|v| v / 12_700.))
+                .collect();
+            println!("{layout:?} {} {first:.1?}", was.name);
+            assert!(book.set_drawing(sheet, new));
+        }
+        let to = Path::new(&out).join(format!("layout-{layout:?}.xlsx"));
+        std::fs::write(to, saved(&book, &bytes)).unwrap();
     }
 }
 

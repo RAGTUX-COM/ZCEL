@@ -9,7 +9,8 @@ use zcel_core::{
 };
 use zcel_io::FontBook;
 use zcel_io::diagrams::{
-    Design, DiagramError, OwnLayout, follows, new_diagram, resized, with_design, with_outline,
+    Design, DiagramError, OwnLayout, design_of, follows, new_diagram, resized, with_design,
+    with_outline,
 };
 
 use super::GridState;
@@ -75,7 +76,7 @@ pub fn lines_of(typed: &str, was: &Outline) -> Outline {
     new
 }
 
-fn why(error: DiagramError) -> &'static str {
+pub(super) fn why(error: DiagramError) -> &'static str {
     match error {
         DiagramError::Damaged => "Part of this SmartArt is missing or damaged",
         DiagramError::Layout => {
@@ -169,8 +170,8 @@ impl GridState {
         drawing.is_some_and(|d| follows(&self.book, self.sheet, d, FontBook::system()))
     }
 
-    /// Gives the selected diagram other colours, another style or the
-    /// other way, as one step. A protected sheet refuses.
+    /// Gives the selected diagram other colours, another style, the other
+    /// way or another layout, as one step. A protected sheet refuses.
     pub fn design_diagram(&mut self, design: Design) -> Result<(), &'static str> {
         let Some((id, was)) = self.selected_diagram() else {
             return Ok(());
@@ -181,6 +182,9 @@ impl GridState {
         let Some(drawing) = self.book.drawing(self.sheet, id) else {
             return Ok(());
         };
+        if matches!(design, Design::Layout(l) if design_of(&was).layout == Some(l)) {
+            return Ok(());
+        }
         let fonts = FontBook::system();
         let new = with_design(&self.book, self.sheet, drawing, design, fonts);
         let new = new.map_err(|error| match error {
@@ -353,7 +357,7 @@ mod tests {
 
     #[test]
     fn a_diagram_is_given_a_design_in_a_step() {
-        use zcel_io::diagrams::{OwnColors, OwnStyle, is_right_to_left};
+        use zcel_io::diagrams::{DesignNow, OwnColors, OwnStyle};
         let mut s = GridState::new(Book::new());
         s.insert_diagram(OwnLayout::Steps, "Plan\nBuild").unwrap();
         let (id, was) = s.selected_diagram().unwrap();
@@ -361,6 +365,7 @@ mod tests {
             Design::Colors(OwnColors::Colorful),
             Design::Style(OwnStyle::Strong),
             Design::RightToLeft(true),
+            Design::Layout(OwnLayout::Cycle),
         ] {
             let before = s.selected_diagram().unwrap().1;
             s.design_diagram(design).unwrap();
@@ -370,8 +375,16 @@ mod tests {
             s.design_diagram(design).unwrap();
             assert!(Arc::ptr_eq(&after, &s.selected_diagram().unwrap().1));
         }
-        assert!(is_right_to_left(&s.selected_diagram().unwrap().1));
-        for _ in 0..3 {
+        // As in Excel another layout goes the usual way, with the rest kept.
+        let now = design_of(&s.selected_diagram().unwrap().1);
+        let made = DesignNow {
+            layout: Some(OwnLayout::Cycle),
+            colors: Some(OwnColors::Colorful),
+            style: Some(OwnStyle::Strong),
+            right_to_left: false,
+        };
+        assert_eq!(now, made);
+        for _ in 0..4 {
             s.undo();
         }
         s.select_drawing(Some(id));
