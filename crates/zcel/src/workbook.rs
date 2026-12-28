@@ -471,6 +471,7 @@ pub(crate) mod ribbon_actions;
 mod ribbon_view;
 mod rich;
 mod rulers;
+mod run_on;
 mod scenarios;
 mod screen;
 mod screenshot;
@@ -2527,77 +2528,28 @@ impl Workbook {
         }
     }
 
-    /// How each visible cell of `row` draws: long text spills across the
-    /// empty cells beside it (the way its alignment points), which then
-    /// hide their gridlines. A cell spilled over from the left is taken,
-    /// so text from its right stops short of it rather than overlapping.
-    fn row_layout(&self, row: u32, cols: &[u32], window: &Window) -> Vec<CellLayout> {
-        let mut layout = vec![CellLayout::default(); cols.len()];
-        let mut taken = vec![false; cols.len()];
-        let editing = self.state.editor().map(|_| self.state.active());
-        let widths: Vec<f32> = cols.iter().map(|&col| self.state.col_width(col)).collect();
-        for (i, &col) in cols.iter().enumerate() {
-            let cell = CellRef::new(row, col);
-            let shown = self.shown_value(cell);
-            let Some(value) = shown.as_deref() else {
-                continue;
-            };
-            let style = self.sided(cell, self.state.style_at(cell));
-            let across = style.h_align == HAlign::CenterAcross;
-            // Text runs over its neighbours; Center Across Selection
-            // centres whatever the cell holds.
-            if !across && !matches!(value, CellValue::Text(_)) {
-                continue;
-            }
-            let merged = |at: CellRef| self.state.merge_at(at).is_some();
-            if editing == Some(cell) || !styling::spills(&style) || merged(cell) {
-                continue;
-            }
-            let free = |j: usize| {
-                let at = CellRef::new(row, cols[j]);
-                !taken[j] && !self.state.is_occupied(at) && editing != Some(at) && !merged(at)
-            };
-            let last = if across {
-                across_end(i, cols.len(), |j| {
-                    free(j)
-                        && self.state.style_at(CellRef::new(row, cols[j])).h_align
-                            == HAlign::CenterAcross
-                })
-            } else {
-                i
-            };
-            let home_width: f32 = widths[i..=last].iter().sum();
-            let text = self.spilled_text(cell, value, &style, home_width, window);
-            let text_width = styling::styled_text_width(window, &text, &style);
-            let needed = text_width + crate::state::CELL_CHROME + styling::indent_px(&style);
-            // Text aligned left runs on to its right, which on a
-            // right-to-left sheet is towards the columns before it.
-            let towards = match style.h_align {
-                HAlign::Right if self.state.right_to_left() => HAlign::Left,
-                HAlign::General | HAlign::Left | HAlign::Justify | HAlign::Fill
-                    if self.state.right_to_left() =>
-                {
-                    HAlign::Right
-                }
-                align => align,
-            };
-            let (start, end) = spill_span((i, last), &widths, needed, towards, free);
-            if start < i || end > i {
-                layout[i].spill = Some(Spill {
-                    from: cols[start],
-                    width: widths[start..=end].iter().sum(),
-                    text_width,
-                    home: (widths[start..i].iter().sum(), home_width),
-                });
-                for covered in &mut layout[start..end] {
-                    covered.covered = true;
-                }
-                for taken in &mut taken[start..=end] {
-                    *taken = true;
-                }
-            }
+    /// The columns on screen in runs: the frozen ones and the scrolling
+    /// ones, together while no column is scrolled away. Hidden columns
+    /// take no space, and headers keep the real letters. Text spills over
+    /// empty cells within its own run (see `run_on.rs`).
+    fn column_runs(&self, grid_w: f32) -> Vec<Vec<u32>> {
+        let frozen = self.state.frozen().cols;
+        let mut runs = [
+            (0..frozen)
+                .filter(|col| !self.state.is_col_hidden(*col))
+                .take_while(|col| self.state.col_offset(*col) < grid_w)
+                .collect::<Vec<u32>>(),
+            self.state
+                .cols_on_screen(grid_w - self.state.frozen_width()),
+        ];
+        if self.state.origin().col <= frozen {
+            let [first, rest] = &mut runs;
+            first.append(rest);
         }
-        layout
+        // In Page Layout view a page's columns are a run of their own.
+        runs.into_iter()
+            .flat_map(|run| self.state.page_runs(Axis::Cols, run))
+            .collect()
     }
 
     fn render_grid(
@@ -2733,27 +2685,7 @@ impl Workbook {
             self.state
                 .rows_on_screen(grid_h - self.state.frozen_height()),
         );
-        // Frozen columns first, then the scrolling ones from the origin;
-        // hidden columns take no space and headers keep the real letters.
-        // Text spills over empty cells within its own run of columns, and
-        // past the frozen ones only while no column is scrolled away.
-        let mut col_runs = [
-            (0..frozen.cols)
-                .filter(|col| !self.state.is_col_hidden(*col))
-                .take_while(|col| self.state.col_offset(*col) < grid_w)
-                .collect::<Vec<u32>>(),
-            self.state
-                .cols_on_screen(grid_w - self.state.frozen_width()),
-        ];
-        if self.state.origin().col <= frozen.cols {
-            let [first, rest] = &mut col_runs;
-            first.append(rest);
-        }
-        // In Page Layout view a page's columns are a run of their own.
-        let col_runs: Vec<Vec<u32>> = col_runs
-            .into_iter()
-            .flat_map(|run| self.state.page_runs(Axis::Cols, run))
-            .collect();
+        let col_runs = self.column_runs(grid_w);
         let cols: Vec<u32> = col_runs.iter().flatten().copied().collect();
         let paper_layer = self.paper_layer((grid_w, grid_h));
         let page_overlay = self.page_overlay(window, cx);
@@ -2818,10 +2750,13 @@ impl Workbook {
                     .text_size(header_font)
                     .when(rtl, |d| d.absolute().top_0().left(px(headers_x)))
             });
-            let mut layout: Vec<_> = col_runs
-                .iter()
-                .flat_map(|run| self.row_layout(row, run, window))
-                .collect();
+            let mut layout = Vec::with_capacity(cols.len());
+            let mut texts = Vec::new();
+            for (run, clip) in col_runs.iter().zip(&clips) {
+                let (cells, run_on) = self.row_layout(row, run, *clip, window);
+                layout.extend(cells);
+                texts.extend(run_on);
+            }
             // Turned text runs on over the cells beside it, whatever they
             // hold, and hides the gridlines between them.
             let runs: Vec<_> = col_runs
@@ -2848,61 +2783,65 @@ impl Workbook {
             // Long text runs on into the empty cells beside it, drawn
             // after the cells so selection shading does not hide it. The
             // text sits where it would in its own cell, clipped to the
-            // cells it may cover.
-            let spills: Vec<_> = cols
-                .iter()
-                .copied()
-                .zip(&layout)
-                .filter_map(|(col, l)| Some((col, l.spill?)))
-                .map(|(col, spill)| {
-                    let cell = CellRef::new(row, col);
-                    let style = self.shown_style(cell);
-                    let text_of = self
-                        .shown_value(cell)
-                        .map(|value| self.spilled_text(cell, &value, &style, spill.home.1, window));
-                    let format = self.state.shown_format(cell);
-                    let rendered = self
-                        .shown_value(cell)
-                        .and_then(|value| self.rendered(cell, &value, format.as_ref()));
-                    let style = self.inked(cell, style, rendered.as_ref());
-                    // The cells the text is placed in start from the far
-                    // side of what it covers on a right-to-left sheet.
-                    let home = crate::state::direction::mirrored(
-                        rtl,
-                        spill.width,
-                        spill.home.0,
-                        spill.home.1,
-                    );
-                    let x = home + styling::text_x(&style, spill.home.1, spill.text_width);
-                    let text = div()
-                        .absolute()
-                        .top_0()
-                        .left(px(x))
-                        // A little slack, in case drawing is wider than
-                        // measuring.
-                        .w(px(spill.text_width + 1.))
-                        .h(px(self.state.row_height(row)))
-                        .flex()
-                        .whitespace_nowrap();
-                    let text = match self.shown_rich(cell) {
-                        Some(rich) => text.child(rich::rich_line(&rich, &style)),
-                        None => text.child(SharedString::from(text_of.unwrap_or_default())),
-                    };
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left(px(header_w
-                            + self
-                                .state
-                                .view_x(self.state.col_offset(spill.from), spill.width)))
-                        .w(px(spill.width))
-                        .h(px(self.state.row_height(row)))
-                        .overflow_hidden()
-                        .child(styling::styled_text(
-                            styling::v_aligned(text, &style),
-                            &style,
-                        ))
-                })
+            // cells it may cover and to its pane.
+            let spills: Vec<_> = texts
+                .into_iter()
+                .map(
+                    |run_on::RunOn {
+                         col,
+                         left,
+                         spill,
+                         clip,
+                     }| {
+                        let cell = CellRef::new(row, col);
+                        let style = self.shown_style(cell);
+                        let text_of = self.shown_value(cell).map(|value| {
+                            self.spilled_text(cell, &value, &style, spill.home.1, window)
+                        });
+                        let format = self.state.shown_format(cell);
+                        let rendered = self
+                            .shown_value(cell)
+                            .and_then(|value| self.rendered(cell, &value, format.as_ref()));
+                        let style = self.inked(cell, style, rendered.as_ref());
+                        // The cells the text is placed in start from the far
+                        // side of what it covers on a right-to-left sheet.
+                        let home = crate::state::direction::mirrored(
+                            rtl,
+                            spill.width,
+                            spill.home.0,
+                            spill.home.1,
+                        );
+                        let (from, to) = (left.max(clip.0), (left + spill.width).min(clip.1));
+                        let x = left - from
+                            + home
+                            + styling::text_x(&style, spill.home.1, spill.text_width);
+                        let text = div()
+                            .absolute()
+                            .top_0()
+                            .left(px(x))
+                            // A little slack, in case drawing is wider than
+                            // measuring.
+                            .w(px(spill.text_width + 1.))
+                            .h(px(self.state.row_height(row)))
+                            .flex()
+                            .whitespace_nowrap();
+                        let text = match self.shown_rich(cell) {
+                            Some(rich) => text.child(rich::rich_line(&rich, &style)),
+                            None => text.child(SharedString::from(text_of.unwrap_or_default())),
+                        };
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(px(header_w + from))
+                            .w(px((to - from).max(0.)))
+                            .h(px(self.state.row_height(row)))
+                            .overflow_hidden()
+                            .child(styling::styled_text(
+                                styling::v_aligned(text, &style),
+                                &style,
+                            ))
+                    },
+                )
                 .collect();
             // Plain cells are painted by the canvas under the rows; a
             // run of them is one blank element here (see `plain.rs`).

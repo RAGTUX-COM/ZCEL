@@ -557,7 +557,7 @@ pub(super) fn line_px(style: &CellStyle) -> f32 {
     metrics::row_px(font, points, metrics::PX_PER_POINT) * zoom()
 }
 
-fn points(style: &CellStyle) -> f32 {
+pub(super) fn points(style: &CellStyle) -> f32 {
     style
         .font_size
         .map_or_else(default_points, FontSize::points)

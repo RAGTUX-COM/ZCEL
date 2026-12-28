@@ -1066,6 +1066,12 @@ impl GridState {
         self.book.is_occupied(self.sheet, at)
     }
 
+    /// The nearest cell that holds something in the row of `at`, before it
+    /// or `after` it.
+    pub fn next_in_row(&self, at: CellRef, after: bool) -> Option<u32> {
+        self.book.next_in_row(self.sheet, at, after)
+    }
+
     pub fn values_in(&self, range: CellRange) -> impl Iterator<Item = (CellRef, &CellValue)> {
         self.book.values_in(self.sheet, range)
     }
