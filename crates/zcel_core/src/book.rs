@@ -404,6 +404,46 @@ pub enum CellInput {
         formula: String,
         value: CellValue,
     },
+    /// What `input` puts in a cell, said to have been typed after an
+    /// apostrophe, or not to have been, where its text would say otherwise:
+    /// a file can hold `007` as text without one.
+    Quoted {
+        input: Box<CellInput>,
+        quoted: bool,
+    },
+}
+
+impl CellInput {
+    /// The text `text`, whatever it would be when typed, without the mark
+    /// an apostrophe leaves.
+    pub fn text(text: &str) -> Self {
+        let typed = text_input(text);
+        if typed == text {
+            return Self::Typed(typed);
+        }
+        Self::Quoted {
+            input: Box::new(Self::Typed(typed)),
+            quoted: false,
+        }
+    }
+
+    /// The same input, typed after an apostrophe or not.
+    #[must_use]
+    pub fn marked(self, quoted: bool) -> Self {
+        Self::Quoted {
+            input: Box::new(self),
+            quoted,
+        }
+    }
+
+    /// What a command writes for `input`: as typed, but that the apostrophe
+    /// that keeps its text text was typed by nobody.
+    pub fn made(input: String) -> Self {
+        match input.strip_prefix('\'') {
+            Some(text) => Self::text(text),
+            None => Self::Typed(input),
+        }
+    }
 }
 
 impl From<String> for CellInput {
@@ -423,12 +463,16 @@ struct Cell {
     /// Exactly what the user typed, shown when the cell is edited. Empty
     /// for a copy sharing its tree, whose text the tree gives (see
     /// [`Cell::input`]).
-    text: String,
+    text: Box<str>,
     content: Content,
     /// The format implied by the input (`12%`, `2026-11-07`), or for a
     /// formula, by what it refers to when entered. Derived from the input,
     /// so undoing an edit restores it too.
     implicit: Option<NumberFormat>,
+    /// Whether the entry was typed after an apostrophe, which Excel shows
+    /// before it while it is edited. The text has one wherever typing it
+    /// takes one, also where the file it came from says nobody typed it.
+    quoted: bool,
 }
 
 impl Cell {
@@ -473,6 +517,11 @@ impl Cell {
         }
     }
 
+    /// Whether typing the cell's text says it was typed after an apostrophe.
+    fn text_is_quoted(&self) -> bool {
+        self.text.starts_with('\'') && matches!(self.value(), CellValue::Text(_))
+    }
+
     /// Whether typing the cell's text gives its number `n` and format.
     fn text_gives_back(&self, n: f64) -> bool {
         // Most numbers are as short as they were typed, and are told
@@ -489,12 +538,24 @@ impl Cell {
 
     /// The input that puts this cell back.
     fn to_input(&self) -> CellInput {
+        let input = self.content_input();
+        if self.quoted == self.text_is_quoted() {
+            return input;
+        }
+        CellInput::Quoted {
+            input: Box::new(input),
+            quoted: self.quoted,
+        }
+    }
+
+    /// The same but for whether it was typed after an apostrophe.
+    fn content_input(&self) -> CellInput {
         match &self.content {
             Content::Kept(k) => CellInput::Kept((**k).clone()),
             Content::Formula(f) if f.fixed.is_some() => {
                 let (rows, cols) = f.fixed.expect("checked");
                 CellInput::Array {
-                    formula: self.text.clone(),
+                    formula: self.text.to_string(),
                     rows,
                     cols,
                 }
@@ -1136,10 +1197,8 @@ impl Book {
                 }
                 _ => {
                     let src = cell.text.strip_prefix('=').unwrap_or(&cell.text);
-                    cell.text = format!(
-                        "={}",
-                        formula::rename_sheet_references(src, &old, Some(name))
-                    );
+                    let src = formula::rename_sheet_references(src, &old, Some(name));
+                    cell.text = format!("={src}").into();
                 }
             }
         }
@@ -1443,8 +1502,38 @@ impl Book {
             Content::Value(v @ (CellValue::Bool(_) | CellValue::Error(_))) => {
                 Cow::Owned(v.to_string())
             }
+            // Text nobody typed after an apostrophe shows none.
+            _ if !cell.quoted && cell.text_is_quoted() => Cow::Borrowed(&cell.text[1..]),
             _ => cell.input(),
         })
+    }
+
+    /// Whether the cell's entry was typed after an apostrophe.
+    pub fn is_quoted(&self, sheet: SheetId, at: CellRef) -> bool {
+        self.cell(Addr { sheet, at }).is_some_and(|c| c.quoted)
+    }
+
+    /// What typing puts in the cell as it is now: [`Book::input`] without an
+    /// apostrophe that nobody typed.
+    pub fn typed_text(&self, sheet: SheetId, at: CellRef) -> Option<Cow<'_, str>> {
+        let cell = self.cell(Addr { sheet, at })?;
+        Some(match !cell.quoted && cell.text_is_quoted() {
+            true => Cow::Borrowed(&cell.text[1..]),
+            false => cell.input(),
+        })
+    }
+
+    /// Whether typing `text` in the cell would leave it as it is.
+    pub fn holds_entry(&self, sheet: SheetId, at: CellRef, text: &str) -> bool {
+        let Some(cell) = self.cell(Addr { sheet, at }) else {
+            return text.is_empty();
+        };
+        if cell.quoted == cell.text_is_quoted() {
+            return cell.input() == text;
+        }
+        // Text in a cell formatted as text stays text when typed again.
+        let bare = cell.text.strip_prefix('\'') == Some(text);
+        bare && self.format_at(sheet, at).is_some_and(NumberFormat::is_text)
     }
 
     pub fn is_occupied(&self, sheet: SheetId, at: CellRef) -> bool {
@@ -1715,6 +1804,10 @@ impl Book {
             self.write_cell_input(addr, input);
             // The last input for a cell is the one that counts.
             if manual {
+                let mut input = input;
+                while let CellInput::Quoted { input: inner, .. } = input {
+                    input = inner;
+                }
                 match input {
                     CellInput::Shown { .. } => waiting.insert(addr),
                     _ => waiting.remove(&addr),
@@ -1756,6 +1849,7 @@ impl Book {
             {
                 self.copied_input(text, self.cell(addr).map(Cell::value))
             }
+            CellInput::Quoted { input, quoted } => self.as_shown(addr, *input).marked(quoted),
             other => other,
         }
     }
@@ -1903,6 +1997,10 @@ impl Book {
             CellInput::Number { value, format } => {
                 self.store_number(addr, *value, format.clone());
             }
+            CellInput::Quoted { input, quoted } => {
+                self.write_cell_input(addr, input);
+                self.set_quoted_at(addr, *quoted);
+            }
             CellInput::Array {
                 formula,
                 rows,
@@ -1965,14 +2063,16 @@ impl Book {
         if let Some(grid) = self.grid_mut(addr.sheet) {
             // A copy's text is its tree's.
             let text = match content {
-                Content::Copy(_) => String::new(),
-                _ => input.to_owned(),
+                Content::Copy(_) => Box::default(),
+                _ => input.into(),
             };
-            let cell = Cell {
+            let mut cell = Cell {
                 text,
                 content,
                 implicit,
+                quoted: false,
             };
+            cell.quoted = cell.text_is_quoted();
             grid.cells.insert(addr.at, cell);
         }
         if self.precision_as_displayed {
@@ -2974,6 +3074,7 @@ impl Book {
         let old = self.cell(addr)?;
         let implicit = old.implicit.clone();
         let fixed = old.formula().and_then(FormulaOf::fixed);
+        let quoted = old.quoted;
         // Not shared yet: its neighbours may be unlinked while their lines
         // move (see `Book::share_if_copy`).
         let (mut content, _) = self.lenient_content(&input)?;
@@ -2985,9 +3086,10 @@ impl Book {
         Some(std::mem::replace(
             cell,
             Cell {
-                text: input,
+                text: input.into(),
                 content,
                 implicit,
+                quoted,
             },
         ))
     }

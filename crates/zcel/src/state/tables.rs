@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use zcel_core::{
-    Axis, Book, CellRange, CellRef, FilterScope, FilterSnapshot, MAX_ROWS, SheetId, StylePatch,
-    Table, TableError, TableStyleDef, TableStyleInfo, TotalsCell, TotalsFunction,
+    Axis, Book, CellInput, CellRange, CellRef, FilterScope, FilterSnapshot, MAX_ROWS, SheetId,
+    StylePatch, Table, TableError, TableStyleDef, TableStyleInfo, TotalsCell, TotalsFunction,
 };
 
 use super::data::DataStep;
@@ -152,7 +152,11 @@ impl GridState {
         let before = self.tables_undo();
         let previous = layers.then(|| FormatLayers::capture(&self.book, self.sheet));
         let edits = f(&mut self.book, self.sheet).map_err(|e| e.message())?;
-        let inverse = self.book.apply(&edits);
+        let edits: Vec<(SheetId, CellRef, CellInput)> = edits
+            .into_iter()
+            .map(|(sheet, at, input)| (sheet, at, CellInput::made(input)))
+            .collect();
+        let inverse = self.book.apply_inputs(&edits);
         self.revision += 1;
         self.clip = None;
         self.origin = self.clamp_origin(self.origin);

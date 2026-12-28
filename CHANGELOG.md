@@ -1046,6 +1046,19 @@ ordinary code changes meet the optimised build before a tag.
   list; a filter heading's hidden button; cells that hold an empty text;
   and the mark that a text was typed after an apostrophe, without which
   `007` became a number when the cell was next edited in Excel.
+- The apostrophe before a text belongs to the cell, as in Excel: a text
+  has one when it was typed with one or its file says so, and takes it
+  along when it is copied, filled, sorted or moved. `007` that a file or a
+  CSV holds as text without one shows without one, and is saved so.
+- Excel refused to open a file saved with a filter by stars, triangles or
+  boxes, the icons of Excel 2010. Such a filter in Excel's own file was
+  read as another one, which hid other rows. Both are right now, in
+  .xlsx and .xlsb files, as is a sort by no icon.
+- A filter on a sheet without any filled cell is no longer lost when the
+  file is opened, and a filter zcel cannot read is named also in a column
+  without a filter button.
+- Custom views keep whether outline symbols show, and the printer's own
+  settings.
 - Row heights fitted to their contents were saved as if set by hand, so
   Excel no longer fitted them, and heights and column widths were rounded
   to whole pixels. Both are saved as they are.

@@ -1356,6 +1356,10 @@ fn read_package_in(
     let pictures = metadata::pictures_by_vm(&archive);
     let mut later: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut formulas: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
+    // Which entries the file says were typed after an apostrophe, where
+    // their text says otherwise.
+    let marks = styles::quoted_formats(&archive);
+    let mut marked: Vec<(SheetId, CellRef, bool)> = Vec::new();
     let mut kept_count = 0;
     // The file's values for formulas zcel may decline to work out.
     let mut results: Vec<zcel_core::FileResult> = Vec::new();
@@ -1385,6 +1389,7 @@ fn read_package_in(
                 }
                 (value, _) => value.as_ref(),
             };
+            let quoted = cell.style.is_some_and(|s| marks.contains(&s));
             let picture = match value {
                 Some(cells::Value::Error(CellError::Value)) => {
                     cell.error_metadata.and_then(|vm| pictures.get(&vm))
@@ -1423,6 +1428,9 @@ fn read_package_in(
                         kept_count += 1;
                     }
                     formulas.push((sheet, at, input));
+                    if quoted {
+                        marked.push((sheet, at, true));
+                    }
                     return Ok(());
                 }
             }
@@ -1443,11 +1451,20 @@ fn read_package_in(
                 }
                 Some(_) if rich.is_some() => {
                     book.load_rich(sheet, at, rich.expect("checked"));
+                    if book.is_quoted(sheet, at) != quoted {
+                        marked.push((sheet, at, quoted));
+                    }
                 }
                 Some(cells::Stored::Value(input, value)) => {
+                    if (input.starts_with('\'') && matches!(value, CellValue::Text(_))) != quoted {
+                        marked.push((sheet, at, quoted));
+                    }
                     book.load_value(sheet, at, &input, value);
                 }
                 Some(cells::Stored::Typed(input)) => {
+                    if quoted {
+                        marked.push((sheet, at, true));
+                    }
                     later.push((sheet, at, CellInput::Typed(input)));
                 }
                 None => {}
@@ -1472,6 +1489,9 @@ fn read_package_in(
     }
     later.extend(formulas);
     book.apply_inputs(&later);
+    for (sheet, at, quoted) in marked {
+        book.set_quoted(sheet, at, quoted);
+    }
     kept_count += book.keep_declined(results);
     report.kept_formulas(kept_count);
     // After the cells, so a manual-calculation file still computes once.
@@ -2073,21 +2093,17 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             let (row, col) = (at.row, at.col as u16);
             let value = book.get(sheet, at);
             let format = format_of(book, sheet, at);
+            // An entry typed after an apostrophe is said to be, and no
+            // other: Excel shows the apostrophe while the cell is edited,
+            // and without it `007` becomes a number when entered again.
+            let format = match book.is_quoted(sheet, at) {
+                true => format.set_quote_prefix(),
+                false => format,
+            };
             if let Some(kept) = book.kept_formula(sheet, at) {
                 arrays::write_kept(kept, at, worksheet, &format)?;
                 continue;
             }
-            // Text typed after an apostrophe is said to be: without that,
-            // `'007` becomes a number when Excel's user next enters the
-            // cell. In a cell formatted as text it needs none.
-            let quoted = matches!(value, Some(CellValue::Text(_)))
-                && input.starts_with('\'')
-                && book.format_at(sheet, at).is_none_or(|f| f.code() != "@");
-            let format = if quoted {
-                format.set_quote_prefix()
-            } else {
-                format
-            };
             // A table's headers are its column names, stored as text.
             if let Some(text) = package::header_text(book, sheet, at) {
                 worksheet.write_string_with_format(row, col, text, &format)?;
@@ -2095,7 +2111,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             }
             match input.strip_prefix('=') {
                 Some(src) if book.is_formula(sheet, at) => {
-                    let mut format_of = |cell| format_of(book, sheet, cell);
+                    let mut format_of = |cell| match cell == at {
+                        true => format.clone(),
+                        false => format_of(book, sheet, cell),
+                    };
                     let written =
                         arrays::write_formula(book, sheet, at, src, worksheet, &mut format_of)?;
                     if let Some(text) = written {

@@ -173,7 +173,7 @@ impl Book {
                 SheetEdit::Inputs(cells) => {
                     let cells = cells
                         .into_iter()
-                        .map(|(at, text)| (sheet, at, CellInput::Typed(text)));
+                        .map(|(at, text)| (sheet, at, CellInput::made(text)));
                     self.write_cells(sheet, cells.collect(), &mut steps)
                 }
                 SheetEdit::Numbers(cells) => {

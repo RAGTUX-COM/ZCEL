@@ -3,6 +3,8 @@
 //! Deliberately free of GPUI so the keyboard and mouse behaviour can be unit
 //! tested. The view in `workbook.rs` only translates events into calls here.
 
+#[cfg(test)]
+mod apostrophes;
 mod areas;
 mod autosum;
 mod book_links;
@@ -3178,13 +3180,14 @@ impl GridState {
         let (sheet, at) = (self.sheet, self.active);
         // An entry the cell already holds still goes to the sheets
         // grouped with this one that do not.
-        let differs = |sheet: SheetId| self.book.input(sheet, at).unwrap_or_default() != text;
+        let differs = |sheet: SheetId| !self.book.holds_entry(sheet, at, &text);
         let typed_changes = differs(sheet) || self.group_others().into_iter().any(differs);
         let now_rich = self.book.rich_text(sheet, at);
         let (input, mut patch, changes) = match rich {
             Some((CellInput::Rich(r), patch)) => {
                 let changes = typed_changes || now_rich != Some(&r);
-                (CellInput::Rich(r), patch, changes)
+                let input = CellInput::Rich(r).marked(text.starts_with('\''));
+                (input, patch, changes)
             }
             Some((input, patch)) => (input, patch, typed_changes || now_rich.is_some()),
             None => (

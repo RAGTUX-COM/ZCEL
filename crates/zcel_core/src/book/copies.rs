@@ -273,7 +273,7 @@ impl Book {
         let (tree, offset) = (copy.tree.clone(), copy.offset);
         let kept = copy.deps.clone();
         cell.content = Content::Copy(Box::new(copy));
-        cell.text = String::new();
+        cell.text = Box::default();
         self.unlink(addr, &old);
         // One that keeps what it reads is linked by it.
         if let Some(deps) = kept {
@@ -305,11 +305,11 @@ impl Book {
         debug_assert_eq!(copy.deps(addr.sheet), deps, "a copy reads the same");
         debug_assert_eq!(
             format!("={}", copy.text()),
-            cell.text,
+            &*cell.text,
             "a copy reads the same"
         );
         cell.content = Content::Copy(Box::new(copy));
-        cell.text = String::new();
+        cell.text = Box::default();
         if !reads_more {
             // Linked now through its run rather than its references.
             self.unlink(addr, &deps);

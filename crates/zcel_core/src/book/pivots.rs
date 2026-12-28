@@ -3207,7 +3207,7 @@ impl Book {
         }
         let edits: Vec<(SheetId, CellRef, CellInput)> = written
             .into_iter()
-            .map(|(at, text)| (sheet, at, CellInput::Typed(text)))
+            .map(|(at, text)| (sheet, at, CellInput::made(text)))
             .collect();
         self.part_pivot_labels(index, old);
         self.reset_pivot_looks(index, [Some(old), old_page, Some(output.range), new_page]);

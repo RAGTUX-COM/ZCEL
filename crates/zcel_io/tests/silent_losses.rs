@@ -385,7 +385,7 @@ fn text_typed_after_an_apostrophe_says_so() {
         })
     };
     let all = ["A1", "A2", "A3", "A4", "A5"].map(quoted);
-    assert_eq!(all, [true, false, true, false, false]);
+    assert_eq!(all, [true, false, true, false, true]);
     let again = load(&path);
     assert_eq!(again.input(s, cell("A1")).as_deref(), Some("'007"));
 }

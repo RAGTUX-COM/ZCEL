@@ -365,10 +365,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   to rebuild. Indexed rich-text run colours are written back as RGB.
   A link's `display` text, which Excel shows nowhere, goes; so does the
   mark that a built-in cell style was changed, though not the change.
-  Text that needs an apostrophe to stay text (`007`) is written with
-  Excel's mark for one, also where the file read had none: Excel then
-  shows the apostrophe while the cell is edited, and keeps it text. Notes
-  written anew, when a note, or the rows above one, changed, are locked
+  Notes written anew, when a note, or the rows above one, changed, are locked
   as new ones are.
   Phonetic guides are kept but not shown; their font becomes the
   workbook's first, and a cell's flag to show them is dropped.
@@ -1682,8 +1679,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   end in another number than Excel gives; data validation and conditional
   formats that name a table go on reading the original's. Its
   PivotTables are not copied, only their cells, nor are its slicers,
-  timelines and ActiveX controls, the printer's own settings and a colour
-  of the gridlines. A copy saved, and saved again after the sheet it
+  timelines and ActiveX controls, the printer's own settings, a colour
+  of the gridlines, the query that fills a table, and what Consolidate
+  remembers of ranges in other workbooks. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
 - **Shapes** are made from the gallery, typed in and changed: colour,

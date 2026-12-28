@@ -74,7 +74,7 @@ impl GridState {
                     }
                     None => text.clone(),
                 };
-                if self.input(to).unwrap_or_default() != input {
+                if !self.book.holds_entry(sheet, to, &input) {
                     edits.push((sheet, to, input));
                 }
             }

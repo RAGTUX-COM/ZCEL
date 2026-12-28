@@ -499,9 +499,10 @@ mod tests {
 
     fn cell(n: u32) -> Cell {
         Cell {
-            text: n.to_string(),
+            text: n.to_string().into(),
             content: Content::Value(CellValue::Number(f64::from(n))),
             implicit: None,
+            quoted: false,
         }
     }
 

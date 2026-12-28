@@ -615,7 +615,11 @@ impl GridState {
                             }
                         })
                     }
-                    Filled::Text(text) => Some(text.into()),
+                    Filled::Text(text) => {
+                        let quoted = book.is_quoted(sheet, from);
+                        let text = text.strip_prefix('\'').map_or(text.as_str(), |t| t);
+                        Some(zcel_core::CellInput::text(text).marked(quoted))
+                    }
                     Filled::Number(n) => {
                         let input = match (&format, book.format_at(sheet, from)) {
                             // A format implied by typing: type the new number the same way.
