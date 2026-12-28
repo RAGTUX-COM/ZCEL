@@ -788,8 +788,18 @@ impl Workbook {
             cx.notify();
             return;
         }
-        let at = self.state.active();
         let items = self.state.list_choices();
+        self.show_list(items, window, cx);
+    }
+
+    /// Opens `items` under the active cell, to pick its value from.
+    pub(super) fn show_list(
+        &mut self,
+        items: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = self.state.active();
         let current = self.state.display(at).unwrap_or_default();
         let highlighted = items.iter().position(|i| *i == current).unwrap_or(0);
         let scroll = UniformListScrollHandle::new();

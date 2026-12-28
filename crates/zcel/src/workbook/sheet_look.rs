@@ -272,6 +272,21 @@ fn paint_glyph(b: gpui::Bounds<gpui::Pixels>, look: Dropdown, color: Rgba, windo
     }
 }
 
+/// The button at cells just pasted, filled or inserted, `side` wide: what
+/// was done and a small arrow, framed as the button of an error is.
+pub(super) fn helper_button(name: &str, side: f32) -> Div {
+    let color = on_sheet(0x424242, colors::fg1);
+    panes::bordered(div(), styling::hairline())
+        .size(px(side))
+        .flex()
+        .items_center()
+        .justify_center()
+        .border_color(on_sheet(0xA6ACB3, colors::fg1))
+        .bg(on_sheet(0xFFFFFF, colors::bg1))
+        .child(chrome::icon(name, side * 0.6, color))
+        .child(chrome::icon("chevron_down", side * 0.35, color))
+}
+
 /// The button beside a cell error checking marks, `side` wide: an
 /// exclamation mark in a circle, in the frame of a dropdown button. Its
 /// look is zcel's, not Excel's.

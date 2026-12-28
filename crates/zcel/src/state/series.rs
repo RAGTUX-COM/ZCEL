@@ -8,7 +8,7 @@ use zcel_core::series::{SeriesChoices, SeriesKind, SeriesOpening, series_opening
 use zcel_core::{CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, MergeError};
 
 use super::GridState;
-use super::fill::Fill;
+use super::fill::{Fill, FillHow};
 
 /// What the Series dialog asks for.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -201,7 +201,7 @@ impl GridState {
                 source,
                 dest,
                 vertical,
-                series: true,
+                how: FillHow::AUTO,
             },
             None,
         );
@@ -271,7 +271,7 @@ impl GridState {
                 source: CellRange::single(cell(0)),
                 dest,
                 vertical,
-                series: true,
+                how: FillHow::AUTO,
             },
             Some(&values),
         );

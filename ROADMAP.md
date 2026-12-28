@@ -9543,12 +9543,20 @@ Exit: hands trained on Excel do not stop.
   Excel's documentation, as measuring it takes the clipboard; decided on
   review that it does nothing once something else was copied, and that a
   command of which only a part can be repeated is not repeated at all.
-- **M** D4. The small helpers at the cell: the Paste Options, AutoFill
+- **M** ~~D4. The small helpers at the cell: the Paste Options, AutoFill
   Options and Insert Options buttons, the menu of a drag with the right
   button, Shift+drag to insert, and Sort, Filter, Pick From Drop-down
   List and Define Name in the context menu. The commands behind them
   exist. Test: each choice gives what its command gives. Files:
-  `zcel/src/workbook/clipboard.rs`, the drag code, the context menu.
+  `zcel/src/workbook/clipboard.rs`, the drag code, the context menu.~~
+  Done 2026-12-28: `zcel/src/workbook/cell_helpers.rs` has the buttons and
+  menus, `state/helpers.rs` what each choice does and how it takes the
+  place of the last, `state/insert_dragged.rs` and `state/by_cell.rs` the
+  rest, each with tests, those of the window by mouse and keys. The kinds
+  of fill (`zcel_core/src/fill/kinds.rs`) are held to 315 fills of Excel's
+  in `tests/oracle/fill-kinds.txt`. Left: the Paste Options menu is from
+  memory, as reading it takes the clipboard, and so is when the buttons go
+  away; see `docs/limitations.md`.
 - **S** ~~D5. Formulas corrected. Excel closes `=SUM(A2` by itself and
   offers a correction for others (`==1+1`, `=SUM(1,2))`). zcel stays in
   the entry with an error.~~ Done 2026-12-27:

@@ -15,7 +15,14 @@ mod chart_sheets;
 pub use book_settings::BookSettings;
 pub use chart_design::ChartPlace;
 mod autocorrect;
+mod by_cell;
 mod fill;
+mod helpers;
+mod insert_dragged;
+pub use by_cell::CellTrait;
+pub use fill::FillHow;
+pub use helpers::{Choice, Done, FillChoice, InsertLook, PasteChoice, fills_down};
+pub use insert_dragged::DropAs;
 mod final_mark;
 pub use final_mark::SIGNED;
 mod format_painter;
@@ -853,6 +860,8 @@ pub struct GridState {
     refusals: u64,
     /// What F4 repeats, and the steps made so far (see `repeat.rs`).
     repeats: repeat::Repeats,
+    /// What the button at the cells offers (see `helpers.rs`).
+    offer: Option<helpers::Offer>,
     steps_made: u64,
     /// The areas selected besides the current one (see `areas.rs`).
     areas: areas::Areas,
@@ -967,6 +976,7 @@ impl GridState {
             refusal: None,
             refusals: 0,
             repeats: repeat::Repeats::default(),
+            offer: None,
             steps_made: 0,
             areas: areas::Areas::default(),
             group: group::Group::default(),
@@ -3884,8 +3894,8 @@ impl GridState {
     // ---- Rows and columns --------------------------------------------------
 
     /// Inserts as many blank rows (or columns) as the selection spans,
-    /// before it, as one undoable step. The selection stays put, so it
-    /// covers the new lines.
+    /// before it, as one undoable step. They look like the line before them,
+    /// but for its borders. The selection stays put, so it covers them.
     pub fn insert_lines(&mut self, axis: Axis) -> Result<(), LinesError> {
         if let Some(result) = self.repeated(move |s| s.insert_lines(axis)) {
             return result;
@@ -3905,7 +3915,15 @@ impl GridState {
             return result;
         }
         let (start, count) = self.selected_lines(axis);
-        self.edit_lines(LineEdit::insert(axis, start, count))
+        self.one_step(|s| {
+            let undo_len = s.undo.len();
+            result = s.edit_lines(LineEdit::insert(axis, start, count));
+            if result.is_ok() && s.undo.len() > undo_len {
+                s.dress_lines(axis, start, count);
+            }
+            result.is_ok()
+        });
+        result
     }
 
     /// Deletes the rows (or columns) the selection spans, as one undoable
@@ -4035,6 +4053,7 @@ impl GridState {
             return;
         }
         self.entered.clear();
+        self.offer = None;
         // What was done before the mark waits for the mark to come off.
         let refusal = self.undo.last().and_then(|c| self.final_refusal(c));
         if let Some(reason) = refusal {
@@ -4058,6 +4077,7 @@ impl GridState {
             return;
         }
         self.entered.clear();
+        self.offer = None;
         if let Some(change) = self.redo.pop() {
             let change = self.keeping_drawings(change);
             self.book.settle_slicers();

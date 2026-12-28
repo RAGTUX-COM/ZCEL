@@ -231,7 +231,7 @@ impl Workbook {
         let mark = mark_of(item.as_ref());
         self.refusable_in_a_moment(cx, |s| {
             let steps = s.steps_made();
-            let result = s.try_paste_from(clip, text.as_deref(), &special);
+            let result = s.paste_offering(clip, text.as_deref(), &special);
             if !once && result.is_ok() && s.steps_made() != steps {
                 s.can_be_repeated(Again::Paste(special, mark));
             }

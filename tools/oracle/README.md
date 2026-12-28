@@ -133,6 +133,7 @@ pwsh tools/oracle/windows/test-own-excel.ps1 [-Excel]   # tests what keeps the s
 pwsh tools/oracle/windows/dump-content.ps1 a.xlsx       # charts, threads, notes and pivot tables as Excel sees them
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/read-smartart.ps1 -Log a.log -ScriptArgs "a.xlsx"  # the SmartArt Excel reads: layout, looks, lines and places
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/repeat.ps1 -Log a.log  # what Excel's Repeat (F4) does after each command
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/cell-helpers.ps1 -Log a.log  # the menus of a right click and of drags with the right button, what each AutoFill option fills, the formats of inserted cells
 pwsh tools/oracle/windows/dump-spills.ps1 -Book b.xlsx -Sheets F1,F2  # what each spill at A1 shows
 pwsh tools/excel_equation/rundesk.ps1 -Script C:\full\path\owner-file.ps1 -Log C:\scratch\owner.log -ScriptArgs:"-Dir C:\scratch\owner -Hold C:\full\path\hold_file.exe"  # Excel and zcel see that the other has a workbook open
 pwsh tools/oracle/windows/make-signature-lines.ps1 [-Check file]  # signature lines, or what Excel reads of those of a workbook

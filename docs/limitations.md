@@ -1148,13 +1148,22 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the dialog. The New
   Table Style dialog's words and the messages for a name refused are
   from memory, not read from Excel, and so are the PivotTable's.
+- **The buttons and menus at the cells.** What Paste Options offers, in
+  which order and by which letters, and when the three buttons go away, are
+  from memory: watching Excel there takes the clipboard. In zcel a button
+  goes with the next change, Undo, typing or Esc. Its choices are words,
+  where Excel shows small pictures and a preview. AutoFill Options comes up
+  after a drag of the handle or a double-click on it, not after Fill Down.
+  Where cells dragged with Shift leave a gap in other rows or columns than
+  they go to, it stays open. In the menu of the fill handle Flash Fill has
+  another letter, as Excel's is also that of Fill Formatting Only, and the cells'
+  menu has no Quick Analysis.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
   cells take the format of the cell above them or to their left without
-  its borders, as Excel's do (`tests/oracle/insert-formats.txt`); Excel's
-  Insert Options button (Format Same As Below or Right, Clear Formatting)
-  is not offered, conditional formats and data validation are not spread
-  into them, and Insert Sheet Rows and Columns keep their own rule.
+  its borders, as Excel's do (`tests/oracle/insert-formats.txt`), and so
+  do whole rows and columns; conditional formats and data validation are
+  not spread into them.
   Formatting past the last value or note in the moving lanes stays where
   it is. Deleting a table's totals row, or all of its
   data rows, by Delete Cells is refused, and structured references to

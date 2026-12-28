@@ -340,7 +340,7 @@ impl Workbook {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.cell_context_menu(menu(event.position.x), event, window, cx)
+                    this.cell_right_mouse_down(menu(event.position.x), event, window, cx)
                 }),
             )
             .on_mouse_move(

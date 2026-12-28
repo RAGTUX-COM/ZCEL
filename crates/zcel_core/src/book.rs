@@ -167,7 +167,7 @@ pub use external::{
 };
 pub use filter::{
     AutoFilter, ColumnFilter, Condition, Criteria, DateGroup, DynamicKind, FilterBounds,
-    FilterColors, FilterList, FilterOp, FilterScope, FilterSnapshot, NoButton, SortBy,
+    FilterColors, FilterList, FilterOp, FilterScope, FilterSnapshot, NoButton, ShownLook, SortBy,
     SortCondition, SortState,
 };
 pub use forecast_sheet::{ForecastDefaults, ForecastError, ForecastSheet};

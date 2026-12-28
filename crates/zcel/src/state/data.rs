@@ -62,6 +62,20 @@ impl GridState {
     /// Sorts by the active cell's column, as one undoable step: the cells
     /// [`GridState::sort_scope`] has, but for headings.
     pub fn sort_by_active(&mut self, descending: bool, expand: bool) -> Result<(), &'static str> {
+        self.sort_by_active_as(expand, |col| sort_key(col, descending))
+    }
+
+    /// Sorts the data around the active cell by `key`, a key of a column
+    /// of it, as one undoable step.
+    pub(super) fn sort_by_key(&mut self, key: SortKey) -> Result<(), &'static str> {
+        self.sort_by_active_as(true, |_| key)
+    }
+
+    fn sort_by_active_as(
+        &mut self,
+        expand: bool,
+        key: impl FnOnce(u32) -> SortKey,
+    ) -> Result<(), &'static str> {
         if !self.commit() {
             return Ok(());
         }
@@ -73,7 +87,7 @@ impl GridState {
             .data()
             .ok_or("There are no rows under the headings to sort")?;
         let col = self.sort_column(scope.range);
-        self.sort_range(rows, vec![sort_key(col, descending)])
+        self.sort_range(rows, vec![key(col)])
     }
 
     /// The cells of `range` a sort level looks at: those of the column

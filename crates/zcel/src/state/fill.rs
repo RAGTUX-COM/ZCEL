@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 
-use zcel_core::fill::{Filled, Seed, Series, number_input};
+use zcel_core::fill::{FillKind, FillOffers, Filled, Seed, Series, number_input};
 use zcel_core::formula::shift_references;
 use zcel_core::{
     CellRange, CellRef, CellStyle, CellValue, DateSystem, MAX_COLS, MAX_ROWS, NumberFormat,
@@ -22,6 +22,47 @@ use super::links::LinkStep;
 use super::styling::FormatLayers;
 use super::{Change, GridState, MAX_TILED_EDITS};
 
+/// What of the cells a fill brings along.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum FillParts {
+    #[default]
+    All,
+    /// Fill Formatting Only: what is in the cells stays.
+    Formats,
+    /// Fill Without Formatting: how the cells look stays.
+    Contents,
+}
+
+/// How a fill goes on and what it brings: a choice of the AutoFill menus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct FillHow {
+    pub kind: FillKind,
+    pub parts: FillParts,
+}
+
+impl FillHow {
+    pub const AUTO: Self = Self::of(FillKind::Auto);
+    pub const COPY: Self = Self::of(FillKind::Copy);
+    pub const FORMATS: Self = Self {
+        kind: FillKind::Copy,
+        parts: FillParts::Formats,
+    };
+    pub const CONTENTS: Self = Self {
+        kind: FillKind::Auto,
+        parts: FillParts::Contents,
+    };
+
+    pub const fn of(kind: FillKind) -> Self {
+        Self {
+            kind,
+            parts: FillParts::All,
+        }
+    }
+}
+
+/// How many lanes are looked at for what a fill can offer.
+const OFFERING_LANES: usize = 1_000;
+
 /// A fill from `source` into `dest`, which lies beside it along the fill
 /// direction and spans the same rows (or columns) across it.
 #[derive(Debug, Clone, Copy)]
@@ -30,8 +71,7 @@ pub(super) struct Fill {
     pub(super) dest: CellRange,
     /// Filling down or up, rather than right or left.
     pub(super) vertical: bool,
-    /// Continue series (the fill handle) rather than only copy.
-    pub(super) series: bool,
+    pub(super) how: FillHow,
 }
 
 impl Fill {
@@ -184,7 +224,7 @@ impl GridState {
             source,
             dest,
             vertical,
-            series: false,
+            how: FillHow::COPY,
         });
     }
 
@@ -251,7 +291,7 @@ impl GridState {
                         source,
                         dest: span(lanes, (start, end)),
                         vertical,
-                        series: false,
+                        how: FillHow::COPY,
                     });
                 }
             }
@@ -298,7 +338,7 @@ impl GridState {
             source,
             dest,
             vertical,
-            series: false,
+            how: FillHow::COPY,
         });
     }
 
@@ -379,12 +419,67 @@ impl GridState {
     /// step, and `target` becomes the selection.
     #[cfg(test)]
     pub fn fill_to(&mut self, target: CellRange) {
-        self.fill_to_with(target, true);
+        self.fill_to_as(target, FillHow::AUTO);
     }
 
-    /// `Self::fill_to`, copying the cells instead of continuing
-    /// their series when `series` is off (Ctrl held on the handle).
-    pub fn fill_to_with(&mut self, target: CellRange, series: bool) {
+    /// How a drag of the fill handle to `target` fills with Ctrl held: the
+    /// other way than without, so series are copied and a number alone
+    /// counts.
+    pub fn fill_with_ctrl(&self, target: CellRange) -> FillHow {
+        let s = self.selection();
+        let vertical = target.start.col == s.start.col && target.end.col == s.end.col;
+        let offers = self.fill_offers(s, vertical);
+        match offers.counts || !offers.series {
+            true => FillHow::COPY,
+            false => FillHow::of(FillKind::Series),
+        }
+    }
+
+    /// Which choices of the AutoFill menus make a difference to a fill
+    /// from `source`, down or up or (not `vertical`) across.
+    pub fn fill_offers(&self, source: CellRange, vertical: bool) -> FillOffers {
+        // Whole rows and columns only as far as they are used.
+        let Some(used) = self.used_part(source) else {
+            return FillOffers::default();
+        };
+        let used = match vertical {
+            true => CellRange::new(
+                CellRef::new(source.start.row, used.start.col),
+                CellRef::new(used.end.row, used.end.col),
+            ),
+            false => CellRange::new(
+                CellRef::new(used.start.row, source.start.col),
+                CellRef::new(used.end.row, used.end.col),
+            ),
+        };
+        let fill = Fill {
+            source: used,
+            dest: used,
+            vertical,
+            how: FillHow::AUTO,
+        };
+        let (start, len) = fill.source_span();
+        let mut offers = FillOffers::default();
+        for across in fill.lanes().take(OFFERING_LANES) {
+            let cells = (0..len).map(|i| fill.at(start + i, across));
+            let seeds: Vec<Seed> = cells.map(|at| self.seed_at(at)).collect();
+            offers = offers.or(FillOffers::of(&seeds, &self.custom_lists));
+        }
+        offers
+    }
+
+    /// The cell as a fill sees it.
+    fn seed_at(&self, at: CellRef) -> Seed {
+        let (book, sheet) = (&self.book, self.sheet);
+        Seed::shown(
+            &book.input(sheet, at).unwrap_or_default(),
+            book.get(sheet, at),
+            book.format_at(sheet, at),
+        )
+    }
+
+    /// `Self::fill_to`, going on and bringing along what `how` says.
+    pub fn fill_to_as(&mut self, target: CellRange, how: FillHow) {
         if !self.commit() {
             return;
         }
@@ -392,7 +487,7 @@ impl GridState {
         if target == s || target.start != s.start && target.end != s.end {
             return;
         }
-        if self.over_group(|s| s.fill_to_with(target, series)) {
+        if self.over_group(|s| s.fill_to_as(target, how)) {
             return;
         }
         if self.fill_meets_merges(s, target) {
@@ -442,7 +537,7 @@ impl GridState {
                 source: s,
                 dest,
                 vertical,
-                series,
+                how,
             });
         }
         self.anchor = target.start;
@@ -464,6 +559,10 @@ impl GridState {
     /// given (Fill > Series; see [`Series::values`]).
     pub(super) fn fill_with(&mut self, fill: Fill, values: Option<&[f64]>) {
         if self.fill_meets_merges(fill.source, fill.dest) {
+            return;
+        }
+        if fill.how.parts == FillParts::Formats {
+            self.fill_cells(fill, values);
             return;
         }
         let validation = self.fill_validations(fill.source, fill.dest, fill.vertical);
@@ -517,6 +616,7 @@ impl GridState {
     fn fill_cells(&mut self, fill: Fill, values: Option<&[f64]>) {
         let sheet = self.sheet;
         let book = &self.book;
+        let parts = fill.how.parts;
         let (source_start, source_len) = fill.source_span();
         let dest_len = u64::from(fill.dest_span().end() - fill.dest_span().start() + 1);
 
@@ -527,20 +627,11 @@ impl GridState {
                 let cells: Vec<CellRef> = (0..source_len)
                     .map(|i| fill.at(source_start + i, across))
                     .collect();
-                let seeds: Vec<Seed> = cells
-                    .iter()
-                    .map(|&at| {
-                        let date = book.format_at(sheet, at).is_some_and(NumberFormat::is_date);
-                        Seed::of(
-                            &book.input(sheet, at).unwrap_or_default(),
-                            book.get(sheet, at),
-                            date,
-                        )
-                    })
-                    .collect();
-                let formatted = cells
-                    .iter()
-                    .any(|&at| book.applied_format(sheet, at).is_some());
+                let seeds: Vec<Seed> = cells.iter().map(|&at| self.seed_at(at)).collect();
+                let formatted = parts == FillParts::Formats
+                    || cells
+                        .iter()
+                        .any(|&at| book.applied_format(sheet, at).is_some());
                 let empty = seeds.iter().all(|s| *s == Seed::Empty);
                 (!empty || formatted).then_some((across, cells, seeds))
             })
@@ -551,8 +642,11 @@ impl GridState {
 
         // Clear what is there first, as pasting does, so empty source
         // cells empty their targets.
-        let mut edits: Vec<(SheetId, CellRef, zcel_core::CellInput)> = book
-            .inputs_in(sheet, fill.dest)
+        let cleared = match parts {
+            FillParts::Formats => Vec::new(),
+            _ => book.inputs_in(sheet, fill.dest),
+        };
+        let mut edits: Vec<(SheetId, CellRef, zcel_core::CellInput)> = cleared
             .into_iter()
             .map(|(at, _)| (sheet, at, String::new().into()))
             .collect();
@@ -567,17 +661,20 @@ impl GridState {
         for (across, cells, seeds) in lanes {
             let series = if let (Some(values), [seed]) = (values, seeds.as_slice()) {
                 Series::values(seed.clone(), values.to_vec())
-            } else if fill.series {
-                Series::with_lists(seeds, book.date_system(), &self.custom_lists)
             } else {
-                Series::repeat(seeds)
+                let kind = fill.how.kind;
+                Series::of_kind(seeds, book.date_system(), &self.custom_lists, kind)
             };
             let mut run: Option<(u32, u32, Option<NumberFormat>)> = None;
             let mut style_run: Option<(u32, u32, CellStyle, bool)> = None;
             for along in fill.dest_span() {
                 let (i, filled) = series.at(i64::from(along) - i64::from(source_start));
                 let (from, to) = (cells[i], fill.at(along, across));
-                let mut format = book.applied_format(sheet, from).cloned();
+                let mut format = match parts {
+                    // One that typing implied has to be given here.
+                    FillParts::Formats => book.format_at(sheet, from).cloned(),
+                    _ => book.applied_format(sheet, from).cloned(),
+                };
                 let style = book.style_at(sheet, from);
                 let restyles = book.style_at(sheet, to) != style;
                 style_run = match style_run {
@@ -591,7 +688,19 @@ impl GridState {
                         Some((along, along, style, restyles))
                     }
                 };
+                // A number as it is, not typed in a way that says how it looks.
+                let plain = |at: CellRef| match (book.get(sheet, at), book.is_formula(sheet, at)) {
+                    (Some(CellValue::Number(n)), false) => Some(number_input(*n)),
+                    _ => None,
+                };
                 let input = match filled {
+                    _ if parts == FillParts::Formats => None,
+                    Filled::Number(n) if parts == FillParts::Contents => {
+                        Some(number_input(n).into())
+                    }
+                    Filled::Copy if parts == FillParts::Contents && plain(from).is_some() => {
+                        plain(from).map(Into::into)
+                    }
                     Filled::Empty => None,
                     Filled::Copy if book.kept_formula(sheet, from).is_some() => {
                         // A kept formula fills as one, its references
@@ -643,8 +752,11 @@ impl GridState {
                 }
                 // An unformatted source resets a formatted target to General.
                 let format = format.or_else(|| {
-                    book.applied_format(sheet, to)
-                        .filter(|f| !f.is_general())
+                    let had = match parts {
+                        FillParts::Formats => book.format_at(sheet, to),
+                        _ => book.applied_format(sheet, to),
+                    };
+                    had.filter(|f| !f.is_general())
                         .map(|_| NumberFormat::general())
                 });
                 run = match run {
@@ -665,6 +777,10 @@ impl GridState {
             }
         }
 
+        if parts == FillParts::Contents {
+            runs.clear();
+            style_runs.clear();
+        }
         // Neighbouring lanes with the same runs share one format layer.
         let mut layers: Vec<(CellRange, NumberFormat)> = Vec::new();
         let mut open: HashMap<(u32, u32, String), usize> = HashMap::new();
@@ -694,6 +810,7 @@ impl GridState {
             .active_protection(sheet)
             .is_none_or(|p| p.format_cells);
         let rules = allowed
+            && parts != FillParts::Contents
             && self
                 .book
                 .conditional_rules(sheet)
@@ -1168,7 +1285,7 @@ mod tests {
         // Ctrl: copies instead of continuing the series.
         s.set_cell(at("C1"), "1").unwrap();
         s.select(at("C1"), false);
-        s.fill_to_with(CellRange::new(at("C1"), at("C3")), false);
+        s.fill_to_as(CellRange::new(at("C1"), at("C3")), FillHow::COPY);
         assert_eq!(s.input(at("C3")).as_deref(), Some("1"));
         s.set_custom_lists(vec![vec!["Low".into(), "High".into()]]);
         s.set_cell(at("E1"), "Low").unwrap();

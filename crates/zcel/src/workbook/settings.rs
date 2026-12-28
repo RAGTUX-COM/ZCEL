@@ -29,6 +29,9 @@
 //!   `autocorrect-added = zc, zcel` and `autocorrect-removed = teh`;
 //! - who new workbooks, notes and comments are by (Options > General),
 //!   `user-name = Jo Doe`: the system's account when it is not there;
+//! - whether a button with other ways to do it comes up at cells pasted
+//!   or filled, and at cells inserted (Options > Advanced),
+//!   `paste-options-button` and `insert-options-button`, `= on` or `off`;
 //! - whether the formula bar shows (View > Formula Bar), `formula-bar =
 //!   on` or `off`.
 
@@ -596,6 +599,45 @@ pub fn set_pivot_formulas(on: bool, cx: &mut App) {
     }
 }
 
+/// The buttons at cells pasted and filled, and at cells inserted.
+const PASTE_BUTTON: &str = "paste-options-button";
+const INSERT_BUTTON: &str = "insert-options-button";
+
+fn helper_buttons_in(settings: &[(String, String)]) -> (bool, bool) {
+    let on = |key: &str| {
+        let chosen = settings.iter().rev().find(|(k, _)| k == key);
+        chosen.is_none_or(|(_, v)| !v.eq_ignore_ascii_case("off"))
+    };
+    (on(PASTE_BUTTON), on(INSERT_BUTTON))
+}
+
+/// Whether the Paste Options (and AutoFill Options) and the Insert Options
+/// buttons come up, as the settings have it; tests have them.
+pub(super) fn helper_buttons() -> (bool, bool) {
+    if cfg!(test) {
+        return (true, true);
+    }
+    helper_buttons_in(&read_settings(settings_file()))
+}
+
+/// Keeps that choice, and puts it in force in the other windows; the one
+/// it is made in has it already.
+pub(super) fn set_helper_buttons((paste, insert): (bool, bool), cx: &mut App) {
+    if cfg!(not(test)) {
+        for (key, on) in [(PASTE_BUTTON, paste), (INSERT_BUTTON, insert)] {
+            write_setting(settings_file(), key, if on { "on" } else { "off" });
+        }
+    }
+    for handle in cx.windows() {
+        if let Some(handle) = handle.downcast::<super::Workbook>() {
+            let _ = handle.update(cx, |wb, _, cx| {
+                (wb.helpers.paste, wb.helpers.insert) = (paste, insert);
+                cx.notify();
+            });
+        }
+    }
+}
+
 const FORMULA_BAR: &str = "formula-bar";
 
 /// Whether the settings show the formula bar, as they do unless told not
@@ -912,6 +954,9 @@ mod tests {
         assert_eq!(error_checks_in(Vec::new()), ErrorCheckOptions::default());
         assert!(pivot_formulas_in(Vec::new()));
         assert!(!pivot_formulas_in(parse_settings("getpivotdata = off")));
+        assert_eq!(helper_buttons_in(&[]), (true, true));
+        let off = parse_settings("paste-options-button = off\ninsert-options-button = on");
+        assert_eq!(helper_buttons_in(&off), (false, true));
         let mut options = ErrorCheckOptions::default();
         options.background = false;
         options.set(ErrorCheck::EmptyCellReference, true);

@@ -117,6 +117,14 @@ impl CopiedFormats {
         !self.rules.is_empty()
     }
 
+    /// Whether the cells look as cells never formatted do.
+    pub fn is_plain(&self) -> bool {
+        self.blocks.iter().all(|block| {
+            block.style == CellStyle::default()
+                && block.format.as_ref().is_none_or(NumberFormat::is_general)
+        })
+    }
+
     /// The named styles the cells are in.
     pub fn named_styles(&self) -> &[NamedStyle] {
         &self.named

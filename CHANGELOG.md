@@ -25,6 +25,7 @@ and their files can rely on.
     (a language tag or `auto`) and `office-theme` (`system`, `light` or
     `dark`: File > Office Theme's Use system setting, White and Black),
     `getpivotdata` (`on` or `off`), `formula-bar` (`on` or `off`),
+    `paste-options-button` and `insert-options-button` (`on` or `off`),
     `custom-lists` (the lists of the Custom Lists dialog),
     `user-name` (Options > General > User name),
     `autocorrect-off`, `autocorrect-added` and `autocorrect-removed` (the
@@ -76,6 +77,21 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Added
 
+- A button comes up at cells just pasted, filled by the handle or inserted,
+  as in Excel: Paste Options (Ctrl alone opens it), AutoFill Options and
+  Insert Options, each with the other ways to do it. Alt+Shift+F10 opens
+  whichever shows. Another choice takes the place of what was done, as one
+  step for Undo. Options > Advanced leaves the buttons off, kept as
+  `paste-options-button` and `insert-options-button`.
+- The fill handle and the selection's edge can be dragged with the right
+  button, which ends in Excel's menus: Fill Series, Weekdays, Months, Growth
+  Trend and the rest, and Move Here, Copy Here as Values Only, Link Here,
+  Shift Down and Copy and the rest.
+- The selection dragged by its edge with Shift goes in between other cells,
+  which make room, and with Ctrl too a copy of it does.
+- The cells' menu has Filter (by the cell's value, colour, font colour or
+  icon), Sort (also with the cell's colour, font colour or icon on top),
+  Pick From Drop-down List and Define Name.
 - A long calculation no longer freezes the window, and Esc stops it. After a
   moment the status bar says "Calculating: (8 threads) 35%", as Excel's
   does, and the calculation goes on beside the window, where cells can be
@@ -1008,6 +1024,8 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Rows and columns inserted take the look of the line before them without
+  its borders, as in Excel; they were plain.
 - Copy and Find no longer hold up the window on big sheets. A copy of a
   million cells takes 40 ms where it took 2.5 s: the text for other programs
   is made beside the window and is on the clipboard 0.2 s later, and pasting
@@ -1201,6 +1219,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- The fill handle goes on as Excel's does from a number beside texts (it
+  counts), from a lone time (by the hour), from dates at month ends (at
+  month ends), and from a lone number with Ctrl held (it counts).
 - MMULT gives the error of a cell that is a whole argument, as in
   `=MMULT(A1:B2,H1:H1)` with `#N/A` in H1, before the `#VALUE!` for text in
   the other matrix, as Excel does.

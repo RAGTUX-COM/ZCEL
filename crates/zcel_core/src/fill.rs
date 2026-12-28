@@ -3,15 +3,21 @@
 //!
 //! The source cells along the fill direction are split into runs of the
 //! same kind. Runs of two or more numbers or dates continue their linear
-//! trend, a lone date steps by a day, text ending in a number counts on,
-//! and everything else (including formulas, whose references the caller
-//! adjusts) repeats, except words from a list (the days of the week and the
+//! trend, a lone date steps by a day and a lone time by an hour, a number
+//! beside other cells counts by one, text ending in a number counts on,
+//! and everything else (a number all by itself too, and formulas, whose
+//! references the caller adjusts) repeats, except words from a list (the days of the week and the
 //! months, or custom lists) which step through their list. The whole source
 //! block repeats as a pattern, with each run carrying on from where it left
 //! off in the previous repetition.
 
-use crate::format::{DateSystem, date_serial, serial_to_datetime};
+use crate::format::{DateSystem, NumberFormat, date_serial, serial_to_datetime};
+use crate::series::DateUnit;
 use crate::{CellValue, format_general};
+
+mod kinds;
+
+pub use kinds::{FillKind, FillOffers};
 
 /// A source cell, as autofill sees it.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +31,8 @@ pub enum Seed {
     Number(f64),
     /// A constant number shown as a date.
     Date(f64),
+    /// A constant number shown as a time of day alone.
+    Time(f64),
     /// Text ending in a number, such as `Item 1`, as typed.
     Counted {
         prefix: String,
@@ -37,9 +45,18 @@ pub enum Seed {
 }
 
 impl Seed {
+    /// Classifies a cell from its input, its value and the format it shows
+    /// it in.
+    pub fn shown(input: &str, value: Option<&CellValue>, format: Option<&NumberFormat>) -> Self {
+        match Self::of(input, value, format.is_some_and(NumberFormat::is_date)) {
+            Self::Date(n) if !format.is_some_and(NumberFormat::has_calendar_date) => Self::Time(n),
+            seed => seed,
+        }
+    }
+
     /// Classifies a cell from its input, its value and whether its format
     /// shows a date.
-    pub fn of(input: &str, value: Option<&CellValue>, is_date: bool) -> Self {
+    fn of(input: &str, value: Option<&CellValue>, is_date: bool) -> Self {
         if input.is_empty() {
             return Self::Empty;
         }
@@ -93,11 +110,11 @@ enum Trend {
     /// `a + b·x`.
     Linear { a: f64, b: f64 },
     /// Whole months from a date: the first date's day (or the month's last
-    /// day, if shorter), plus the first date's time of day.
+    /// day, if shorter; or always that), plus the first date's time of day.
     Months {
         year: i64,
         month: i64,
-        day: i64,
+        day: Option<i64>,
         time: f64,
         step: i64,
     },
@@ -111,6 +128,22 @@ enum Trend {
         b: f64,
         width: usize,
     },
+    /// Dates going on by a unit of the calendar, in the 1900 system (see
+    /// [`kinds::date_at`]).
+    Dates {
+        dates: Vec<f64>,
+        monthly: Option<i64>,
+        unit: DateUnit,
+    },
+    /// Names of days `step` weekdays apart, from the one of the day `from`.
+    Weekdays {
+        list: usize,
+        from: f64,
+        step: i64,
+        case: Case,
+    },
+    /// `eᵃ⁺ᵇˣ`.
+    Growth { a: f64, b: f64 },
     /// Entry `start + step·x` of a list, wrapping around, in the case of
     /// the first source cell.
     List {
@@ -247,7 +280,15 @@ impl Series {
             runs.push(Run {
                 start: i,
                 len,
-                trend: trend(&seeds[i..i + len], system, lists),
+                trend: trend(
+                    &seeds[i..i + len],
+                    seeds[..i]
+                        .iter()
+                        .chain(&seeds[i + len..])
+                        .all(|s| *s == Seed::Empty),
+                    system,
+                    lists,
+                ),
             });
             i += len;
         }
@@ -311,6 +352,24 @@ impl Series {
                 _ => Filled::Copy,
             },
             Trend::Linear { a, b } => Filled::Number(round(a + b * x)),
+            Trend::Growth { a, b } => Filled::Number(round((a + b * x).exp())),
+            Trend::Dates {
+                dates,
+                monthly,
+                unit,
+            } => match kinds::date_at(dates, *monthly, *unit, x as i64) {
+                Some(date) => Filled::Number(self.system.from_1900(date)),
+                None => Filled::Copy,
+            },
+            Trend::Weekdays {
+                list,
+                from,
+                step,
+                case,
+            } => {
+                let list = &self.lists[*list];
+                Filled::Text(kinds::weekday_name(list, *from, *step, *case, x as i64))
+            }
             Trend::Values(values) => match usize::try_from(pos).ok().and_then(|i| values.get(i)) {
                 Some(n) => Filled::Number(*n),
                 None => Filled::Empty,
@@ -335,10 +394,8 @@ impl Series {
                 let month = month + step * x as i64;
                 let first = date_serial(*year, month, 1);
                 let days = date_serial(*year, month + 1, 1) - first;
-                Filled::Number(
-                    self.system
-                        .from_1900(first + (*day as f64).min(days) - 1. + time),
-                )
+                let day = day.map_or(days, |day| (day as f64).min(days));
+                Filled::Number(self.system.from_1900(first + day - 1. + time))
             }
             Trend::Count {
                 prefix,
@@ -359,7 +416,9 @@ impl Series {
 /// Whether `next` continues the run that `first` starts.
 fn same_run(first: &Seed, next: &Seed, lists: &[Vec<String>]) -> bool {
     match (first, next) {
-        (Seed::Number(_), Seed::Number(_)) | (Seed::Date(_), Seed::Date(_)) => true,
+        (Seed::Number(_), Seed::Number(_))
+        | (Seed::Date(_), Seed::Date(_))
+        | (Seed::Time(_), Seed::Time(_)) => true,
         (Seed::Counted { prefix: a, .. }, Seed::Counted { prefix: b, .. }) => a == b,
         (Seed::Word(a), Seed::Word(b)) => {
             matches!((list_position(lists, a), list_position(lists, b)),
@@ -369,17 +428,19 @@ fn same_run(first: &Seed, next: &Seed, lists: &[Vec<String>]) -> bool {
     }
 }
 
-fn trend(run: &[Seed], system: DateSystem, lists: &[Vec<String>]) -> Trend {
+fn trend(run: &[Seed], alone: bool, system: DateSystem, lists: &[Vec<String>]) -> Trend {
     let numbers: Vec<f64> = run
         .iter()
         .filter_map(|s| match s {
-            Seed::Number(n) | Seed::Date(n) => Some(*n),
+            Seed::Number(n) | Seed::Date(n) | Seed::Time(n) => Some(*n),
             Seed::Counted { n, .. } => Some(*n as f64),
             _ => None,
         })
         .collect();
     match &run[0] {
-        Seed::Number(_) if run.len() >= 2 => linear(&numbers),
+        Seed::Number(_) if run.len() >= 2 || !alone => linear(&numbers),
+        Seed::Time(t) if run.len() == 1 => Trend::Linear { a: *t, b: 1. / 24. },
+        Seed::Time(_) => linear(&numbers),
         Seed::Date(d) if run.len() == 1 => Trend::Linear { a: *d, b: 1. },
         Seed::Date(_) => months(&numbers, system).unwrap_or_else(|| linear(&numbers)),
         Seed::Counted { prefix, width, .. } => {
@@ -451,7 +512,8 @@ fn linear(ys: &[f64]) -> Trend {
     }
 }
 
-/// Dates on the same day of the month, a constant number of months apart.
+/// Dates on the same day of the month, or all on its last, a constant number
+/// of months apart.
 fn months(dates: &[f64], system: DateSystem) -> Option<Trend> {
     let parts: Vec<_> = dates
         .iter()
@@ -459,16 +521,20 @@ fn months(dates: &[f64], system: DateSystem) -> Option<Trend> {
         .collect::<Option<_>>()?;
     let first = parts[0];
     let index = |p: &crate::format::DateTime| p.year * 12 + i64::from(p.month);
-    let step = index(&parts[1]) - index(&first);
+    let step = index(parts.get(1)?) - index(&first);
+    let last = parts.iter().all(|p| {
+        date_serial(p.year, index(p) - p.year * 12 + 1, 0)
+            == date_serial(p.year, i64::from(p.month), i64::from(p.day))
+    });
     let regular = parts.windows(2).all(|w| {
-        w[1].day == first.day
+        (last || w[1].day == first.day)
             && (w[1].hour, w[1].minute, w[1].second) == (first.hour, first.minute, first.second)
             && index(&w[1]) - index(&w[0]) == step
     });
     (step != 0 && regular).then(|| Trend::Months {
         year: first.year,
         month: i64::from(first.month),
-        day: i64::from(first.day),
+        day: (!last).then(|| i64::from(first.day)),
         time: dates[0] - dates[0].floor(),
         step,
     })
@@ -545,6 +611,26 @@ mod tests {
     #[test]
     fn a_single_number_copies() {
         assert_eq!(fill(vec![num(5.)], 1..4), ["copy 0"; 3]);
+    }
+
+    #[test]
+    fn a_number_beside_other_cells_counts() {
+        assert_eq!(
+            fill(vec![text("a"), num(1.)], 2..6),
+            ["copy 0", "2", "copy 0", "3"]
+        );
+    }
+
+    #[test]
+    fn a_time_steps_by_an_hour() {
+        let time = NumberFormat::new("hh:mm");
+        let nine = CellValue::Number(0.375);
+        let seed = Seed::shown("0.375", Some(&nine), Some(&time));
+        assert_eq!(seed, Seed::Time(0.375));
+        assert_eq!(fill(vec![seed], 3..4), ["0.5"]);
+        let day = NumberFormat::new("yyyy-mm-dd hh:mm");
+        let seed = Seed::shown("0.375", Some(&nine), Some(&day));
+        assert_eq!(seed, Seed::Date(0.375));
     }
 
     #[test]
