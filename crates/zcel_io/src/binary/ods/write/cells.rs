@@ -519,7 +519,17 @@ impl Writer<'_> {
         titles: Option<(u32, u32)>,
         out: &mut String,
     ) -> Vec<Column> {
-        let usual = number(format, "defaultColWidth").unwrap_or_else(|| {
+        // The columns nobody sized are of one width, or some would be read
+        // back as sized.
+        let sized = |n: &Node| is_set(n, "customWidth", false) || is_set(n, "hidden", false);
+        let plain = || {
+            let cols = sheet.root.child("cols")?;
+            cols.all("col")
+                .filter(|n| !sized(n))
+                .find_map(|n| number(n, "width"))
+        };
+        let usual = number(format, "defaultColWidth").or_else(plain);
+        let usual = usual.unwrap_or_else(|| {
             // A few pixels around so many digits, to a multiple of eight.
             let digits = number(format, "baseColWidth").unwrap_or(8.);
             ((digits * 7. + 5.) / 8.).ceil() * 8. / 7.
@@ -569,7 +579,10 @@ impl Writer<'_> {
                 .iter()
                 .find(|(_, l)| (l.first..=l.last).contains(&first))
                 .map(|(n, _)| *n);
-            let width = node.and_then(|n| number(n, "width")).unwrap_or(usual);
+            let width = node
+                .filter(|n| sized(n))
+                .and_then(|n| number(n, "width"))
+                .unwrap_or(usual);
             let format = node.and_then(|n| n.get("style")?.parse().ok()).unwrap_or(0);
             let style = self.styles.column(width, breaks.contains(&first));
             *out += "<table:table-column";
