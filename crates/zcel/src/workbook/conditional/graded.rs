@@ -317,11 +317,10 @@ fn value_text(t: &Threshold, writing: Writing) -> String {
     if !t.kind.has_value() {
         return String::new();
     }
-    match CellValue::parse_input(&t.value) {
-        Some(CellValue::Number(_)) => t.value.clone(),
-        _ if t.value.is_empty() => String::new(),
-        _ => format!("={}", writing.shown(&t.value)),
+    if t.value.is_empty() || super::rule_dialog::is_plain(&t.value) {
+        return t.value.clone();
     }
+    format!("={}", writing.shown(&t.value))
 }
 
 /// The value typed for a threshold of `kind`, as the rule keeps it: a

@@ -51,6 +51,8 @@ pub(super) enum TextTarget {
     Conditional(conditional::Field),
     /// The current field of the New Formatting Rule dialog.
     RuleDialog,
+    /// "Applies to" of a rule in the Rules Manager.
+    RuleRanges,
     /// The Page Setup dialog's current field.
     PageSetup,
     /// The table dialog's field.
@@ -218,6 +220,7 @@ impl Workbook {
             TextTarget::Conditional(conditional::Field::First),
             TextTarget::Conditional(conditional::Field::Second),
             TextTarget::RuleDialog,
+            TextTarget::RuleRanges,
             TextTarget::PageSetup,
             TextTarget::Table,
             TextTarget::Protection,
@@ -273,6 +276,7 @@ impl Workbook {
             TextTarget::Filter(_) => &self.filter_focus,
             TextTarget::Conditional(field) => self.conditional.focus_handle(field),
             TextTarget::RuleDialog => &self.conditional.dialog_focus,
+            TextTarget::RuleRanges => self.conditional.panel_focus(),
             TextTarget::PageSetup => &self.print_ui.focus,
             TextTarget::Table => &self.tables.focus,
             TextTarget::Protection => &self.protection.focus,
@@ -327,6 +331,7 @@ impl Workbook {
                 .map(|m| m.buffer_ref()),
             TextTarget::Conditional(field) => Some(self.conditional.buffer_ref(field)),
             TextTarget::RuleDialog => self.conditional.dialog_buffer_ref(),
+            TextTarget::RuleRanges => self.conditional.panel_buffer_ref(),
             TextTarget::PageSetup => self.print_ui.dialog.as_ref().and_then(|d| d.buffer_ref()),
             TextTarget::Table => self.tables.buffer_ref(),
             TextTarget::Protection => self.protection.buffer_ref(),
@@ -434,6 +439,11 @@ impl Workbook {
                 }
             }
             TextTarget::Conditional(field) => f(self.conditional.buffer(field)),
+            TextTarget::RuleRanges => {
+                if let Some(b) = self.conditional.panel_buffer() {
+                    f(b);
+                }
+            }
             TextTarget::RuleDialog => {
                 if let Some(b) = self.conditional.dialog_buffer() {
                     f(b);

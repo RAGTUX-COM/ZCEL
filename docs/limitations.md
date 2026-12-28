@@ -1523,14 +1523,13 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     names and open the dialog they are changed in; nothing is typed in
     the ribbon. Group Field can be pressed on any field and says when it
     has no dates or numbers, where Excel disables it.
-  - *Conditional formatting.* The Rules Manager lists the rules of the
-    sheet shown; it cannot show another sheet's or the selection's.
-    Apply is disabled: every change is made at once, and Close does not
-    take it back (Undo does). While New Rule or Edit Rule has its dialog
+  - *Conditional formatting.* In the Rules Manager a wrong "Applies to"
+    is said and stays to be mended, where Excel quietly puts the old one
+    back. Move Up and Move Down go past the rules of the sheet that the
+    list leaves out. While New Rule or Edit Rule has its dialog
     open the manager is hidden, where Excel leaves it behind the
     dialog. Duplicate Rule puts the copy just before the rule copied,
-    which was not checked against Excel. The
-    range a rule applies to is shown and not edited. The Stop If True
+    which was not checked against Excel. The Stop If True
     box carries its words in each row.
 - **Screen readers.** The window, its menus, dialogs and the cells on
   screen are read through the platform's accessibility interface,

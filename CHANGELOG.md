@@ -87,6 +87,10 @@ ordinary code changes meet the optimised build before a tag.
 - The Name Manager shows each name's value, filters the list by scope,
   errors and tables, lists the tables' names, and changes what a name
   refers to in the box under the list.
+- The Conditional Formatting Rules Manager lists the rules of the
+  selection, of this sheet or of another, changes the cells a rule applies
+  to in its row, and keeps every change until OK or Apply. Cancel leaves
+  the workbook as it was.
 - A save asks before it goes over a file another program has written since
   zcel read or saved it, with Excel's choices: save a copy, or overwrite
   the changes. zcel looks as the save begins and again just before the
@@ -1197,6 +1201,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A conditional formatting rule that compares with a division such as
+  `=3/4/2024` was shown without its `=` in Edit Rule, and OK made it a
+  date.
 - New Name no longer goes over a name that is there already without a
   word; it says so and leaves the name as it was, as Excel does.
 - Format Cells opens the Custom list on the cell's own code, and the

@@ -9627,9 +9627,17 @@ dialog to do what Excel does in one.
   format chosen from a cell. Test: Excel's `Find` with
   `SearchFormat`. Files: `zcel/src/workbook/find.rs`, the search in
   `zcel_core`.
-- **S** E3. Rules Manager: "Applies to" changed in place, the rules of
+- **S** ~~E3. Rules Manager: "Applies to" changed in place, the rules of
   the selection or another sheet, Apply. Test: a rule's range changed,
-  saved, read by Excel. Files: `zcel/src/workbook/conditional.rs`.
+  saved, read by Excel. Files: `zcel/src/workbook/conditional.rs`.~~
+  Done 2026-12-28: `zcel/src/workbook/conditional/manager.rs` over
+  `zcel/src/state/rule_manager.rs`, where every change is made in a copy
+  of the rules that OK and Apply put into the workbook as one step. The
+  dialog opens on the rules of the selection, as Excel's does. A rule
+  given other cells has its formulas rewritten as Excel rewrites them. A
+  rule of plain division, `=3/4/2024`, keeps its `=` in Edit Rule, where
+  OK turned it into a date. Held by the tests of both files and by
+  `zcel_io/tests/conditional_ranges.rs`, whose files Excel read.
 - **S** E4. Validation messages of several lines, and "Apply these
   changes to all other cells with the same settings". Test: a message
   with a line break read by Excel. Files:

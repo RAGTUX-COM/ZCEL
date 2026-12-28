@@ -98,18 +98,30 @@ impl Workbook {
     ) {
         let mut d = RuleDialog::new(kind, style);
         d.field = d.fields().first().copied();
-        d.anchor = self.new_rule_anchor();
+        // From the Rules Manager, for what is selected on the sheet whose
+        // rules it lists.
+        let manager = self.conditional.panel.as_ref();
+        let sheet = manager.map_or(self.state.sheet(), |m| m.sheet);
+        if !self.settle_rule_ranges(cx) {
+            return;
+        }
+        d.anchor = self.new_rule_anchor(self.state.ranges_for_rule(sheet));
         self.open_rule_dialog(d, window, cx);
     }
 
-    /// Opens the dialog on the rule at `index` of the sheet's: Edit Rule.
+    /// Opens the dialog on the rule at `index` of those the Rules Manager
+    /// lists: Edit Rule.
     pub(in crate::workbook::conditional) fn edit_rule_dialog(
         &mut self,
         index: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rule = self.state.conditional_rules().get(index);
+        if !self.settle_rule_ranges(cx) {
+            return;
+        }
+        let manager = self.conditional.panel.as_ref();
+        let rule = manager.and_then(|m| m.draft.rules(m.sheet).get(index));
         let dialog = rule.and_then(|r| {
             let anchor = r.anchor();
             let mut d = RuleDialog::of(r, index, self.rule_writing(anchor))?;
@@ -147,7 +159,7 @@ impl Workbook {
         let Some(d) = self.conditional.dialog.take() else {
             return;
         };
-        if self.conditional.panel {
+        if self.conditional.panel.is_some() {
             self.dialog_keys.hold(d.held);
             window.focus(&self.conditional.panel_focus, cx);
         } else {
@@ -157,8 +169,8 @@ impl Workbook {
         cx.notify();
     }
 
-    /// OK: makes the rule for the selection, or changes the rule edited,
-    /// as one step of Undo. An entry that will not do is said and its
+    /// OK: makes the rule for the selection, as one step of Undo, or hands
+    /// it or the rule edited to the Rules Manager. An entry that will not do is said and its
     /// field entered.
     fn confirm_rule_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = &mut self.conditional.dialog else {
@@ -178,21 +190,35 @@ impl Workbook {
             }
         };
         let (editing, stop) = (d.editing, d.stops());
-        let mut made = Ok(());
-        self.apply(cx, |s| {
-            made = match editing {
-                Some(index) => s.replace_conditional_rule(index, rule, format, stop),
-                None => s.add_conditional_rule(rule, format, stop),
-            };
-        });
-        match made {
-            Ok(()) => {
-                // A new rule is the first of the sheet's.
-                if editing.is_none() && self.conditional.panel {
-                    self.conditional.selected = Some(0);
-                }
-                self.close_rule_dialog(window, cx);
+        let made = match self.conditional.panel.take() {
+            None => {
+                let mut made = Ok(());
+                self.apply(cx, |s| made = s.add_conditional_rule(rule, format, stop));
+                made
             }
+            // The Rules Manager puts it into the workbook.
+            Some(mut manager) => {
+                let sheet = manager.sheet;
+                let was = editing.and_then(|i| manager.draft.rules(sheet).get(i));
+                let ranges = match was {
+                    Some(was) => was.ranges.clone(),
+                    None => self.state.ranges_for_rule(sheet),
+                };
+                let made = self.state.made_rule(was, ranges, rule, format, stop);
+                let made = made.map(|rule| match editing {
+                    Some(index) => manager.draft.replace(sheet, index, rule),
+                    // A new rule is the first of the sheet's.
+                    None => {
+                        manager.draft.insert(sheet, 0, rule);
+                        manager.selected = Some(0);
+                    }
+                });
+                self.conditional.panel = Some(manager);
+                made
+            }
+        };
+        match made {
+            Ok(()) => self.close_rule_dialog(window, cx),
             Err(said) => {
                 if let Some(d) = &mut self.conditional.dialog {
                     d.error = Some(said);

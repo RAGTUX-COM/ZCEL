@@ -121,6 +121,14 @@ fn cases() -> Vec<Case> {
             boxes: &[("Value", FORMULA), ("Second value", FORMULA)],
         },
         Case {
+            name: "Rules Manager",
+            open: vec![
+                Grid(|s| rule(s, Rule::Duplicates { unique: false })),
+                act(conditional::ManageRules),
+            ],
+            boxes: &[("Applies to", FORMULA)],
+        },
+        Case {
             name: "New Formatting Rule, icons",
             open: vec![act(conditional::MoreIconSetRules)],
             boxes: &[("Value 1", FORMULA), ("Value 2", FORMULA)],
@@ -634,6 +642,10 @@ fn what_was_picked_is_taken_by_ok(cx: &mut TestAppContext) {
                 try_pick(&wb, vcx, "C4").unwrap();
             }
             keys(vcx, "enter");
+            // The Rules Manager has it then, and Apply puts it in.
+            if name.contains("Rule") {
+                keys(vcx, "alt-a");
+            }
             let want = match name.contains("numbers") || name.contains("Rule") {
                 true => want.split(':').next().unwrap(),
                 false => want,

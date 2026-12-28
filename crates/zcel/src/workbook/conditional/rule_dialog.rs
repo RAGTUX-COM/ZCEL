@@ -11,8 +11,8 @@ mod view;
 use gpui::ElementId;
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
-    CellRef, CellValue, Color, Comparison, ConditionalRule, DataBar, DateSystem, IconSet,
-    IconStyle, Rule, ScalePoint, StylePatch, TextBuffer, TextMatch, Threshold, TimePeriod,
+    CellRef, Color, Comparison, ConditionalRule, DataBar, DateSystem, IconSet, IconStyle, Rule,
+    ScalePoint, StylePatch, TextBuffer, TextMatch, Threshold, TimePeriod,
 };
 
 use super::comparand;
@@ -590,10 +590,22 @@ fn shown(formula: &str, writing: Writing) -> String {
     if let Some(inner) = formula.strip_prefix('"').and_then(|f| f.strip_suffix('"')) {
         return inner.replace("\"\"", "\"");
     }
-    match CellValue::parse_input(formula) {
-        Some(CellValue::Number(_) | CellValue::Bool(_)) => formula.to_owned(),
-        _ => format!("={}", writing.shown(formula)),
+    if is_plain(formula) {
+        return formula.to_owned();
     }
+    format!("={}", writing.shown(formula))
+}
+
+/// Whether `formula` is a number or a boolean by itself. One that would
+/// read as something else when typed without its `=` is not: `3/4/2024`
+/// divides, and is a date without it.
+pub(super) fn is_plain(formula: &str) -> bool {
+    let number = formula.strip_suffix('%').unwrap_or(formula);
+    let digits = number.contains(|c: char| c.is_ascii_digit());
+    (digits && number.parse::<f64>().is_ok())
+        || ["TRUE", "FALSE"]
+            .iter()
+            .any(|b| formula.eq_ignore_ascii_case(b))
 }
 
 #[cfg(test)]

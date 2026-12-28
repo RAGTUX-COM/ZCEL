@@ -23,6 +23,7 @@ mod functions;
 mod group;
 mod justify;
 mod keys;
+mod rule_manager;
 mod scenarios;
 mod series;
 mod solver;
@@ -98,6 +99,7 @@ use names::NameStep;
 pub use navigation::{NavRow, SheetLists};
 pub use range_pick::{BoxStyle, Home, Picked, RangePick, Reach, Writing};
 pub use repeat::Again;
+pub use rule_manager::RuleDraft;
 
 mod edit_ranges;
 mod excess;

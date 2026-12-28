@@ -98,7 +98,7 @@ do something.
 | Create New Theme Colors | same | same | same | |
 | Create New Theme Fonts | same | same | same | No sample. |
 | New Formatting Rule | same | same | corrected | Alt+E, T, V do not reach the description's first, type and value controls. |
-| Conditional Formatting Rules Manager | same | same | same | "Show formatting rules for" is disabled. |
+| Conditional Formatting Rules Manager | same | same | same | "Show formatting rules for", "Applies to" and Apply came on 2026-12-28, measured in Excel. |
 | Custom Lists | same | not read | not read | Excel shows it as a page of a tab strip that told Active Accessibility nothing more. |
 | Format Cells | same | Number page same | same | The other pages were compared on 2026-12-14. |
 | Name Manager | same | same | same | The Value column, the Filter menu and the box under the list came on 2026-12-28, measured in Excel. |
