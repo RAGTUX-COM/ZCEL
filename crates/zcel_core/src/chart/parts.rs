@@ -335,7 +335,15 @@ impl Part {
         }
     }
 
-    /// The index of the series it is of, or a part of.
+    /// The index of the point it is of.
+    pub fn point(self) -> Option<u32> {
+        match self {
+            Self::Point { point, .. } | Self::DataLabel { point, .. } => Some(point),
+            _ => None,
+        }
+    }
+
+    /// The series it is of, by its index.
     pub fn series(self) -> Option<u32> {
         match self {
             Self::Series(series)
@@ -490,6 +498,24 @@ impl Chart {
             let n = plot.series.iter().position(|s| s.index == index)?;
             Some((p, n))
         })
+    }
+
+    /// Whether the title `part` of an axis lies above or below the plot,
+    /// and not up beside it.
+    pub fn lies_level(&self, part: Part) -> bool {
+        let Part::AxisTitle(n) = part else {
+            return false;
+        };
+        let bars = |p: &super::Plot| {
+            matches!(
+                p.kind,
+                PlotKind::Bar {
+                    horizontal: true,
+                    ..
+                }
+            )
+        };
+        matches!(n % 4, 1 | 2) == self.plots.first().is_some_and(bars)
     }
 
     /// The series of `index`.

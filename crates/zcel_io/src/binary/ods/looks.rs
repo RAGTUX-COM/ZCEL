@@ -161,6 +161,11 @@ const AUTOMATIC: usize = 1;
 pub(super) struct Looks {
     styles: [HashMap<String, Node>; 2],
     data: [HashMap<String, Node>; 2],
+    /// Gradients, dashes, arrowheads and the like, by their elements and
+    /// names.
+    drawn: HashMap<String, Node>,
+    /// The styles of lists, by their names.
+    lists: [HashMap<String, Node>; 2],
     /// Font families by the name styles give them, and their kind.
     faces: HashMap<String, (String, u8)>,
     base: Option<Look>,
@@ -217,6 +222,16 @@ impl Looks {
                     let key = key(family, name);
                     self.styles[space].insert(key, node);
                 }
+                "draw:gradient" | "draw:hatch" | "draw:fill-image" | "draw:stroke-dash" => {
+                    if let Some(name) = node.get("draw:name") {
+                        self.drawn.insert(key(&node.tag.name, name), node);
+                    }
+                }
+                "text:list-style" => {
+                    if let Some(name) = node.get("style:name") {
+                        self.lists[space].insert(name.to_owned(), node);
+                    }
+                }
                 kind if kind.starts_with("number:") => {
                     if let Some(name) = node.get("style:name") {
                         self.data[space].insert(name.to_owned(), node);
@@ -269,6 +284,37 @@ impl Looks {
         name: &str,
     ) -> Option<&str> {
         self.style(family, style?)?.child(group)?.get(name)
+    }
+
+    /// The style `name` of a family among the automatic or the named ones;
+    /// that without a name is what the others of its family start from.
+    pub(super) fn node(&self, automatic: bool, family: &str, name: &str) -> Option<&Node> {
+        self.styles[usize::from(automatic)].get(&key(family, name))
+    }
+
+    pub(super) fn is_automatic(&self, family: &str, name: &str) -> bool {
+        self.styles[AUTOMATIC].contains_key(&key(family, name))
+    }
+
+    /// The gradient, dash or the like `name`.
+    pub(super) fn drawn(&self, kind: &str, name: &str) -> Option<&Node> {
+        self.drawn.get(&key(kind, name))
+    }
+
+    /// What a list of the style `name` has at a level, counted from 1.
+    pub(super) fn list_level(&self, name: &str, level: u32) -> Option<&Node> {
+        let list = self.lists[AUTOMATIC]
+            .get(name)
+            .or_else(|| self.lists[NAMED].get(name))?;
+        // No list has more of them.
+        let mut levels = list.nodes().take(10);
+        levels.find(|n| n.tag.count("text:level") == level)
+    }
+
+    /// The font family that styles call `name`.
+    pub(super) fn face(&self, name: &str) -> String {
+        let known = self.faces.get(name).map(|(family, _)| family);
+        known.map_or_else(|| family_name(name), Clone::clone)
     }
 
     pub(super) fn master_page(&self, sheet_style: Option<&str>) -> Option<&str> {
@@ -907,7 +953,7 @@ fn key(family: &str, name: &str) -> String {
 }
 
 /// A family as styles write it: the first of a list, without quotes.
-fn family_name(text: &str) -> String {
+pub(super) fn family_name(text: &str) -> String {
     let first = text.split(',').next().unwrap_or_default().trim();
     first.trim_matches(['\'', '"']).to_owned()
 }

@@ -358,7 +358,7 @@ fn circular(state: &GridState) -> Vec<(zcel_core::SheetId, zcel_core::CellRef, S
 }
 
 /// Every element of Add Chart Element's menu.
-const CHART_ELEMENTS: [ChartElement; 53] = {
+const CHART_ELEMENTS: [ChartElement; 54] = {
     use ChartElement::{
         Axis, AxisTitle, DataLabels, ErrorBars, Gridlines, Legend, Lines, MinorGridlines, Title,
         Trendline, UpDownBars,
@@ -377,6 +377,7 @@ const CHART_ELEMENTS: [ChartElement; 53] = {
         MinorGridlines(AxisPart::SecondaryValue),
         DataLabels(None),
         DataLabels(Some(Shown)),
+        DataLabels(Some(LabelChoice::Callout)),
         DataLabels(Some(At(LabelPos::Center))),
         DataLabels(Some(At(LabelPos::InsideEnd))),
         DataLabels(Some(At(LabelPos::InsideBase))),

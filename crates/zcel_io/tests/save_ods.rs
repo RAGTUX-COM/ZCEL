@@ -4,7 +4,7 @@
 mod saved;
 
 use saved::{Alike, fixture, part, saved};
-use zcel_core::{Book, CellRange, CellRef, StylePatch};
+use zcel_core::{Book, CellRange, CellRef, Hyperlink, StylePatch};
 
 /// A formula without the quotes sheets' names may do without, and with the
 /// newer names of functions, which Excel reads their older ones as.
@@ -362,10 +362,9 @@ fn each_thing_left_out_has_its_words() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.ods");
     for (name, what) in [
-        ("excel-oracle/pictures.xlsx", "the backgrounds of sheets"),
         (
             "excel-oracle/picture-colors.xlsx",
-            "how pictures are turned, recolored, outlined and given effects",
+            "effects of pictures, the forms they are cut to and some recoloring",
         ),
         (
             "excel-oracle/header-picture.xlsx",
@@ -510,8 +509,46 @@ fn small_things_left_out_are_named() {
         "the company and the manager in the properties",
         "that the summaries of an outline are above or left of it",
         "the tips of links",
-        "links of cells that are empty",
     ] {
         assert!(left_out.contains(&what), "{what}: {left_out:?}");
     }
+}
+
+/// Cells that are empty have their links too, one over many as one.
+#[test]
+fn links_of_empty_cells_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut book = Book::new();
+    let s = book.first_sheet();
+    book.set_input(s, CellRef::new(0, 0), "words").unwrap();
+    for ((from, end), to) in [
+        (((0, 0), (0, 0)), "https://example.com/a"),
+        (((1, 1), (1, 1)), "https://example.com/b"),
+        (((3, 2), (8, 4)), "https://example.com/c"),
+    ] {
+        let [from, end] = [from, end].map(|(row, col)| CellRef::new(row, col));
+        book.set_hyperlink(s, CellRange::new(from, end), Hyperlink::to(to));
+    }
+    let again = zcel_io::load(&saved(&book, dir.path(), "a.ods")).unwrap();
+    assert_eq!(again.report.summary(), None);
+    let links = |book: &Book| {
+        let s = book.first_sheet();
+        let mut all: Vec<_> = book
+            .hyperlinks(s)
+            .iter()
+            .map(|(range, link)| (format!("{range:?}"), link.target.address()))
+            .collect();
+        all.sort();
+        all
+    };
+    assert_eq!(links(&again.book), links(&book));
+
+    // Excel would make a million links of a column's.
+    let column = CellRange::new(CellRef::new(0, 6), CellRef::new(1_048_575, 6));
+    book.set_hyperlink(s, column, Hyperlink::to("https://example.com/d"));
+    let path = dir.path().join("b.ods");
+    let made = zcel_io::prepare_with(&book, s, &path, None, zcel_io::SaveOptions::default());
+    let left_out = made.unwrap().left_out().to_vec();
+    assert_eq!(left_out, ["links on very many empty cells"]);
+    assert_eq!(again.book.get(s, CellRef::new(1, 1)), None);
 }

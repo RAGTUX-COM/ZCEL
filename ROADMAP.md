@@ -5964,9 +5964,14 @@ found") come back from zcel's save with nothing dropped, and
   finds the books alike in every part zcel writes, as they were for 92
   more, Excel's own resaves of the corpus, but for what is left;
   `binary/` holds unit tests of the tokens and one of damaged files.
-  Left: PivotTables and slicers, connections, drawing form controls
-  (they are only in the VML, which a save keeps), custom views, a remembered
-  sort, checkboxes in cells, phonetic guides, the accounts of protected
+  Done 2026-12-27: PivotTables and their caches, by `binary/xlsb/pivots.rs`.
+  Slicers and timelines since the same day (`binary/xlsb/slicers.rs`),
+  scenarios and remembered sorts too (`binary/xlsb/sorts.rs`).
+  Phonetic guides, custom views and what Consolidate remembers as well
+  (`binary/xlsb/views.rs`, `sorts.rs`).
+  Left: connections, drawing form controls
+  (they are only in the VML, which a save keeps),
+  checkboxes in cells, the accounts of protected
   ranges.
 - **L** ~~`.xls` (BIFF8 in a compound file; shares the compound-file reader
   with the item above).~~ Done 2026-12-24 but for drawings and tables:
@@ -6056,10 +6061,11 @@ found") come back from zcel's save with nothing dropped, and
   repeated is kept as runs and written out up to about three million cells
   (`MAX_REPEATED`), where Excel fills all 32 million of a test file in
   six seconds; past that zcel says that cells were left out. Left: links
-  to other files (the values stay), shapes, text boxes and form controls,
+  to other files (the values stay), form controls,
   PivotTables, tracked changes, what-if tables
   (`MULTIPLE.OPERATIONS`; the values stay), macros, passwords of
   protection, files with a password to open.
+  Shapes and text boxes: done 2026-12-27, see "Saving as `.ods`" below.
 - **M** ~~Files whose lists of parts are damaged, and what recovery leaves
   out.~~ Done 2026-12-27: `zcel_io/src/package/mend.rs` works out
   `[Content_Types].xml`, `_rels/.rels` and `xl/_rels/workbook.xml.rels`
@@ -7503,7 +7509,7 @@ and every chart element Excel can add can be added.
   and the layouts of columns, lines and pies are written as in Excel's
   own charts (`make-chart-elements.ps1`), and Excel 365 opens
   `chart-elements-changed` (`write_files_for_excel`) without repair.
-  Left: the Format pane, data callouts, and in some layouts the label of
+  Left: the Format pane, and in some layouts the label of
   the last point and a hidden axis line (`docs/limitations.md`).
 - **L** ~~Waterfall, funnel, histogram, Pareto, box and whisker: the
   `chartex` parts read and written, each kind laid out (bins, totals,
@@ -7639,12 +7645,12 @@ and every chart element Excel can add can be added.
   `='My Data'!$B:$B` as Excel's does, and the dialog comes back on the
   chart's sheet. `a_range_is_picked_on_another_sheet_and_as_whole_lines`
   holds it.
-- **L** Parts of a chart selected and formatted as in Excel: a click on
+- **L** ~~Parts of a chart selected and formatted as in Excel: a click on
   the selected chart picks the part under it, the Chart Elements box of
   the Format tab lists them, and Shape Fill, Shape Outline and Home's
   font commands format the one selected. Done when each format is
   written into that part of the chart's file as Excel writes it and
-  Excel reads it back. Done 2026-12-25 but for what is left below: every part
+  Excel reads it back.~~ Done 2026-12-27, the first of it 2026-12-25: every part
   a chart is drawn with has an identity and Excel's name for it
   (`chart/parts.rs`: `Part`, `Parts`; the names were read from Excel's
   own Chart Elements box by `tools/oracle/windows/chart-part-names.ps1`),
@@ -7743,9 +7749,35 @@ and every chart element Excel can add can be added.
   open first, as from Excel's Format Selection; the Size launcher selects
   the chart area; overlay of a title is not in the pane, because it is not
   in Excel's (Add Chart Element has it); a bound's Auto button is a check
-  box. Left: what `docs/limitations.md` says the pane shows and leaves off,
-  of which effects, transparency, the angle and explosion of a pie, the
-  markers of a line and labels that say something of their own matter most.
+  box.
+  What the pane had off, 2026-12-27: markers (kind, size, fill, border), the
+  angle and explosion of a pie, transparency, gradients, labels with words
+  of their own and from cells, turned text, the type of a category axis,
+  shadows and glows, and Data Callout in Add Chart Element.
+  `zcel_io/tests/chart_part_looks.rs` holds 40 looks against charts Excel
+  set them on (`chart-part-looks.xlsx`, `make-chart-part-looks.ps1`): drawn
+  alike, written alike and read back alike. Excel 365, hidden, opened the
+  file zcel wrote (`ZCEL_ORACLE_DIR`, then `-Check`) and read all 40 as of
+  its own.
+  New in the model: `chart/dates.rs` (an axis of dates has a place for each
+  day, month or year), `LabelPiece`, `Cast`, `Fade`, `MarkerEdit`. Before
+  that the work on dragging, the remaining formats and the pane was
+  reviewed; what was found is held by `zcel_io/tests/chart_part_kept.rs`
+  (labels of their own following the others, a format changed twice between
+  saves, numbers of a crafted file past any chart). Decisions, all
+  reversible: the explosion set on a pie takes the place of those of its
+  slices; the words of a label and the range of labels are typed in the
+  pane, since zcel does not edit text on the chart; an axis left to the
+  data is one of dates when its cells are; the places are months
+  when no two dates are nearer than 28 days, and years from 365. Left: what
+  `docs/limitations.md` says the pane leaves off, of which soft edges, inner shadows, pictures and
+  patterns, and the units of an axis of dates matter most.
+  Axes of dates were compared with 150 charts Excel 365 drew, 2026-12-27:
+  `zcel_io/tests/chart_dates.rs` holds the labels and columns of 23 of them
+  (`make-chart-dates.ps1`). How Excel picks labels was worked out from
+  sweeps of lengths, widths, fonts and formats and is written down at
+  `Dates::marked`. Left of it: dates under a data table and in 3-D, labels
+  on more lines, and Axis position.
 - **M** ~~What the second review of the charts found and left: claimed
   points, integer overflow, secondary axes, 100% stacked axes, very many
   pieces in piles.~~ Done 2026-12-25, each after a probe of Excel 365.
@@ -8644,7 +8676,51 @@ under "Not planned" with its reason.
   said before saving: PivotTables, slicers and timelines, data
   connections, scenarios, custom views, remembered sorts, embedded
   objects, links to other programs, pictures and data types in cells,
-  phonetic guides, sheets of macros and dialogs.
+  phonetic guides, sheets of macros and dialogs. Done 2026-12-27:
+  PivotTables with their caches and records, formulas of fields and items
+  and charts, read and written. zcel's reading of 403 files Excel saved in
+  both formats is alike in both but for three, of which Excel itself kept
+  other things in each; Excel opened zcel's `.xlsb` of the 403 without
+  repair, and over COM read the fields, items, options and values of a
+  sample of them as in the `.xlsx`, before and after a refresh
+  (`tests/xlsb_pivots.rs`, `make-xlsb-pivots.ps1`). Decided: a table with
+  anything the writer does not know is left out whole and named, since
+  Excel repairs what it cannot follow. Slicers and timelines with their
+  styles are read and written too, 9 workbooks alike in both directions,
+  and over COM as in the `.xlsx`; those of a table that is left out go
+  with it, out of the drawing too (`tests/xlsb_slicers.rs`). Scenarios
+  and remembered sorts are written in the records Excel writes, byte for
+  byte (`tests/xlsb_sorts.rs`, `make-xlsb-sorts.ps1`). Left: PivotTables
+  of a cube or a Data Model, the Data Model's own connections but for those
+  to cells, and the sort the AutoFilter of a sheet remembers, which zcel's
+  `.xlsx` loses as well. Read a second time the same day, and
+  fixed: records nested without end overflowed the stack; names a
+  formula lists, records several caches share and caches and sheets the
+  workbook names over and over are read once or come out of a room of the
+  whole file; a scenario without a comment was lost; a PivotChart whose
+  table has a `!` in its name became a plain one without a word. Of
+  scenarios, Excel cuts values after 255 letters and refuses more than 32
+  cells, in `.xlsx` too; it takes names and comments of any length.
+  Phonetic guides of cells, notes and sheets, custom views of worksheets
+  and chart sheets, and what a sheet remembers of Data > Consolidate,
+  which was lost without a word, are read and written since the same day
+  (`tests/xlsb_sheets.rs`, `make-xlsb-sheets.ps1`), alike from both
+  formats Excel saved, and Excel says the same of what zcel wrote. Excel
+  itself reads from the wrong bit whether a consolidation is linked; zcel
+  sets both, so that Excel gets it right. Opening the `.xlsb` and the
+  `.xlsx` of the same 987 workbooks in Excel and comparing the values it
+  shows found two more faults, both fixed: the mark of a text that a filter
+  compares by order was missing, so Excel filtered PivotTables wrongly
+  when it refreshed them, and it took no value of a data table that was
+  not written as a formula's result is. Data connections of databases,
+  web pages and texts, query tables and the PivotTables of a connection
+  are read and written since then too (`make-xlsb-connections.ps1`), alike
+  from both formats, and as Excel saves them again. The numbers the format
+  has for code pages of a text are in no specification; they were read
+  from what Excel saves for each. Decided: a connection of which something
+  is not known is left out whole and named, with the query tables and
+  PivotTables that hang on it. Excel drops the guides of notes
+  when it opens a file of either format.
 - **L** ~~Saving as `.ods`. Done when Excel opens zcel's `.ods` of the
   corpus without repair.~~ Done 2026-12-24: `binary/ods/write.rs` and
   the files under it write the format from the same package, in the
@@ -8654,7 +8730,7 @@ under "Not planned" with its reason.
   lists what does not come back. The 500,000 cells take 5.9 s and no
   more memory than an `.xlsx`. Decided: saving in place asks each time,
   in Excel's words; Save As asks only when something is left out, and
-  says what. Left, and mostly beyond Excel's own `.ods` too: shapes,
+  says what. Left, and mostly beyond Excel's own `.ods` too:
   form controls, PivotTables, sparklines, links to other files, macros
   and the rest listed in `docs/limitations.md`; LibreOffice shows
   `#NAME?` for a name of another sheet used in a formula. Reviewed
@@ -8669,8 +8745,46 @@ under "Not planned" with its reason.
   refill; the `.xlsb` holds `fileSharing`, the workbook's flags and what a
   name is besides its formula, in the records Excel 365 writes
   (`tests/save_xlsb.rs`); a chart series reading a name is written in the
-  `.ods` with its cells or its values; the questions name the rest. Left:
-  phonetic guides in notes of an `.xlsb` are not named.
+  `.ods` with its cells or its values; the questions name the rest.
+  Phonetic guides in notes of an `.xlsb` are kept since 2026-12-27.
+  Shapes and pictures: done 2026-12-27. `ods/write/shapes.rs` writes
+  shapes, text boxes, connectors, groups and the looks of pictures;
+  `ods/shapes.rs` and `ods/outline.rs` read them. Excel 365 was asked
+  first what it keeps of its own `.ods`: all of these but the links of
+  shapes, their glows and the like, vertical text and hidden shapes, and
+  every preset but the rectangle comes back to it as a freeform. zcel says
+  which preset a shape is, in LibreOffice's words (`ooxml-star5`), beside
+  the path Excel draws, so that a file of zcel's has its presets again.
+  The formulas of paths are worked out once, for the size the shape has.
+  Excel opened zcel's files of 13 fixtures with shapes, WordArt, equations
+  and pictures, and files made again of Excel's, without repair.
+  Decided: a gradient's strength is read and written as its transparency,
+  as Excel does and the standard does not; where a file is LibreOffice's,
+  zcel reads what Excel passes over (gradients of several colours, blurred
+  shadows, hatches, hidden shapes, sizes of arrowheads). Tests:
+  `ods_shapes.rs` compares the shapes of `shapes.xlsx` and the
+  pictures of `pictures.xlsx` with what comes back from zcel's `.ods` and
+  from Excel's (`make-ods-drawings.ps1`), reads shapes written in
+  LibreOffice's way by hand, and files made to ask for more than there is.
+  Links on empty cells and pictures behind a sheet's cells are written
+  and read too; Excel reads the first and writes the second, so each has
+  its form. Decided: what Excel's own `.ods` does not hold stays out and
+  named: screen tips, pictures in headers, the company and the manager,
+  split panes, patterns and gradients of cells, links of shapes.
+  LibreOffice itself was not at hand to open zcel's files. Left: shapes
+  that LibreOffice has and Excel does not are freeforms; the text on a
+  line.
+  A second reading, 2026-12-27, held the reader to LibreOffice's published
+  source, since the program was not at hand. Fixed: what LibreOffice says in
+  words of its own (whole paths with arcs, paths shaded lighter or darker,
+  boxes for parts of a path, hidden shapes) was passed over, as were the
+  cells a drawing sizes with; ellipses that end at an angle ended a little
+  off. The writer gives end cells, puts what does not move with the cells
+  into `table:shapes`, and names what it leaves out. Excel does not read end
+  cells; it does read `table:shapes`. Its reading of a path stops the
+  sheet's drawings at a command it does not know, so zcel keeps shades and
+  arcs out of `draw:enhanced-path`. Excel leaves out a pie without a second
+  axis, which every pie of zcel's was.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.

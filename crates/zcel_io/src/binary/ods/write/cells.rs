@@ -19,6 +19,10 @@ use crate::Error;
 use crate::archive::Archive;
 use crate::cells::unescape_excel;
 
+/// The empty cells of a file that get their links: Excel makes one link
+/// for each, and stands still over those of a whole column.
+const MAX_LINKED: u32 = 50_000;
+
 /// The workbook's texts.
 #[derive(Default)]
 pub(super) struct Strings {
@@ -174,16 +178,20 @@ struct Empty {
     count: u32,
     more: String,
     covered: bool,
+    /// The link each has, whole.
+    link: String,
 }
 
 impl Empty {
-    fn put(&mut self, out: &mut String, count: u32, more: String, covered: bool) {
-        if self.count > 0 && (self.covered != covered || self.more != more) {
+    fn put(&mut self, out: &mut String, count: u32, more: String, covered: bool, link: String) {
+        let alike = self.covered == covered && self.more == more && self.link == link;
+        if self.count > 0 && !alike {
             self.flush(out);
         }
         self.count += count;
         self.more = more;
         self.covered = covered;
+        self.link = link;
     }
 
     fn flush(&mut self, out: &mut String) {
@@ -200,7 +208,11 @@ impl Empty {
             out.push_str(&attr("table:number-columns-repeated", self.count));
         }
         out.push_str(&self.more);
-        out.push_str("/>");
+        if self.link.is_empty() {
+            out.push_str("/>");
+        } else {
+            let _ = write!(out, ">{}</table:{name}>", self.link);
+        }
         self.count = 0;
     }
 }
@@ -351,8 +363,16 @@ impl Writer<'_> {
             hrefs.push(href);
         }
         self.notes(sheet, &mut extras);
-        for (cell, frame) in self.drawings(sheet) {
+        let drawings = self.drawings(sheet);
+        for (cell, frame) in drawings.in_cells {
             extras.entry(cell).or_default().frames += &frame;
+        }
+        if !drawings.on_sheet.is_empty() {
+            let _ = write!(
+                body.text,
+                "<table:shapes>{}</table:shapes>",
+                drawings.on_sheet
+            );
         }
         list.sort_by_key(|(rect, _)| rect[0]);
 
@@ -484,7 +504,14 @@ impl Writer<'_> {
     }
 
     fn sheet_style(&mut self, sheet: &Sheet) -> String {
-        let master = self.pages.master(&sheet.root);
+        let picture = sheet.root.child("picture").and_then(|p| p.get("r:id"));
+        let background = picture
+            .and_then(|id| sheet.links.get(id))
+            .and_then(|link| self.objects.picture(&link.target));
+        if picture.is_some() && background.is_none() {
+            self.lost.add("some pictures");
+        }
+        let master = self.pages.master(&sheet.root, background.as_deref());
         let view = sheet
             .root
             .child("sheetViews")
@@ -747,22 +774,24 @@ impl Writer<'_> {
                 more += &attr("table:number-columns-spanned", columns);
                 more += &attr("table:number-rows-spanned", rows);
             }
-            let (value, inside) = match cell {
+            let (value, mut inside) = match cell {
                 Some(cell) => {
                     let link = link.map(|l| grid.links[l].clone());
                     self.value(grid, cell, (at, first), format, link.as_deref())
                 }
                 None => Default::default(),
             };
-            if link.is_some() && inside.is_empty() && !covered {
-                self.lost.add("links of cells that are empty");
-            }
-            if value.is_empty()
+            let is_empty = value.is_empty() && inside.is_empty();
+            if let Some(place) = link
                 && inside.is_empty()
-                && extra.note.is_empty()
-                && extra.frames.is_empty()
+                && !covered
+                && self.may_link(count.saturating_mul(end - first))
             {
-                empty.put(out, end - first, more, covered);
+                let href = attr("xlink:href", &grid.links[place]);
+                inside = format!(r#"<text:p><text:a{href} xlink:type="simple"/></text:p>"#);
+            }
+            if is_empty && extra.note.is_empty() && extra.frames.is_empty() {
+                empty.put(out, end - first, more, covered, inside);
                 continue;
             }
             empty.flush(out);
@@ -779,12 +808,23 @@ impl Writer<'_> {
         }
         // Every row has a cell, whatever is in it.
         if edges.len() == 1 {
-            empty.put(out, MAX_COLS, String::new(), false);
+            empty.put(out, MAX_COLS, String::new(), false, String::new());
         } else if let Some(last) = edges.last().filter(|l| **l < MAX_COLS) {
-            empty.put(out, MAX_COLS - last, String::new(), false);
+            empty.put(out, MAX_COLS - last, String::new(), false, String::new());
         }
         empty.flush(out);
         *out += "</table:table-row>";
+    }
+
+    /// If `count` more empty cells may have links.
+    fn may_link(&mut self, count: u32) -> bool {
+        let all = self.linked.saturating_add(count);
+        if all > MAX_LINKED {
+            self.lost.add("links on very many empty cells");
+            return false;
+        }
+        self.linked = all;
+        true
     }
 
     /// The number of the conditions of cells the rules `set` are for.
