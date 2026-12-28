@@ -1026,6 +1026,35 @@ pub(crate) fn map_prefixes(src: &str, f: &dyn Fn(&str) -> Option<String>) -> Str
     out
 }
 
+/// Formula text with the names it uses called as `f` says, which is given
+/// the sheet written before a name, if any, and the name. Functions defined
+/// as names, which are called, are among them.
+pub(crate) fn map_names(src: &str, f: &dyn Fn(Option<&str>, &str) -> Option<String>) -> String {
+    let tokens = rewrite_tokens(src);
+    let mut out = String::with_capacity(src.len());
+    let mut copied = 0;
+    for (i, (token, start, end)) in tokens.iter().enumerate() {
+        let Token::Ident(name) = token else {
+            continue;
+        };
+        let called = matches!(tokens.get(i + 1), Some((Token::LParen, _, _)));
+        if called && super::functions::is_function(&name.to_ascii_uppercase()) {
+            continue;
+        }
+        let prefix = match i.checked_sub(1).map(|before| &tokens[before].0) {
+            Some(Token::Sheet(sheet)) => Some(sheet.as_str()),
+            _ => None,
+        };
+        if let Some(new) = f(prefix, name) {
+            out.push_str(&src[copied..*start]);
+            out.push_str(&new);
+            copied = *end;
+        }
+    }
+    out.push_str(&src[copied..]);
+    out
+}
+
 /// Rewrites references to sheet `old` (matched case-insensitively): with
 /// `Some(new)` they name the renamed sheet; with `None` the sheet was
 /// deleted and each reference to it becomes `#REF!`. Text the parser

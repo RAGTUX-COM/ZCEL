@@ -574,3 +574,156 @@ fn undoing_a_link_keeps_the_one_a_save_brought() {
     book.restore_links(&was);
     assert_eq!(book.external_books().len(), 1);
 }
+
+/// Brings sheet A of `from` with `Rate` called `Rate_2`.
+fn bring_renamed(to: &mut Book, from: &Book) -> SheetsCopied {
+    let parts = HashMap::new();
+    let rename = NameChoice::Rename("Rate_2".to_owned());
+    let names = HashMap::from([("rate".to_owned(), rename)]);
+    let a = sheet(from, "A");
+    to.bring_sheets(&arrival(from, &names, &parts), &[a], 0)
+        .unwrap()
+}
+
+/// `=Area(2)` on A, whose LAMBDA reads a name of a cell of B, which is 3.
+fn lambdas() -> Book {
+    let mut book = three();
+    set(&mut book, "B", &[("A1", "3")]);
+    for (name, formula) in [
+        ("Rate", "B!$A$1"),
+        ("Area", "LAMBDA(x,x*Rate)"),
+        ("Far", "LAMBDA(x,x*B!$A$1)"),
+    ] {
+        book.define_name(name, None, formula).unwrap();
+    }
+    set(&mut book, "A", &[("D1", "=Area(2)"), ("D2", "=Far(2)")]);
+    assert_eq!(value(&book, "A", "D1"), "6");
+    book
+}
+
+#[test]
+fn a_function_defined_as_a_name_brings_what_it_reads() {
+    let from = lambdas();
+    let mut to = Book::new();
+    bring(&mut to, &from, &["A"]);
+    assert_eq!(to.name_formula("Rate", None), Some("'[src.xlsx]B'!$A$1"));
+    assert_eq!(value(&to, "A", "D1"), "6");
+    assert_eq!(value(&to, "A", "D2"), "6");
+}
+
+/// Two functions of the same text differ where the names they read do.
+#[test]
+fn a_function_that_reads_another_name_there_is_another() {
+    let mut from = lambdas();
+    let mut to = Book::new();
+    to.define_name("Rate", None, "7").unwrap();
+    to.define_name("Area", None, "LAMBDA(x,x*Rate)").unwrap();
+    let a = sheet(&from, "A");
+    let mut clashes = to.name_clashes(&from, &[a]);
+    clashes.sort();
+    assert_eq!(clashes, ["Area", "Rate"]);
+    let choice = |new: &str| NameChoice::Rename(new.to_owned());
+    let names = HashMap::from([
+        ("rate".to_owned(), choice("Rate_2")),
+        ("area".to_owned(), choice("Area_2")),
+    ]);
+    let parts = HashMap::new();
+    to.bring_sheets(&arrival(&from, &names, &parts), &[a], 0)
+        .unwrap();
+    assert_eq!(input(&to, "A", "D1"), "=Area_2(2)");
+    assert_eq!(value(&to, "A", "D1"), "6");
+    // Where all they read is alike, so are they.
+    from.define_name("Rate", None, "7").unwrap();
+    let mut same = Book::new();
+    same.define_name("Rate", None, "7").unwrap();
+    same.define_name("Area", None, "LAMBDA(x,x*Rate)").unwrap();
+    assert!(same.name_clashes(&from, &[a]).is_empty());
+}
+
+#[test]
+fn a_sheets_own_name_is_not_renamed_with_the_books() {
+    let mut from = three();
+    let a = sheet(&from, "A");
+    from.define_name("Rate", None, "3").unwrap();
+    from.define_name("Rate", Some(a), "5").unwrap();
+    from.define_name("Twice", None, "Rate*2").unwrap();
+    set(&mut from, "A", &[("D1", "=Rate"), ("D2", "=Twice")]);
+    let mut to = Book::new();
+    to.define_name("Rate", None, "7").unwrap();
+    bring_renamed(&mut to, &from);
+    assert_eq!(value(&to, "A", "D1"), "5");
+    // The workbook's names read each other.
+    assert_eq!(to.name_formula("Twice", None), Some("Rate_2*2"));
+    assert_eq!(to.name_formula("Rate_2", None), Some("3"));
+}
+
+#[test]
+fn sparklines_bring_the_names_they_read() {
+    let mut from = three();
+    from.define_name("Line", None, "B!$A$1:$A$3").unwrap();
+    let a = sheet(&from, "A");
+    let mut group = SparklineGroup::new(SparklineKind::Line);
+    group.sparklines = vec![Sparkline {
+        formula: "Line".to_owned(),
+        at: at("G1"),
+    }];
+    from.set_sparkline_groups(a, vec![group]);
+    let mut to = Book::new();
+    bring(&mut to, &from, &["A"]);
+    assert!(to.name_formula("Line", None).is_some());
+}
+
+/// A new name for one table is not the name another came with.
+#[test]
+fn tables_keep_apart_from_those_that_come_with_them() {
+    let mut from = Book::new();
+    let one = from.first_sheet();
+    from.rename_sheet(one, "A").unwrap();
+    let table = |book: &mut Book, name: &str, cells: &str, id: u32| {
+        let column = TableColumn {
+            name: "H".to_owned(),
+            ..TableColumn::default()
+        };
+        let mut table = Table::new(book.first_sheet(), name, range(cells), vec![column]);
+        table.id = id;
+        book.add_table(table).unwrap();
+    };
+    set(
+        &mut from,
+        "A",
+        &[("A1", "H"), ("A2", "3"), ("C1", "H"), ("C2", "40")],
+    );
+    table(&mut from, "Tax", "A1:A2", 1);
+    table(&mut from, "Tax_2", "C1:C2", 2);
+    set(
+        &mut from,
+        "A",
+        &[("E1", "=SUM(Tax[H])"), ("E2", "=SUM(Tax_2[H])")],
+    );
+    let mut to = Book::new();
+    set(&mut to, "Sheet1", &[("A1", "H"), ("A2", "500")]);
+    table(&mut to, "Tax", "A1:A2", 1);
+    bring(&mut to, &from, &["A"]);
+    assert_eq!(value(&to, "A", "E1"), "3");
+    assert_eq!(value(&to, "A", "E2"), "40");
+}
+
+/// Excel's options for this are the program's, and so go along.
+#[test]
+fn a_new_book_goes_round_circles_as_the_first_does() {
+    let mut from = three();
+    from.set_calc_settings(CalcSettings {
+        iterative: true,
+        max_iterations: 100,
+        max_change: 0.0001,
+        ..CalcSettings::default()
+    });
+    set(&mut from, "A", &[("D1", "=D1/2+1")]);
+    assert!(value(&from, "A", "D1").starts_with('2') || value(&from, "A", "D1").starts_with("1.9"));
+    let (names, parts) = (HashMap::new(), HashMap::new());
+    let a = sheet(&from, "A");
+    let (book, _) = Book::of_sheets(&arrival(&from, &names, &parts), &[a]).unwrap();
+    assert_eq!(book.calc_settings(), from.calc_settings());
+    assert!(book.circular_references().is_empty());
+    assert_ne!(value(&book, "A", "D1"), "0");
+}

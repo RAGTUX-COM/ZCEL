@@ -62,7 +62,7 @@ pub use parse::{
     without_implicit,
 };
 pub(crate) use parse::{
-    follow_lines, looks_like_reference, map_prefixes, replace_names, sheet_prefix,
+    follow_lines, looks_like_reference, map_names, map_prefixes, replace_names, sheet_prefix,
 };
 pub use r1c1::{A1Text, RefStyle, from_r1c1, to_r1c1};
 pub(crate) use reference_arguments::check_references;

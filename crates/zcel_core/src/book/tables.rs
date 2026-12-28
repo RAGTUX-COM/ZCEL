@@ -352,7 +352,15 @@ impl Book {
                     // `Tax5` would be a cell.
                     ["", "_"].map(|sep| format!("{}{sep}{n}", table.name))
                 }))
-                .find(|n| super::valid_table_name(n) && self.table_name_free(n, None))
+                .enumerate()
+                .find(|(i, n)| {
+                    // A new one is none that is still to come either.
+                    let own = own_names && *i == 0;
+                    super::valid_table_name(n)
+                        && self.table_name_free(n, None)
+                        && (own || from.table_name_free(n, None))
+                })
+                .map(|(_, n)| n)
                 .expect("some number is free");
             renames.push((std::mem::replace(&mut table.name, name.clone()), name));
             table.display_name.clone_from(&table.name);

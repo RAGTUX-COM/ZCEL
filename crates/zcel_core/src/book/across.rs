@@ -185,7 +185,31 @@ struct Rewrite<'a> {
     table: Option<Tables<'a>>,
     /// Tables and names with others.
     tables: Vec<(String, String)>,
-    names: Vec<(String, String)>,
+    names: Renames<'a>,
+}
+
+/// Names called otherwise where a sheet goes, by the sheet they belong to or
+/// `None` for the workbook's.
+struct Renames<'a> {
+    from: &'a Book,
+    names: Vec<(Option<SheetId>, String, String)>,
+}
+
+impl Renames<'_> {
+    /// What stands for `name` in a formula on `on`, written alone or after
+    /// the sheet `prefix`. A sheet's own name comes before the workbook's.
+    fn new_name(&self, on: SheetId, prefix: Option<&str>, name: &str) -> Option<String> {
+        let on = match prefix {
+            Some(sheet) => self.from.sheet_by_name(sheet)?,
+            None => on,
+        };
+        let mut own = self.from.names().iter();
+        let scope = own.any(|n| n.scope() == Some(on) && same(n.name(), name));
+        let scope = scope.then_some(on);
+        let mut names = self.names.iter();
+        let found = names.find(|(s, old, _)| *s == scope && same(old, name));
+        found.map(|(_, _, new)| new.clone())
+    }
 }
 
 impl Rewrite<'_> {
@@ -202,11 +226,9 @@ impl Rewrite<'_> {
         for (old, new) in &self.tables {
             out = renamed(&out, old, new);
         }
-        if !self.names.is_empty() {
-            out = formula::replace_names(&out, |name| {
-                let mut names = self.names.iter();
-                let found = names.find(|(old, _)| old.eq_ignore_ascii_case(name));
-                found.map(|(_, new)| new.clone())
+        if !self.names.names.is_empty() {
+            out = formula::map_names(&out, &|prefix, name| {
+                self.names.new_name(at.sheet, prefix, name)
             });
         }
         formula::map_prefixes(&out, &*self.prefix)
@@ -315,6 +337,16 @@ const LEFT_SPARKLINES: &str = "sparklines of a sheet left behind";
 const LEFT_LINKED: &str = "objects linked to other files";
 const LEFT_SLICERS: &str = "slicers and timelines of tables left behind";
 
+/// The names a formula uses, in lower case.
+fn names_in(src: &str) -> Vec<String> {
+    let found = std::cell::RefCell::new(Vec::new());
+    formula::map_names(src, &|_, name| {
+        found.borrow_mut().push(name.to_lowercase());
+        None
+    });
+    found.into_inner()
+}
+
 /// Whether two names of sheets are the same to Excel.
 fn same(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
@@ -390,6 +422,9 @@ impl Book {
     ) -> Result<(Self, SheetsCopied), SheetError> {
         let from = arrival.from;
         let mut book = Self::new();
+        // Excel has these for all workbooks. Where circles are gone round in
+        // the one, they are not to be faults in the other.
+        book.set_calc_settings(from.calc_settings());
         book.set_theme(from.theme().clone());
         book.set_date_system(from.date_system());
         let normal = from.named_styles().iter().filter(|s| s.builtin == Some(0));
@@ -430,15 +465,25 @@ impl Book {
             });
             a == b && !a.contains('!') && !reads_it.get()
         };
-        from.names_to_bring(sheets)
-            .into_iter()
-            .filter(|n| n.scope.is_none())
-            .filter(|n| {
-                self.name_formula(&n.name, None)
-                    .is_some_and(|own| !alike(&n.formula, own))
-            })
-            .map(|n| n.name)
-            .collect()
+        let mut alikes: Vec<NewName> = Vec::new();
+        let mut clashes: Vec<String> = Vec::new();
+        let names = from.names_to_bring(sheets).into_iter();
+        for name in names.filter(|n| n.scope.is_none()) {
+            match self.name_formula(&name.name, None) {
+                Some(own) if alike(&name.formula, own) => alikes.push(name),
+                Some(_) => clashes.push(name.name),
+                None => {}
+            }
+        }
+        // One of the same text means something else where a name in it does.
+        let mut seen = 0;
+        while seen < clashes.len() {
+            let other = clashes[seen].clone();
+            seen += 1;
+            let reads = |n: &mut NewName| names_in(&n.formula).iter().any(|r| same(r, &other));
+            clashes.extend(alikes.extract_if(.., reads).map(|n| n.name));
+        }
+        clashes
     }
 
     /// The names that go with sheets to another workbook: their own, and of
@@ -449,14 +494,7 @@ impl Book {
         // Names formulas use, and names those use in turn.
         let mut used: HashSet<String> = HashSet::new();
         let mut next: Vec<String> = Vec::new();
-        let note = |src: &str, next: &mut Vec<String>| {
-            let found = std::cell::RefCell::new(Vec::new());
-            formula::replace_names(src, |name| {
-                found.borrow_mut().push(name.to_lowercase());
-                None
-            });
-            next.append(&mut found.into_inner());
-        };
+        let note = |src: &str, next: &mut Vec<String>| next.extend(names_in(src));
         if !self.names.is_empty() {
             for data in self.sheets.iter().filter(|s| sheets.contains(&s.id)) {
                 for (_, cell) in data.grid.cells.iter() {
@@ -476,13 +514,22 @@ impl Book {
                     formulas.into_iter().for_each(|f| note(f, &mut next));
                 }
                 let texts = std::cell::RefCell::new(Vec::new());
+                let text = |f: &str| {
+                    texts.borrow_mut().push(f.to_owned());
+                    f.to_owned()
+                };
                 for drawing in grid.drawings.iter() {
-                    let _ = drawing.kind.with_formulas(&|f| {
-                        texts.borrow_mut().push(f.to_owned());
-                        f.to_owned()
-                    });
+                    let _ = drawing.kind.with_formulas(&text);
                 }
+                let _ = sparklines::rewritten(&grid.sparklines, &text, &mut |_| false);
                 texts.into_inner().iter().for_each(|f| note(f, &mut next));
+            }
+        }
+        // What stands for no cells goes whether it is used or not, and with
+        // it what it reads.
+        for name in self.names() {
+            if !name.formula().contains('!') || name.scope().is_some_and(|s| sheets.contains(&s)) {
+                note(name.formula(), &mut next);
             }
         }
         while let Some(name) = next.pop() {
@@ -643,7 +690,12 @@ impl Book {
             .collect();
         // Names come first, for what they are called the formulas say.
         let (new_names, name_renames) = self.plan_names(from, &placed, far);
-        let renamed = name_renames.clone();
+        let mut renamed: Vec<(String, String)> = Vec::new();
+        for (_, old, new) in &name_renames {
+            if !renamed.iter().any(|(_, n)| n == new) {
+                renamed.push((old.clone(), new.clone()));
+            }
+        }
         let rewrite = Rewrite {
             prefix: Box::new(|text| match far {
                 None => own_place(text, &own),
@@ -661,14 +713,18 @@ impl Book {
                 left
             }),
             tables: renames.iter().filter(|(a, b)| a != b).cloned().collect(),
-            names: name_renames,
+            names: Renames {
+                from,
+                names: name_renames,
+            },
         };
         let new_names = new_names
             .into_iter()
             .map(|mut name| {
-                let on = name.scope.or(placed.first().map(|p| p.1));
+                // The workbook's names read no sheet's own.
+                let was = placed.iter().find(|p| Some(p.1) == name.scope);
                 let at = Addr {
-                    sheet: on.unwrap_or(SheetId(0)),
+                    sheet: was.map_or(SheetId(u32::MAX), |p| p.0),
                     at: CellRef::new(0, 0),
                 };
                 name.formula = rewrite.text(&name.formula, at);
@@ -910,9 +966,9 @@ impl Book {
         from: &Book,
         placed: &[(SheetId, SheetId)],
         far: Option<&Arrival<'_>>,
-    ) -> (Vec<NewName>, Vec<(String, String)>) {
+    ) -> (Vec<NewName>, Vec<(Option<SheetId>, String, String)>) {
         let new_of = |old: SheetId| placed.iter().find(|p| p.0 == old).map(|p| p.1);
-        let mut renames: Vec<(String, String)> = Vec::new();
+        let mut renames: Vec<(Option<SheetId>, String, String)> = Vec::new();
         let mut out: Vec<NewName> = Vec::new();
         match far {
             None => {
@@ -949,9 +1005,7 @@ impl Book {
                     // for a name of one sheet.
                     if self.tables.iter().any(|t| same(&t.name, &name.name)) {
                         let new = self.free_name(from, &name.name);
-                        if !renames.iter().any(|(old, _)| same(old, &name.name)) {
-                            renames.push((name.name.clone(), new.clone()));
-                        }
+                        renames.push((name.scope, name.name.clone(), new.clone()));
                         name.name = new;
                     }
                     if let Some(scope) = name.scope {
@@ -962,7 +1016,7 @@ impl Book {
                     if clashes.contains(&name.name) {
                         match far.names.get(&name.name.to_lowercase()) {
                             Some(NameChoice::Rename(new)) => {
-                                renames.push((name.name.clone(), new.clone()));
+                                renames.push((None, name.name.clone(), new.clone()));
                                 name.name.clone_from(new);
                             }
                             _ => continue,
@@ -1346,7 +1400,10 @@ impl Book {
                 linked_table(&from, sref, at, path, &there)
             })),
             tables: Vec::new(),
-            names: Vec::new(),
+            names: Renames {
+                from: &from,
+                names: Vec::new(),
+            },
         };
         let mut undo = SheetsUndo {
             added: Vec::new(),
