@@ -956,6 +956,19 @@ fn what_shapes_leave_behind_is_named() {
     assert_eq!(shade.paths[0].fill, PathFill::Darken);
 }
 
+/// Excel has no more links on a sheet than 65,530.
+#[test]
+fn links_past_excels_last_are_named() {
+    let link = r##"</table:table-cell><table:table-cell><text:p><text:a xlink:href="#A1"> </text:a></text:p>"##;
+    let row = format!(
+        "{}</table:table-cell></table:table-row><table:table-row><table:table-cell>",
+        link.repeat(1000)
+    );
+    let (book, said) = load("", "", &row.repeat(66));
+    assert!(said.contains("Some links"), "{said}");
+    assert_eq!(book.hyperlinks(book.first_sheet()).len(), 65_530);
+}
+
 /// Files that ask for more than there is: groups in groups, a style of
 /// shapes and their text said once and used any number of times, shapes
 /// far off their cells, and styles that are their own parents.

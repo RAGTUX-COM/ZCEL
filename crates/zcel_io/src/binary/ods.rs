@@ -55,6 +55,9 @@ const XML: &str = "application/vnd.openxmlformats-officedocument.";
 /// seventeen thousand million of them; this is about three million.
 const MAX_REPEATED: usize = 128 << 20;
 
+/// The most links a sheet has, as in Excel.
+const MAX_LINKS: usize = 65_530;
+
 /// The most columns looked at for all rows together: a file can have a
 /// million rows of one element each over sixteen thousand columns.
 const MAX_STEPS: u64 = 400_000_000;
@@ -1146,6 +1149,11 @@ impl Converter {
     }
 
     fn link(&mut self, sheet: &mut Sheet, href: &str, text: &str, cells: String) {
+        if sheet.link_count == MAX_LINKS {
+            self.lost.add("some links");
+            return;
+        }
+        sheet.link_count += 1;
         let mut out = format!(r#"<hyperlink ref="{cells}""#);
         if let Some(place) = href.strip_prefix('#') {
             // A place in the file, or a name.
@@ -1155,7 +1163,6 @@ impl Converter {
             };
             let _ = write!(out, r#" location="{}""#, text_value(&place));
         } else {
-            sheet.link_count += 1;
             let n = sheet.link_count;
             // Paths count from inside the file, as if it were a folder.
             let target = href.strip_prefix("../").unwrap_or(href);
