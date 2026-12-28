@@ -3225,9 +3225,6 @@ impl GridState {
             if self.refusal_count() != refusals {
                 return true;
             }
-            // A table beside the cell grows over it.
-            self.after_table_edit(sheet, at);
-            self.extend_formulas(sheet, at);
             self.entered(at, true);
         }
         if !patch.is_empty() {
@@ -3247,6 +3244,11 @@ impl GridState {
             }
         }
         if changes {
+            // A table beside the cell grows over it, and a table's column
+            // follows a formula, as steps of their own.
+            if !self.after_table_edit(sheet, at) {
+                self.extend_formulas(sheet, at);
+            }
             self.link_typed_address(sheet, at, &text);
         }
         true

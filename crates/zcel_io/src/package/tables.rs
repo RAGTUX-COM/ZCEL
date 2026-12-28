@@ -70,7 +70,7 @@ fn as_saved(book: &Book, table: &Table) -> Table {
             .or_else(|| t.columns[i].calculated_formula.clone());
         let totals = (t.totals_rows > 0).then(|| book.totals_cell(table, i));
         let c = &mut t.columns[i];
-        c.calculated_formula = calculated;
+        c.calculated_formula = calculated.map(|f| book.tables_to_file(&f));
         if let Some(totals) = totals {
             c.totals_label = None;
             c.totals_function = None;
@@ -81,7 +81,7 @@ fn as_saved(book: &Book, table: &Table) -> Table {
                 TotalsCell::Function(f) => c.totals_function = Some(f.file_name().into()),
                 TotalsCell::Custom(f) => {
                     c.totals_function = Some("custom".into());
-                    c.totals_formula = Some(f);
+                    c.totals_formula = Some(book.tables_to_file(&f));
                 }
             }
         }

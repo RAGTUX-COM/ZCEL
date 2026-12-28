@@ -596,11 +596,20 @@ impl GridState {
             .map(|t| t.name.clone())
             .ok_or(TableError::NoSuchTable.message())?;
         let new_name = new_name.trim().to_owned();
+        let undo_len = self.undo.len();
+        let mut names = Vec::new();
         self.change_tables(false, |book, _| {
-            let (t, inputs) = book.plan_rename(&name, &new_name)?;
-            book.replace_table(&name, t)?;
-            Ok(inputs)
-        })
+            let plan = book.plan_rename(&name, &new_name)?;
+            book.replace_table(&name, plan.table)?;
+            names = plan.names;
+            Ok(plan.inputs)
+        })?;
+        for (name, scope, definition) in names {
+            // It was a valid definition under the table's old name.
+            let _ = self.define_name(&name, scope, &definition);
+        }
+        self.merge_changes_since(undo_len);
+        Ok(())
     }
 
     /// Turns the active cell's table back into cells that look as they
@@ -663,54 +672,89 @@ impl GridState {
         Ok(())
     }
 
-    /// After `at` was typed into: a table it is next to grows over it, or
-    /// a formula in an empty table column fills the column. Either joins
-    /// the typing's undo step.
-    pub(super) fn after_table_edit(&mut self, sheet: SheetId, at: CellRef) {
+    /// After `at` was typed into: a table it is next to grows over it, and
+    /// a formula in a table's column fills the column where Excel fills it
+    /// (see [`Book::plan_calculated_columns`]). Each is a step of its own,
+    /// so that Undo takes back the fill first, then the growth, and the
+    /// entry last, as in Excel. Says whether a table changed.
+    pub(super) fn after_table_edit(&mut self, sheet: SheetId, at: CellRef) -> bool {
         // Tables on a protected sheet stay as they are.
         if self.book.active_protection(sheet).is_some() {
-            return;
+            return false;
         }
-        let (grow, fill) = (self.autocorrect.grow_tables, self.autocorrect.fill_columns);
-        let plan = grow
-            .then(|| self.book.plan_growth(sheet, at))
-            .flatten()
-            .or_else(|| fill.then(|| self.book.plan_calculated_column(sheet, at))?);
-        if let Some((table, inputs)) = plan {
-            self.grow_in_last_step(sheet, table, inputs);
+        let growth = self.autocorrect.grow_tables;
+        let growth = growth.then(|| self.book.plan_growth(sheet, at)).flatten();
+        if self.tables_follow(sheet, CellRange::single(at), growth) {
+            return true;
         }
+        if let Some(table) = self.book.plan_column_exception(sheet, at) {
+            let before = self.tables_undo();
+            let name = table.name.clone();
+            if self.book.replace_table(&name, table).is_ok()
+                && let Some(change) = self.undo.last_mut()
+                && change.data.is_none()
+            {
+                change.data = Some(DataStep::Tables(Box::new(before)));
+            }
+        }
+        false
     }
 
     /// After a paste landed on `dest`: a table it is under or beside grows
-    /// over it, joining the paste's undo step.
+    /// over it, and columns follow the formulas pasted into them, each as
+    /// [`GridState::after_table_edit`] has it.
     pub(super) fn after_table_paste(&mut self, dest: CellRange) {
         let sheet = self.sheet;
         if self.book.active_protection(sheet).is_some() {
             return;
         }
-        if let Some((table, inputs)) = self.book.plan_paste_growth(sheet, dest) {
-            self.grow_in_last_step(sheet, table, inputs);
-        }
+        let growth = self.book.plan_paste_growth(sheet, dest);
+        self.tables_follow(sheet, dest, growth);
     }
 
-    /// Puts `table` in place and writes `inputs`, as part of the last undo
-    /// step.
-    fn grow_in_last_step(&mut self, sheet: SheetId, table: Table, inputs: Vec<(CellRef, String)>) {
+    /// Takes the steps that follow an entry or a paste in `cells`: the
+    /// table grown as `growth` has it, then its columns filled. Says
+    /// whether there were any.
+    fn tables_follow(
+        &mut self,
+        sheet: SheetId,
+        cells: CellRange,
+        growth: Option<(Table, Vec<(CellRef, String)>)>,
+    ) -> bool {
+        // A formula put under a column stays the one of its row, as in
+        // Excel; only one beside the table makes a column.
+        let under = growth.as_ref().is_some_and(|(t, _)| {
+            let was = self.book.table_named(&t.name);
+            was.is_some_and(|was| was.range.end.row < t.range.end.row)
+        });
+        let grown = growth.is_some();
+        if let Some((table, inputs)) = growth {
+            self.push_table_step(sheet, table, inputs);
+        }
+        let fill = self.autocorrect.fill_columns && !under;
+        let fill = fill.then(|| self.book.plan_calculated_columns(sheet, cells));
+        let Some((table, inputs)) = fill.flatten() else {
+            return grown;
+        };
+        self.push_table_step(sheet, table, inputs);
+        true
+    }
+
+    /// Puts `table` in place and writes `inputs`, as an undo step.
+    fn push_table_step(&mut self, sheet: SheetId, table: Table, inputs: Vec<(CellRef, String)>) {
         let before = self.tables_undo();
         let name = table.name.clone();
         if self.book.replace_table(&name, table).is_err() {
             return;
         }
         let edits: Vec<_> = inputs.into_iter().map(|(c, i)| (sheet, c, i)).collect();
-        let mut inverse = self.book.apply(&edits);
+        let edits = self.book.apply(&edits);
         self.revision += 1;
-        if let Some(change) = self.undo.last_mut() {
-            inverse.append(&mut change.edits);
-            change.edits = inverse;
-            if change.data.is_none() {
-                change.data = Some(DataStep::Tables(Box::new(before)));
-            }
-        }
+        self.push_change(Change {
+            edits,
+            data: Some(DataStep::Tables(Box::new(before))),
+            ..Change::at(self.view())
+        });
     }
 }
 
@@ -878,7 +922,7 @@ mod tests {
             s.book.table_named("Table1").unwrap().range,
             range("B2", "D6")
         );
-        assert_eq!(s.display(at("D2")).as_deref(), Some("Column3"));
+        assert_eq!(s.display(at("D2")).as_deref(), Some("Column1"));
         // A formula in a column with something else in it stays put.
         s.select(at("D4"), false);
         s.type_text("=[@Score]*2");
@@ -900,17 +944,23 @@ mod tests {
         s.undo();
         s.undo();
         assert_eq!(s.input(at("D3")).as_deref(), Some("x"));
+        // The formula, then the column that joined; its value stays.
+        s.undo();
         s.undo();
         assert_eq!(
             s.book.table_named("Table1").unwrap().range,
             range("B2", "C6")
         );
         assert_eq!(s.input(at("D2")), None);
+        assert_eq!(s.input(at("D3")).as_deref(), Some("x"));
+        s.undo();
         s.undo();
         assert_eq!(
             s.book.table_named("Table1").unwrap().range,
             range("B2", "C5")
         );
+        assert_eq!(s.input(at("B6")).as_deref(), Some("owl"));
+        s.undo();
         assert_eq!(s.input(at("B6")), None);
     }
 
@@ -962,6 +1012,130 @@ mod tests {
         s.insert_table(range("B2", "C5"), true).unwrap();
         s.select(at("B3"), false);
         s
+    }
+
+    fn enter(s: &mut GridState, cell: &str, text: &str) {
+        s.select(at(cell), false);
+        s.type_text(text);
+        s.confirm(true);
+    }
+
+    fn cells(s: &GridState, col: &str) -> [String; 3] {
+        [3, 4, 5].map(|row| {
+            let input = s.input(at(&format!("{col}{row}")));
+            input.unwrap_or_default().into_owned()
+        })
+    }
+
+    /// The steps Excel 365 took back one by one (its Undo button, by
+    /// tools/oracle/windows/calculated-columns.ps1): the fill, the growth
+    /// of the table, the entry.
+    #[test]
+    fn undo_takes_back_the_fill_then_the_growth_then_the_entry() {
+        let mut s = table_with(&[]);
+        let steps = s.undo_len();
+        enter(&mut s, "D4", "=C4*2");
+        assert_eq!(cells(&s, "D"), ["=C3*2", "=C4*2", "=C5*2"]);
+        assert_eq!(s.undo_len(), steps + 3);
+        s.undo();
+        assert_eq!(cells(&s, "D"), ["", "=C4*2", ""]);
+        assert_eq!(table_range(&s, "Table1"), range("B2", "D5"));
+        s.undo();
+        assert_eq!(cells(&s, "D"), ["", "=C4*2", ""]);
+        assert_eq!(table_range(&s, "Table1"), range("B2", "C5"));
+        assert_eq!(s.input(at("D2")), None);
+        s.undo();
+        assert_eq!(cells(&s, "D"), ["", "", ""]);
+        for _ in 0..3 {
+            s.redo();
+        }
+        assert_eq!(cells(&s, "D"), ["=C3*2", "=C4*2", "=C5*2"]);
+        assert_eq!(table_range(&s, "Table1"), range("B2", "D5"));
+
+        // A changed formula fills the column again.
+        enter(&mut s, "D5", "=C5*3");
+        assert_eq!(cells(&s, "D"), ["=C3*3", "=C4*3", "=C5*3"]);
+        s.undo();
+        assert_eq!(cells(&s, "D"), ["=C3*2", "=C4*2", "=C5*3"]);
+        // After the fill is taken back the cell is an exception: another
+        // changed fills nothing, a row added gets the column's formula.
+        enter(&mut s, "D3", "=C3*4");
+        assert_eq!(cells(&s, "D"), ["=C3*4", "=C4*2", "=C5*3"]);
+        enter(&mut s, "B6", "owl");
+        assert_eq!(s.input(at("D6")).as_deref(), Some("=C6*2"));
+        // Beside another cell of the new column nothing is filled.
+        let mut s = table_with(&[]);
+        s.set_cell(at("D5"), "x").unwrap();
+        enter(&mut s, "D3", "=C3*2");
+        assert_eq!(cells(&s, "D"), ["=C3*2", "", "x"]);
+        // A formula of its own under the table stays in its row.
+        let mut s = table_with(&[]);
+        enter(&mut s, "D3", "=C3*2");
+        enter(&mut s, "D6", "=C6*9");
+        assert_eq!(cells(&s, "D"), ["=C3*2", "=C4*2", "=C5*2"]);
+        assert_eq!(s.input(at("D6")).as_deref(), Some("=C6*9"));
+    }
+
+    #[test]
+    fn a_pasted_formula_fills_its_column_and_ctrl_enter_over_several_does_not() {
+        let mut s = table_with(&[("F3", "=E3*5")]);
+        enter(&mut s, "D3", "=C3*2");
+        s.select(at("F3"), false);
+        s.copy(false);
+        s.select(at("D4"), false);
+        s.paste(None);
+        assert_eq!(cells(&s, "D"), ["=C3*5", "=C4*5", "=C5*5"]);
+        s.undo();
+        assert_eq!(cells(&s, "D"), ["=C3*2", "=C4*5", "=C5*2"]);
+        s.undo();
+        assert_eq!(cells(&s, "D"), ["=C3*2", "=C4*2", "=C5*2"]);
+        // Ctrl+Enter: over one cell as Enter, over two they alone change.
+        s.select(at("D3"), false);
+        s.type_text("=C3*3");
+        s.confirm_all();
+        assert_eq!(cells(&s, "D"), ["=C3*3", "=C4*3", "=C5*3"]);
+        s.select(at("D3"), false);
+        s.select(at("D4"), true);
+        s.type_text("=C3*7");
+        s.confirm_all();
+        assert_eq!(cells(&s, "D"), ["=C3*7", "=C4*7", "=C5*3"]);
+    }
+
+    #[test]
+    fn hidden_rows_are_filled_and_with_the_options_off_none_are() {
+        let mut s = table_with(&[]);
+        enter(&mut s, "D3", "=C3*2");
+        s.select(at("D4"), false);
+        s.hide_lines(zcel_core::Axis::Rows).unwrap();
+        enter(&mut s, "D3", "=C3*4");
+        assert_eq!(cells(&s, "D"), ["=C3*4", "=C4*4", "=C5*4"]);
+        s.autocorrect.fill_columns = false;
+        enter(&mut s, "D3", "=C3*6");
+        assert_eq!(cells(&s, "D"), ["=C3*6", "=C4*4", "=C5*4"]);
+        s.autocorrect.grow_tables = false;
+        enter(&mut s, "E3", "x");
+        assert_eq!(table_range(&s, "Table1"), range("B2", "D5"));
+    }
+
+    #[test]
+    fn renaming_and_converting_follow_a_tables_name_alone() {
+        let mut s = table_with(&[]);
+        s.define_name("Whole", None, "=Table1").unwrap();
+        enter(&mut s, "F3", "=ROWS(Table1)*ROWS(Whole)");
+        assert_eq!(s.display(at("F3")).as_deref(), Some("9"));
+        let steps = s.undo_len();
+        s.select(at("B3"), false);
+        s.rename_table("Scores").unwrap();
+        assert_eq!(s.undo_len(), steps + 1);
+        assert_eq!(
+            s.input(at("F3")).as_deref(),
+            Some("=ROWS(Scores)*ROWS(Whole)")
+        );
+        assert_eq!(s.display(at("F3")).as_deref(), Some("9"));
+        s.undo();
+        assert_eq!(s.display(at("F3")).as_deref(), Some("9"));
+        s.convert_table_to_range().unwrap();
+        assert_eq!(s.display(at("F3")).as_deref(), Some("9"));
     }
 
     fn table_range(s: &GridState, name: &str) -> CellRange {
@@ -1169,9 +1343,10 @@ mod tests {
         // Beside it, a column joins.
         let s = paste(&[], ("E10", "E11"), "D3");
         assert_eq!(table_range(&s, "Table1"), range("B2", "D5"));
-        assert_eq!(s.display(at("D2")).as_deref(), Some("Column3"));
+        assert_eq!(s.display(at("D2")).as_deref(), Some("Column1"));
 
-        // A calculated column fills the new rows; undo takes it all back.
+        // A calculated column fills the new rows; undo takes back the
+        // growth with them, then the paste.
         let mut s = list();
         for (cell, input) in [("E10", "owl"), ("F10", "4"), ("D2", "Dbl")] {
             s.set_cell(at(cell), input).unwrap();
@@ -1191,6 +1366,8 @@ mod tests {
         assert_eq!(s.display(at("D6")).as_deref(), Some("8"));
         s.undo();
         assert_eq!(table_range(&s, "Table1"), range("B2", "D5"));
+        assert_eq!(s.display(at("B6")).as_deref(), Some("owl"));
+        s.undo();
         assert_eq!(s.input(at("B6")), None);
         assert_eq!(s.input(at("D6")), None);
 
@@ -1280,6 +1457,8 @@ mod tests {
         s.select(at("D5"), false);
         s.tab(true);
         assert_eq!(s.input(at("D6")).as_deref(), Some("=C6*2"));
+        // The new row, the fill, the entry.
+        s.undo();
         s.undo();
         s.undo();
         assert_eq!(s.input(at("D3")), None);

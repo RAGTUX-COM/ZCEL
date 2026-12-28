@@ -87,7 +87,9 @@ impl Book {
     /// spaces between them, which read as an intersection.
     fn unknown_names(&self, sheet: SheetId, expr: &Expr) -> bool {
         match expr {
-            Expr::Name(name) => self.name_expr(sheet, name).is_none(),
+            Expr::Name(name) => {
+                self.name_expr(sheet, name).is_none() && self.table_named(name).is_none()
+            }
             Expr::Intersect(a, b) => self.unknown_names(sheet, a) || self.unknown_names(sheet, b),
             _ => false,
         }

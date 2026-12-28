@@ -227,7 +227,7 @@ pub use special_cells::{SpecialCells, SpecialValues};
 pub use split_lines::LineSplit;
 pub use subtotal::{Subtotal, SubtotalError, SubtotalFunction};
 pub use table_edit::{
-    TOTALS_FUNCTIONS, TableInput, TotalsCell, TotalsFunction, Unlist, valid_table_name,
+    TOTALS_FUNCTIONS, TableInput, TableRename, TotalsCell, TotalsFunction, Unlist, valid_table_name,
 };
 pub use table_style_edit::{TableStyleError, TableStylesSnapshot};
 pub use table_styles::{
@@ -1143,6 +1143,7 @@ impl Book {
             Arc::make_mut(&mut self.runs).retree(&renamed);
         }
         self.rename_sheet_in_names(sheet, &old, Some(name));
+        self.rename_sheet_in_tables(&old, Some(name));
         self.rename_sheet_in_validations(&old, Some(name));
         self.rename_sheet_in_links(&old, Some(name));
         self.rename_sheet_in_charts(&old, Some(name));
@@ -1203,6 +1204,7 @@ impl Book {
         data.grid.cells.extend(cells);
         let had_names = !self.names.is_empty();
         self.rename_sheet_in_names(sheet, &old, None);
+        self.rename_sheet_in_tables(&old, None);
         self.rename_sheet_in_validations(&old, None);
         self.rename_sheet_in_links(&old, None);
         self.rename_sheet_in_conditional(&old, None);
@@ -1512,6 +1514,11 @@ impl Book {
                         Define a name for them and use the name."
                 .to_owned());
         }
+        if self.names_tables(src) {
+            return Err("A rule cannot use a table's name or its columns. \
+                        Define a name for them and use the name."
+                .to_owned());
+        }
         Ok(())
     }
 
@@ -1564,7 +1571,7 @@ impl Book {
                 ) => false,
                 // Anything computed may well be a range or an array.
                 Some(_) => true,
-                None => false,
+                None => self.table_data(name).is_some_and(|(_, r)| !r.is_single()),
             }
         };
         formula::with_implicit_intersections(src, &expr, &spans, &many)
@@ -1715,6 +1722,7 @@ impl Book {
             }
             changed.push(addr);
         }
+        self.forget_overwritten_columns(&changed);
         // Header cells name their table's columns.
         changed.extend(self.follow_table_headers(&changed));
         self.calc.shown = waiting;

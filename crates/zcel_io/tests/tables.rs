@@ -114,6 +114,90 @@ fn a_calculated_columns_formula_is_written_for_its_first_row() {
     assert!(table.contains(written), "{table}");
 }
 
+/// Excel writes a table named alone as `Sales[]`, in cells and names, and
+/// shows it without the brackets.
+#[test]
+fn a_table_named_alone_is_written_as_excel_writes_it() {
+    let (mut book, s) = made_in_zcel();
+    book.define_name("Whole", None, "=table1").unwrap();
+    book.set_input(s, at("G1"), "=ROWS(Table1)+SUM(Table1[Sales])")
+        .unwrap();
+    book.set_input(s, at("G2"), "=ROWS(Whole)").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    for ext in ["xlsx", "xlsb"] {
+        let path = dir.path().join(format!("alone.{ext}"));
+        zcel_io::save(&book, s, &path).unwrap();
+        if ext == "xlsx" {
+            let parts = entries(&path);
+            let sheet = &parts["xl/worksheets/sheet1.xml"];
+            assert!(
+                sheet.contains("<f>ROWS(Table1[])+SUM(Table1[Sales])</f>"),
+                "{sheet}"
+            );
+            assert!(parts["xl/workbook.xml"].contains(">Table1[]</definedName>"));
+        }
+        let loaded = zcel_io::load(&path).unwrap().book;
+        assert_eq!(
+            loaded.input(s, at("G1")).as_deref(),
+            Some("=ROWS(Table1)+SUM(Table1[Sales])"),
+            "{ext}"
+        );
+        assert_eq!(loaded.display(s, at("G2")).as_deref(), Some("3"), "{ext}");
+        let name = loaded.names().iter().find(|n| n.name() == "Whole").unwrap();
+        assert_eq!(name.formula(), "Table1", "{ext}");
+    }
+}
+
+/// Writes a book with a table named alone, in cells, names and a
+/// calculated column, and an exception in that column, for
+/// `open-check.ps1`: into `zcel/` of the folder `ZCEL_ORACLE_DIR` names.
+#[test]
+#[ignore = "writes a file for Excel to check"]
+fn write_tables_for_excel() {
+    let (mut book, s) = made_in_zcel();
+    book.define_name("Whole", None, "=Table1").unwrap();
+    for (cell, input) in [
+        ("G1", "=ROWS(Table1)+SUM(Table1[Sales])"),
+        ("G2", "=ROWS(Whole)"),
+        ("G3", "=VLOOKUP(\"West\",Table1,2,FALSE)"),
+    ] {
+        book.set_input(s, at(cell), input).unwrap();
+    }
+    for row in 3..=5 {
+        let input = format!("=C{row}*ROWS(Table1)");
+        book.set_input(s, at(&format!("D{row}")), &input).unwrap();
+    }
+    let table = book.plan_column_exception(s, at("D4")).unwrap();
+    book.replace_table("Table1", table).unwrap();
+    book.set_input(s, at("D4"), "7").unwrap();
+    let dir = std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR");
+    let out = std::path::Path::new(&dir).join("zcel");
+    std::fs::create_dir_all(&out).unwrap();
+    for name in ["tables-alone.xlsx", "tables-alone.xlsb"] {
+        zcel_io::save(&book, s, &out.join(name)).unwrap();
+    }
+}
+
+/// A value over one cell leaves the column its formula in the file, and
+/// the row added after opening it gets it.
+#[test]
+fn a_column_with_an_exception_keeps_its_formula_in_the_file() {
+    let (mut book, s) = made_in_zcel();
+    let table = book.plan_column_exception(s, at("D4")).unwrap();
+    book.replace_table("Table1", table).unwrap();
+    book.set_input(s, at("D4"), "7").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("odd.xlsx");
+    zcel_io::save(&book, s, &path).unwrap();
+    let table = &entries(&path)["xl/tables/table1.xml"];
+    let written = "<calculatedColumnFormula>Table1[[#This Row],[Sales]]*2";
+    assert!(table.contains(written), "{table}");
+    let loaded = zcel_io::load(&path).unwrap().book;
+    let t = loaded.table_named("Table1").unwrap();
+    assert_eq!(loaded.calculated_formula(t, 2), None);
+    assert!(loaded.calculated_input(t, 2, 6).is_some());
+}
+
 #[test]
 fn a_table_made_in_zcel_is_written_and_read_back() {
     let (book, s) = made_in_zcel();

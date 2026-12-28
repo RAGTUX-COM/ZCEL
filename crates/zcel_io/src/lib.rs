@@ -1029,7 +1029,7 @@ fn definition_in_file(book: &Book, name: &zcel_core::DefinedName) -> String {
     if name.is_opaque() {
         definition
     } else {
-        arrays::to_file(&definition)
+        arrays::to_file(&book.tables_to_file(&definition))
     }
 }
 

@@ -32,7 +32,9 @@ pub use external::{
 pub use legacy::{NameIsMany, with_implicit_intersections};
 pub use locale::FormulaLocale;
 pub use shared::{SharedTree, may_be_copy};
-pub use structured::{map_structured, rename_in_structured, structured_to_file};
+pub use structured::{
+    map_structured, map_table_names, rename_in_structured, structured_to_file, tables_from_file,
+};
 
 pub use eval::{
     CellSource, Evaluation, LookupCache, PivotBody, Spilled, Watch, evaluate, evaluate_cell,

@@ -4,7 +4,10 @@
 //! `table_styles.rs`.
 
 use super::Book;
-use crate::formula::{StructuredRef, TableItems};
+use crate::formula::{
+    StructuredRef, TableItems, adjust_references, map_structured, map_table_names,
+    rename_sheet_references,
+};
 use crate::{AutoFilter, Axis, CellError, CellRange, CellRef, LineEdit, SheetId};
 
 /// A table: a range with a header row, data rows and maybe a totals row.
@@ -341,7 +344,19 @@ impl Book {
         }
         table.id = self.tables[i].id;
         table.sync_filter();
+        let (old, new) = (self.tables[i].name.clone(), table.name.clone());
         self.tables[i] = table;
+        if old != new {
+            let columns = self.tables.iter_mut().flat_map(|t| &mut t.columns);
+            for c in columns {
+                for f in [&mut c.calculated_formula, &mut c.totals_formula]
+                    .into_iter()
+                    .flatten()
+                {
+                    *f = super::table_edit::renamed(f, &old, &new);
+                }
+            }
+        }
         self.tables_changed();
         Ok(())
     }
@@ -393,7 +408,16 @@ impl Book {
         let mut headers = Vec::new();
         let mut kept = Vec::with_capacity(self.tables.len());
         for mut t in std::mem::take(&mut self.tables) {
+            let own = t.sheet;
+            let follow = |formula: &str| {
+                adjust_references(formula, edit, &|name| match name {
+                    None => own == sheet,
+                    Some(name) => self.sheet_by_name(name) == Some(sheet),
+                })
+            };
+            let data = t.data_range();
             if t.sheet != sheet {
+                t.follow_formulas(data, Some, follow);
                 kept.push(t);
                 continue;
             }
@@ -458,16 +482,72 @@ impl Book {
                 t.totals_rows = 0;
             }
             t.sync_filter();
+            let row_to = |row| match edit.axis {
+                Axis::Rows => edit.map_line(row),
+                Axis::Cols => Some(row),
+            };
+            t.follow_formulas(data, row_to, follow);
             kept.push(t);
         }
         self.tables = kept;
         headers
     }
 
-    /// Relinks and recalculates every formula with a structured reference,
-    /// after tables were added, removed or moved.
+    /// Rewrites the formulas tables remember for their columns and totals
+    /// for a sheet renamed (`Some(new)`) or deleted (`None`).
+    pub(super) fn rename_sheet_in_tables(&mut self, old: &str, new: Option<&str>) {
+        let columns = self.tables.iter_mut().flat_map(|t| &mut t.columns);
+        for f in columns
+            .flat_map(|c| [&mut c.calculated_formula, &mut c.totals_formula])
+            .flatten()
+        {
+            *f = rename_sheet_references(f, old, new);
+        }
+    }
+
+    /// Whether `src` reads a table by its name or by structured references.
+    pub(super) fn names_tables(&self, src: &str) -> bool {
+        let mut any = false;
+        map_structured(src, &mut |_| {
+            any = true;
+            None
+        });
+        map_table_names(src, &mut |name| {
+            any |= self.is_table_alone(name);
+            None
+        });
+        any
+    }
+
+    /// Whether `name` in a formula is a table's and nothing else's.
+    fn is_table_alone(&self, name: &str) -> bool {
+        self.table_named(name).is_some()
+            && !self
+                .names()
+                .iter()
+                .any(|n| n.name().eq_ignore_ascii_case(name))
+    }
+
+    /// Formula text with tables named alone as files store them: `Sales[]`
+    /// for `Sales`.
+    pub fn tables_to_file(&self, src: &str) -> String {
+        if self.tables.is_empty() {
+            return src.to_owned();
+        }
+        map_table_names(src, &mut |name| {
+            let table = self
+                .table_named(name)
+                .filter(|_| self.is_table_alone(name))?;
+            Some(format!("{}[]", table.name))
+        })
+    }
+
+    /// Relinks and recalculates every formula that reads a table, after
+    /// tables were added, removed or moved.
     pub(super) fn tables_changed(&mut self) {
-        let users = self.relink_structured();
+        let mut users = self.relink_structured();
+        // Names may stand for tables, and tables' names for their data.
+        users.extend(self.relink_name_users());
         self.recalculate(&users);
     }
 
