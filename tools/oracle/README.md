@@ -174,6 +174,7 @@ pwsh tools/oracle/windows/make-xlsb-pivots.ps1 [-Out dir] [-Only pattern]  # wor
 pwsh tools/oracle/windows/make-xlsb-sorts.ps1 [-Out dir]  # remembered sorts and scenarios saved as .xlsx and .xlsb, for fixtures/xlsb
 pwsh tools/oracle/windows/make-xlsb-sheets.ps1 [-Out dir]  # phonetic guides, custom views and consolidated sheets saved as .xlsx and .xlsb, for fixtures/xlsb
 pwsh tools/oracle/windows/make-xlsb-connections.ps1 [-Out dir]  # data connections, query tables and a PivotTable of a connection (make-xlsb-connections.py writes them) saved as .xlsx and .xlsb, for fixtures/xlsb
+pwsh tools/oracle/windows/make-ods-drawings.ps1 -Out dir  # shapes.xlsx and pictures.xlsx as Excel saves them as .ods, for fixtures/twins
 pwsh tools/oracle/windows/make-protection.ps1           # Excel makes protection.xlsx
 pwsh tools/oracle/windows/make-outline.ps1 [-Cases ...]  # grouped rows and columns, and each group command done by Excel
 pwsh tools/oracle/windows/make-data-table.ps1 [-Cases ...]  # data tables, and edits around them done or refused by Excel

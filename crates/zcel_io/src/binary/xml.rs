@@ -44,6 +44,7 @@ const SPACES: &[(&str, &str)] = &[
     ("http://purl.org/dc/elements/1.1/", "dc"),
     ("http://www.w3.org/1999/xlink", "xlink"),
     ("http://openoffice.org/2004/office", "ooo"),
+    ("http://openoffice.org/2010/draw", "drawooo"),
     ("http://openoffice.org/2009/table", "tableooo"),
     (
         "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0",
