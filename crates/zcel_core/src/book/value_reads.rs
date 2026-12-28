@@ -22,6 +22,7 @@ use super::calc::source_cycles;
 use super::deps::{FastMap, FastSet};
 use super::spill::intersection;
 use super::{Addr, Book};
+use crate::calc_run::stopped;
 use crate::formula::{self, CellSource, Expr, Watch};
 use crate::{CellRange, CellRef, CellValue, ExternalSheet, ExternalTarget, SheetId};
 
@@ -371,7 +372,8 @@ impl Book {
     /// and returns the cells that are done, some of which may be from
     /// elsewhere among the `unsettled`. Those that turn out to use one
     /// another's values in a circle show 0 and are listed as circular
-    /// references, or are iterated when the settings say so.
+    /// references, or are iterated when the settings say so. Stopped, it
+    /// returns those that are done by then.
     pub(super) fn settle(
         &mut self,
         cycle: &[Addr],
@@ -388,6 +390,9 @@ impl Book {
         let mut settled = Vec::new();
         loop {
             while let Some(cell) = queue.pop_front() {
+                if stopped() {
+                    return settled;
+                }
                 let met = if self.is_table_only(cell) {
                     // A data table has no formula to run: it waits for all
                     // that feed it.
@@ -398,14 +403,17 @@ impl Book {
                         .copied()
                         .collect();
                     feeders.sort_unstable();
-                    if feeders.is_empty() {
-                        self.compute_data_table_when_due(cell);
+                    if feeders.is_empty() && !self.compute_data_table_when_due(cell) {
+                        return settled;
                     }
                     feeders
                 } else {
                     let watched = self.watch(cell, |sheet, range, most| {
                         unsettled.within(sheet, range, most)
                     });
+                    if watched.as_ref().is_some_and(|(r, _)| r.unfinished) && stopped() {
+                        return settled;
+                    }
                     match watched {
                         Some((mut result, met)) if met.is_empty() => {
                             self.record(cell, &mut result);
@@ -446,11 +454,15 @@ impl Book {
                 .collect();
             let through = if !tables.is_empty() {
                 for &cell in &tables {
-                    self.compute_data_table_when_due(cell);
+                    if !self.compute_data_table_when_due(cell) {
+                        return settled;
+                    }
                 }
                 tables
             } else if self.settings.iterative {
-                self.iterate_cycle(&stuck);
+                if !self.iterate_cycle(&stuck) {
+                    return settled;
+                }
                 stuck
             } else {
                 let circular: Vec<Addr> = source_cycles(&waiting, &readers)
@@ -597,6 +609,42 @@ mod tests {
         let cells = [("D1", "1"), ("D2", "2"), ("E2", "=NA()"), ("H1", "4")];
         let (book, s) = with(&[&cells[..], &[("E1", "=MMULT(D1:E2,H1:H1)")]].concat());
         assert_eq!(book.circular_references(), [(s, at("E1"))]);
+    }
+
+    /// As Excel 365 has them (over COM, 2026-12-27): what is wrong with a
+    /// matrix of one cell comes first, of either argument.
+    #[test]
+    fn mmult_gives_the_error_of_a_cell_before_that_of_a_matrix() {
+        let cells = [
+            ("A1", "x"),
+            ("B1", "1"),
+            ("A2", "2"),
+            ("B2", "3"),
+            ("C1", "x"),
+            ("C2", "=NA()"),
+            ("D1", "=\"x\"+1"),
+            ("F1", "=1/0"),
+            ("F2", "1"),
+            ("H1", "=NA()"),
+            ("I1", "=1/0"),
+            ("J1", "5"),
+        ];
+        for (formula, shown) in [
+            ("=MMULT(A1:B2,H1:H1)", "#N/A"),
+            ("=MMULT(H1:H1,A1:B2)", "#N/A"),
+            ("=MMULT(A1:B2,J1:J1)", "#VALUE!"),
+            ("=MMULT(C1:C2,I1)", "#DIV/0!"),
+            ("=MMULT(D1,H1)", "#VALUE!"),
+            ("=MMULT(H1,D1)", "#N/A"),
+            ("=MMULT(A1:B2,F1:F2)", "#VALUE!"),
+            ("=MMULT(B1:B2,H1:I1)", "#N/A"),
+            ("=MMULT(G1,H1)", "#VALUE!"),
+            ("=MMULT({\"a\",1},{#N/A})", "#VALUE!"),
+        ] {
+            let (book, s) = with(&[&cells[..], &[("L1", formula)]].concat());
+            let is = book.display(s, at("L1"));
+            assert_eq!(is.as_deref(), Some(shown), "{formula}");
+        }
     }
 
     /// A column that sums itself by a key, row upon row, has every row

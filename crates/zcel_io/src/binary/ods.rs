@@ -55,6 +55,9 @@ const XML: &str = "application/vnd.openxmlformats-officedocument.";
 /// seventeen thousand million of them; this is about three million.
 const MAX_REPEATED: usize = 128 << 20;
 
+/// What the `xml:id` of a sheet starts with, before its number.
+const SHEET_ID: &str = "sheet";
+
 /// The most links a sheet has, as in Excel.
 const MAX_LINKS: usize = 65_530;
 
@@ -264,6 +267,8 @@ struct Sheet {
     /// Its name in the file and in the book.
     name: String,
     shown: String,
+    /// The number it keeps while its place changes, if zcel wrote one.
+    number: Option<u32>,
     hidden: bool,
     style: Option<String>,
     xml: SheetXml,
@@ -526,6 +531,10 @@ impl Converter {
         let mut sheet = Sheet {
             name: name.to_owned(),
             shown,
+            number: tag
+                .get("xml:id")
+                .and_then(|id| id.strip_prefix(SHEET_ID)?.parse().ok())
+                .filter(|n| (1..=0xFFFE).contains(n)),
             hidden: display == Some("false") || tag.is("table:display", "false"),
             style,
             print: tag
@@ -1758,8 +1767,14 @@ impl Converter {
             .and_then(|a| self.sheets.iter().position(|s| s.name == *a && !s.hidden))
             .or(first_shown)
             .unwrap_or(0);
+        // A save finds a sheet's part by its number, wherever it was moved.
+        // Those another program left out or gave twice are none.
+        let numbers: HashSet<u32> = self.sheets.iter().filter_map(|s| s.number).collect();
+        let is_numbered = numbers.len() == self.sheets.len();
         for (i, mut sheet) in std::mem::take(&mut self.sheets).into_iter().enumerate() {
             let n = i + 1;
+            let number = sheet.number.filter(|_| is_numbered);
+            let number = number.unwrap_or(n as u32);
             let state = if sheet.hidden {
                 r#" state="hidden""#
             } else {
@@ -1767,7 +1782,7 @@ impl Converter {
             };
             let _ = write!(
                 list,
-                r#"<sheet name="{}" sheetId="{n}"{state} r:id="rId{n}"/>"#,
+                r#"<sheet name="{}" sheetId="{number}"{state} r:id="rId{n}"/>"#,
                 text_value(&sheet.shown)
             );
             let _ = write!(

@@ -95,6 +95,42 @@ ordinary code changes meet the optimised build before a tag.
   shown, and the choice is kept (`status-bar` in the settings).
 - Long text whose column is scrolled out of sight, or that the freeze line
   cuts, shows where it runs on over the empty cells in view.
+- On Windows zcel prints on a printer chosen on the Print page, with
+  copies, a range of pages, one or both sides and collation, on the paper
+  and the way round each sheet is set up for. The default printer comes
+  first, and one that is offline, paused or out of paper says so. Printing
+  shows how far it is and can be cancelled, which gives the workbook back
+  at once; closing the window waits for it. A page set up for paper the
+  printer has not is made smaller to fit. When printing fails, zcel says
+  why. Where there is no printer the pages open as a
+  PDF. Before, Print asked Windows for a program that prints PDF files,
+  which Windows 11 has not.
+- Print Active Sheets prints all the sheets whose tabs are selected.
+- Workbooks are saved as `.xls` (Excel 97 to 2003), in File > Save As and
+  in place: values, formulas with their results, formats and styles with
+  their exact colors, widths, heights and outlines, names, links to other
+  workbooks, hyperlinks, notes, validation, conditional formats, filters,
+  page setup, protection and document properties. What the file will not
+  hold is named before it is written: tables, PivotTables,
+  controls and macros among it, and what is past row 65,536 or column IV.
+  `.xls` files no longer open read only.
+- Pictures, shapes, text boxes, connectors, groups and WordArt of `.xls`
+  files are read, shown and kept when the file is saved as `.xlsx` or in
+  place, with their text, links and the cells they are tied to, and are
+  written when any workbook is saved as `.xls`.
+- Charts and chart sheets of `.xls` files are read, shown and kept when
+  the file is saved as `.xlsx` or in place, and are written when any
+  workbook is saved as `.xls`. What such a chart cannot have, like the
+  kinds that came with Excel 2016, is named before the file is written.
+- A long calculation no longer freezes the window, and Esc stops it. After a
+  moment the status bar says "Calculating: (8 threads) 35%", as Excel's
+  does, and the calculation goes on beside the window, where cells can be
+  selected and typed in while other commands wait. Typing makes it pause
+  until the entry is done. After Esc the cells it did not come to keep their
+  values, the status bar says "Calculate", and F9 or the next change goes
+  on. This holds for F9, for typing, clearing, filling, pasting, inserting
+  and deleting cells, for Undo, and for opening a file; a save waits for the
+  values, and a text file saved after Esc says when some were not calculated.
 - A save asks before it goes over a file another program has written since
   zcel read or saved it, with Excel's choices: save a copy, or overwrite
   the changes. zcel looks as the save begins and again just before the
@@ -124,6 +160,34 @@ ordinary code changes meet the optimised build before a tag.
 - The AutoFilter list shows a column's dates as Excel does, by year, month,
   day, hour, minute and second, with groups that open and close (Left and
   Right on the keyboard) and tick all the dates in them.
+- Excel's keys for Windows, on Windows and Linux. Among those that did
+  nothing before: Ctrl+[ and Ctrl+] go to precedents and dependents,
+  Ctrl+' and Ctrl+Shift+' copy the formula or the value from above,
+  Ctrl+Shift+* selects the current region, Ctrl+Shift+& draws an outline
+  and Ctrl+Shift+_ takes the borders off, Ctrl+2, 3 and 4 are bold,
+  italic and underlined, Ctrl+6 hides the drawings, Ctrl+. goes round the
+  corners of the selection, F3 lists the names to put in a formula, Alt+F1
+  makes a chart, Ctrl+Tab goes to the next window, Alt+Page Up and Page
+  Down go a screen to the side, and End followed by an arrow jumps.
+  Ctrl+Shift and the wheel scroll sideways. `docs/shortcuts.md` has them
+  all.
+- F4 and Ctrl+Y repeat the last command on what is selected now, as in
+  Excel: a format, borders, a cell style, an insertion or deletion, a
+  size, hiding, a fill, clearing, merging, a new sheet, a paste. After an
+  Undo they redo. In an entry F4 still turns the `$` of a reference.
+  Rows deleted or inserted repeat as the column, or the cells, selected
+  now. A paste repeats only while the clipboard holds what was pasted.
+- Ctrl and a key of the digits go by the digit on keyboards that type
+  something else there without Shift, such as the French one (on Windows).
+- Go To and the Name Box take several areas and names, with commas between
+  them (`A1,C3:D4,Totals`), and names that stand for several areas.
+- Dragging the edge of one of several selected columns or rows sizes them
+  all, in one undo step, and a double click fits them all; with the whole
+  sheet selected, every one. A tip shows the width or height while
+  dragging, in Excel's units and in pixels. Escape while dragging leaves
+  the size as it was. Rows a filter hides keep their height and stay
+  hidden when the rows round them are sized, here and in Row Height.
+- Insert and Delete Cells work on every sheet of a group.
 - A formula typed without its last brackets or closing quote is entered
   with them (`=SUM(A1:A9`), and for other slips (`==1+1`, `=SUM(1,2))`,
   `=A1=>2`, `=2(3)`, `=1,000+2`, `=$5+1`, `=IF(A1,"yes)`) zcel offers the
@@ -623,8 +687,8 @@ ordinary code changes meet the optimised build before a tag.
   validation, filters, protection, names, print settings and document
   properties, where only their cells, formulas, names and merges were.
   Those with a password to open, or a protected structure, open too.
-  Charts, pictures, shapes, tables, PivotTables and macros are still left
-  out, which the message on opening says.
+  Tables, PivotTables and macros are still left out, which the message on
+  opening says.
 - `.xls` files older than Excel 97 are read the same way, where only
   their cells, formulas and names were: workbooks of Excel 5.0 and 95,
   and the single sheets of Excel 2 to 4.
@@ -990,6 +1054,17 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- On Windows and Linux some keys do what they do in Excel instead of what
+  they did: Ctrl+G opens Go To (Find Next is Shift+F4), Ctrl+Shift+G opens
+  Workbook Statistics (Find Previous is Ctrl+Shift+F4), Ctrl+Shift+-
+  removes borders (Zoom Out is Ctrl+Alt+-), and Ctrl+Q no longer quits: it
+  is Excel's Quick Analysis, which zcel does not have yet, and the status
+  bar says so. Ctrl+- and Ctrl+Shift+= with cells selected ask where the
+  cells beside them go, where they took or added whole rows at once.
+  Ctrl+A selects the block of data first and the whole sheet when pressed
+  again. Ctrl+Shift+#, @ and $ give Excel's formats (`d-mmm-yy`,
+  `h:mm AM/PM`, and currency with negative amounts red in parentheses).
+  The keys on macOS are as they were.
 - Undo and Redo work inside an entry, in the cell and in the formula bar,
   and in the text fields of the window: they take back a run of typing, a
   deletion, a paste, a correction or a reference pointed at. Ctrl+Z no
@@ -1166,6 +1241,49 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Pictures in `.xls` and `.ods` files keep their images when the workbook
+  is saved more than once: after a drawing was deleted, others showed its
+  neighbours' pictures from the second save on, and shapes with a picture
+  in them were lost.
+- A copy of a sheet keeps its shapes when the original is deleted and the
+  workbook saved twice, and a sheet deleted and brought back by Undo after
+  a save has all it had. Only pictures and charts were left. A deleted
+  chart brought back so has its looks again.
+- In `.ods` files a sheet that was moved keeps its own shapes and notes at
+  the next save, where it was given those of the sheet in its old place.
+- Shapes with a link to a place in the workbook stay in `.xlsb` files,
+  which lost the link, and at the next save the shape.
+- A protected chart sheet stays protected when it is read from or saved as
+  `.xls`.
+- Saving as `.xls` says that a PivotChart becomes a plain chart with one
+  level of names, and opening one says so too.
+- Charts in `.xls` files zcel writes look in Excel as they should where
+  they did not: axes of dates have their format and labels that do not
+  lie on each other, labels with words of their
+  own their size, back walls of 3-D charts their color, a second value axis
+  its place, and a series without a name no longer gives its chart the
+  title "Chart Title".
+- An axis of dates whose units Excel chose by itself keeps them when its
+  `.xls` file is opened and saved; months had become years.
+- Workbooks made to be a trap, with thousands of frames that show one large
+  chart or thousands of points that share a long look, no longer fill the
+  memory when they are opened from or saved as `.xls`.
+- A workbook with a copied sheet is saved when a shape of it has a link to
+  a place in the workbook, which failed, and the copy keeps its shapes when
+  every sheet that was in the file is deleted, where only its pictures and
+  charts were left.
+- Opening an `.xls` file now says that scenarios, consolidation settings,
+  pictures in headers and behind sheets, embedded objects, drop-down
+  lists, dialog sheets, macros of Excel 4, links to other programs,
+  custom document properties, custom XML data, XML maps, toolbars, digital
+  signatures and the history of changes are not read. They were left out
+  without a word. The settings of a printer are read and kept.
+- MMULT gives the error of a cell that is a whole argument, as in
+  `=MMULT(A1:B2,H1:H1)` with `#N/A` in H1, before the `#VALUE!` for text in
+  the other matrix, as Excel does.
+- In the Format pane an axis could be made logarithmic with an end at zero
+  or below, and Excel then refused the workbook. Such an end is automatic
+  now, and is not taken.
 - A workbook with precision as displayed gave other totals than Excel once
   it was calculated again. Its numbers that have more digits than they show
   keep them when they are moved, copied, filled or put back by Undo; only
@@ -1301,8 +1419,17 @@ ordinary code changes meet the optimised build before a tag.
 - Labels that say the text of cells typed without their sheet follow the
   cells in Excel as well. They are saved for the points the series has
   now, also when its range was changed in the same go.
+- So do the title and the series of a chart whose cells are typed without
+  their sheet in Select Data (`B2:B9`), or as a name: Excel showed the
+  chart and no longer changed it with the cells.
+- A data label with a look of its own keeps it when the labels are made
+  callouts, as in Excel. It was drawn so, and had a box and grey words when
+  the workbook was opened again.
 - Charts with a look for each of thousands of points or labels are saved
-  many times faster after a change to them.
+  many times faster after a change to them, and those with a label read
+  from a cell for each of very many points in two thirds of the time.
+- Excel opens a workbook whose chart labels read cells that zcel had no
+  text of yet; it refused the whole file.
 - Parts of a chart changed twice keep what the first change set. A data
   label in a look of its own now says what the rest of its series is told
   to say, a number format picked for data labels is saved, and a trendline
@@ -1520,6 +1647,35 @@ ordinary code changes meet the optimised build before a tag.
   ActiveX controls. Pictures of cells are no longer left in the file.
 - Excel shows the pie and doughnut charts of the `.ods` files zcel saves.
   It left them out without a word.
+- Pies and doughnuts in `.ods` files start at the same angle in Excel as in
+  zcel: they were a quarter turn off, in the files zcel saved and in those of
+  Excel's it opened. Those of other programs are read as OpenDocument has it.
+- Charts in `.ods` files keep their looks: shadows, transparency,
+  gradients, pictures, dashes, the kinds and sizes of marks, fonts and
+  turned text, slices pulled out, looks and labels of single points, labels
+  with words of their own, trendlines, error bars, up and down bars, how a
+  3-D chart is turned, stock, surface, bubble and radar charts, date axes,
+  where axes cross, and where titles, legend and plot were moved to. They
+  were left out without a word, on saving and on opening. The question
+  before the save now names what of a chart the format has no place for,
+  and opening a file names what zcel passes over. Areas that hide each
+  other are in Excel's order.
+- Excel opens the `.xlsx` workbooks zcel makes of `.ods` files whose charts
+  have columns and dots, a ring and dots, or slices and columns in one: it
+  refused the whole workbook. The same goes for a logarithmic axis that is
+  said to start at 0, for a surface among other series and for a radar that
+  shares the second axes.
+- Charts in `.ods` files that Excel showed otherwise, or not at all: slices
+  beside other series were left out, a series on the second axes took the
+  categories of the first, stock charts of three prices had two of them
+  exchanged, a second value axis crossed at the other end, and a series of
+  cells in several places showed the first of them only. The columns of
+  names of several levels stay levels, blank cells in the values a chart
+  keeps itself stay in their places, and a chart without series is no longer
+  gone when the file is opened again. The question before the save now also
+  names the ends of a date axis, which Excel reads wrongly.
+- Saving a chart with a label for each of very many points takes half the
+  time, and a third of it once the workbook was opened again.
 - Saving as `.ods` keeps the values of a chart series that reads a
   defined name, which was written empty. The question before the save now
   names links' screen tips, links on empty cells, a sheet only a macro

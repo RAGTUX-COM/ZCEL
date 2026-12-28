@@ -339,6 +339,9 @@ impl Workbook {
             TextTarget::DataTool => self.data_ui.buffer_ref(),
             TextTarget::EditRanges(field) => self.edit_ranges.buffer_ref(field),
             TextTarget::Pivot => self.pivots.fields.buffer_ref(),
+            TextTarget::Backstage if self.print_ui.preview.is_some() => {
+                self.print_ui.printing.buffer_ref()
+            }
             TextTarget::Backstage => self.backstage.buffer_ref(),
             TextTarget::MoreColors => self.more_colors.buffer_ref(),
             TextTarget::CellStyle => self.cell_styles.buffer_ref(),
@@ -367,7 +370,7 @@ impl Workbook {
         f: impl FnOnce(&mut TextBuffer),
     ) {
         match target {
-            TextTarget::Cell => self.update(cx, |s| s.edit_text(f)),
+            TextTarget::Cell => self.update_at_once(cx, |s| s.edit_text(f)),
             TextTarget::NameBox => {
                 if let Some(b) = &mut self.name_box {
                     f(b);
@@ -500,6 +503,11 @@ impl Workbook {
                     f(b);
                 }
             }
+            TextTarget::Backstage if self.print_ui.preview.is_some() => {
+                if let Some(b) = self.print_ui.printing.buffer() {
+                    f(b);
+                }
+            }
             TextTarget::Backstage => {
                 if let Some(b) = self.backstage.buffer() {
                     f(b);
@@ -583,7 +591,7 @@ impl Workbook {
             d.error = None;
         }
         if target == TextTarget::Cell && range.is_none() {
-            self.update(cx, |s| s.type_text(text));
+            self.update_at_once(cx, |s| s.type_text(text));
             cx.notify();
             return;
         }
@@ -745,15 +753,17 @@ impl Workbook {
         let extend = event.modifiers.shift;
         match event.click_count {
             1 => match target {
-                TextTarget::Cell => self.update(cx, |s| s.place_caret(pos, extend)),
+                TextTarget::Cell => self.update_at_once(cx, |s| s.place_caret(pos, extend)),
                 _ => self.edit_text_of(target, cx, |b| b.move_to(pos, extend)),
             },
             2 => match target {
-                TextTarget::Cell => self.update(cx, |s| s.select_word_at(pos)),
+                TextTarget::Cell => self.update_at_once(cx, |s| s.select_word_at(pos)),
                 _ => self.edit_text_of(target, cx, |b| b.select_word_at(pos)),
             },
             _ => match target {
-                TextTarget::Cell => self.update(cx, |s| s.edit_text(TextBuffer::select_all)),
+                TextTarget::Cell => {
+                    self.update_at_once(cx, |s| s.edit_text(TextBuffer::select_all))
+                }
                 _ => self.edit_text_of(target, cx, TextBuffer::select_all),
             },
         }
@@ -781,7 +791,7 @@ impl Workbook {
             return;
         }
         match target {
-            TextTarget::Cell => self.update(cx, |s| s.place_caret(pos, true)),
+            TextTarget::Cell => self.update_at_once(cx, |s| s.place_caret(pos, true)),
             _ => self.edit_text_of(target, cx, |b| b.move_to(pos, true)),
         }
     }

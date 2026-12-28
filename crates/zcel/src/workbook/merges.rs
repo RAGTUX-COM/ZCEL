@@ -96,6 +96,20 @@ impl Workbook {
         }
     }
 
+    /// The same for a command a long calculation follows on another thread
+    /// (`calculating.rs`).
+    pub(super) fn refusable_in_a_moment<E: std::fmt::Display>(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut crate::state::GridState) -> Result<(), E>,
+    ) {
+        let mut result = Ok(());
+        self.update_in_a_moment(cx, |s| result = f(s));
+        if let Err(e) = result {
+            self.notice = Some(Notice::error(e.to_string()));
+        }
+    }
+
     /// Handles the merge commands, and the fills merged cells can refuse.
     pub(super) fn on_merge_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &MergeCells, _, cx| {
@@ -113,11 +127,11 @@ impl Workbook {
         .on_action(cx.listener(|this, _: &FillDown, _, cx| {
             // With a drawing selected Ctrl+D duplicates it.
             if !this.duplicate_selected_drawing(cx) {
-                this.refusable(cx, |s| s.try_fill_down());
+                this.refusable_in_a_moment(cx, |s| s.try_fill_down());
             }
         }))
         .on_action(cx.listener(|this, _: &FillRight, _, cx| {
-            this.refusable(cx, |s| s.try_fill_right());
+            this.refusable_in_a_moment(cx, |s| s.try_fill_right());
         }))
     }
 

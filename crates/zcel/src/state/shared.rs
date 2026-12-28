@@ -97,6 +97,9 @@ impl History {
     }
 }
 
+/// See [`GridState::doc_stamp`].
+pub type DocStamp = (u64, usize, usize, bool, bool, bool);
+
 /// What a workbook's windows share, as one of them has it now.
 #[derive(Debug, Clone)]
 pub struct Document {
@@ -108,19 +111,22 @@ pub struct Document {
     custom_lists: Vec<Vec<String>>,
     /// Which links to other workbooks may be read.
     links: super::book_links::LinkReads,
+    /// What F4 repeats, whichever window did it, and the steps made.
+    repeats: (super::repeat::Repeats, u64),
 }
 
 impl GridState {
     /// What changes when the document does: its revision and the depth of
-    /// its history, whether cells are marked for copying, and whether
-    /// the file is signed.
-    pub fn doc_stamp(&self) -> (u64, usize, usize, bool, bool) {
+    /// its history, whether cells are marked for copying, whether the file
+    /// is signed, and whether a calculation is under way.
+    pub fn doc_stamp(&self) -> DocStamp {
         (
             self.revision,
             self.undo.len(),
             self.redo.len(),
             self.clip.is_some(),
             self.is_signed(),
+            self.book.has_calculation_left(),
         )
     }
 
@@ -134,6 +140,7 @@ impl GridState {
             clip: self.clip.clone(),
             custom_lists: self.custom_lists.clone(),
             links: self.link_reads.shared(),
+            repeats: self.repeats_shared(),
         }
     }
 
@@ -158,6 +165,7 @@ impl GridState {
         self.clip = doc.clip;
         self.custom_lists = doc.custom_lists;
         self.link_reads.adopt(doc.links);
+        (self.repeats, self.steps_made) = doc.repeats;
         self.views
             .retain(|sheet, _| self.book.contains_sheet(*sheet));
         self.fitted

@@ -99,6 +99,13 @@ pub(crate) fn read(anchor: &str, images: Images<'_>) -> Option<Object> {
     (!matches!(object.kind, ObjectKind::Unknown(_))).then_some(object)
 }
 
+/// The frame of a chart an anchor holds: its name and its place.
+pub(crate) fn frame(anchor: &str) -> Option<Object> {
+    let root = Node::parse(anchor)?;
+    let element = root.children.first()?.children.first()?;
+    Some(object(element, &mut |_| None))
+}
+
 /// The shapes of a SmartArt diagram, from the drawing part Office saves
 /// with one (`dsp:drawing`).
 pub(super) fn read_diagram(xml: &str, images: Images<'_>) -> Option<Object> {
@@ -606,7 +613,7 @@ fn adjusts(geometry: &Node) -> Vec<(String, f64)> {
 }
 
 /// The fill an element is, if it is one.
-fn fill(node: &Node, images: Images<'_>) -> Option<Fill> {
+pub(crate) fn fill(node: &Node, images: Images<'_>) -> Option<Fill> {
     Some(match node.name.as_str() {
         "noFill" => Fill::None,
         "grpFill" => Fill::Group,
@@ -706,7 +713,7 @@ fn picture_fill(node: &Node, images: Images<'_>) -> Option<PictureFill> {
     })
 }
 
-fn line(node: &Node) -> LineLook {
+pub(crate) fn line(node: &Node) -> LineLook {
     let head = |name: &str| {
         let end = node.child(name)?;
         let size = |key: &str| match end.attr(key) {

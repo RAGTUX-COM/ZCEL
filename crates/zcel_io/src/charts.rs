@@ -3,7 +3,7 @@
 //! legend and the axes. Everything else in the
 //! part stays in the file, which a save carries through untouched.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -225,7 +225,77 @@ pub(crate) fn read(xml: &str, accents: [u32; 6]) -> Option<Chart> {
 
 /// [`read`] in the colours `chart` was read in.
 pub(crate) fn read_like(xml: &str, chart: &Chart) -> Option<Chart> {
-    read_in(xml, chart.accents, chart.grounds)
+    let (accents, grounds) = (chart.accents, chart.grounds);
+    // One that is read in no time is not worth its room.
+    const LONG: usize = 1 << 18;
+    let keeps = xml.len() >= LONG && KEPT.with_borrow(Option::is_some);
+    if !keeps {
+        return read_in(xml, accents, grounds);
+    }
+    let known = KEPT.with_borrow(|kept| {
+        let mut all = kept.iter().flatten();
+        let same = all.find(|k| k.accents == accents && k.grounds == grounds && k.xml == xml);
+        same.map(|k| k.chart.clone())
+    });
+    if known.is_some() {
+        return known;
+    }
+    let chart = read_in(xml, accents, grounds)?;
+    KEPT.with_borrow_mut(|kept| {
+        if let Some(kept) = kept {
+            // That of the file and what it is being made into.
+            kept.truncate(1);
+            kept.insert(
+                0,
+                Read {
+                    xml: xml.to_owned(),
+                    accents,
+                    grounds,
+                    chart: chart.clone(),
+                },
+            );
+        }
+    });
+    Some(chart)
+}
+
+/// A part that was read, and what it was read as.
+struct Read {
+    xml: String,
+    accents: [u32; 6],
+    grounds: [u32; 4],
+    chart: Chart,
+}
+
+thread_local! {
+    static KEPT: RefCell<Option<Vec<Read>>> = const { RefCell::new(None) };
+}
+
+/// While there is one, a long part that is asked for again with
+/// [`read_like`] is not read again: making a part asks at each step what
+/// it says by then, and one with a label for each of very many points
+/// takes seconds to read.
+pub(crate) struct ReadOnce {
+    /// Whether it is the first, whose end is that of what was kept.
+    first: bool,
+}
+
+impl ReadOnce {
+    pub(crate) fn new() -> Self {
+        KEPT.with_borrow_mut(|kept| {
+            let first = kept.is_none();
+            kept.get_or_insert_default();
+            Self { first }
+        })
+    }
+}
+
+impl Drop for ReadOnce {
+    fn drop(&mut self) {
+        if self.first {
+            KEPT.set(None);
+        }
+    }
 }
 
 /// [`read`] with the theme's lights and darks, in the order of
@@ -1216,6 +1286,39 @@ fn series(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A long part asked for again is not read again, in other colours it
+    /// is, and nothing is kept for longer than it is asked for.
+    #[test]
+    fn a_long_part_is_read_once() {
+        let part = |name: &str| {
+            format!(
+                r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea><c:barChart><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>{name}</c:v></c:tx></c:ser></c:barChart></c:plotArea></c:chart><!--{}--></c:chartSpace>"#,
+                "x".repeat(1 << 18)
+            )
+        };
+        let kept = || KEPT.with_borrow(|kept| kept.as_ref().map(Vec::len));
+        let (a, b) = (part("a"), part("b"));
+        let like = Chart::default();
+        let other = Chart {
+            accents: [1; 6],
+            ..Chart::default()
+        };
+        let plain = read_like(&a, &like).unwrap();
+        assert_eq!(kept(), None);
+        {
+            let _once = ReadOnce::new();
+            assert!(read_like(&a, &like).unwrap() == plain);
+            assert!(read_like(&a, &like).unwrap() == plain);
+            assert_eq!(kept(), Some(1));
+            assert!(read_like(&b, &like).unwrap() != plain);
+            drop(ReadOnce::new());
+            assert_eq!(kept(), Some(2));
+            let recolored = read_like(&a, &other).unwrap();
+            assert_eq!(recolored.accents, other.accents);
+        }
+        assert_eq!(kept(), None);
+    }
     use crate::package::MAX_NESTING;
     use zcel_core::chart::OFFICE_ACCENTS;
 

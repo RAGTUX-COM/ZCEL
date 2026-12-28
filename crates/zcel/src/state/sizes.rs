@@ -4,9 +4,10 @@
 //! step. A size of 0 hides the lines, keeping the size they had; any
 //! other size shows hidden ones again, as Excel does.
 
+use std::collections::HashSet;
 use std::fmt;
 
-use zcel_core::{Axis, CellRef, ColWidth, MAX_COLS, MAX_ROWS, RowHeight};
+use zcel_core::{Axis, CellRange, CellRef, ColWidth, MAX_COLS, MAX_ROWS, RowHeight};
 
 use super::{GridState, SizeStep, metrics};
 
@@ -183,6 +184,12 @@ impl GridState {
     /// keeping its height. All the sheet's rows selected sets the sheet's
     /// default height, as Excel does, and drops the rows' own.
     pub fn set_selected_row_points(&mut self, points: f32) {
+        if self
+            .repeated(move |s| s.set_selected_row_points(points))
+            .is_some()
+        {
+            return;
+        }
         if !self.commit() {
             return;
         }
@@ -204,6 +211,7 @@ impl GridState {
         let view = self.view();
         let mut steps = Vec::new();
         let whole = rows.start == 0 && rows.end == MAX_ROWS;
+        let filtered = self.filtered_away(&rows);
         let before: Vec<(u32, Option<RowHeight>)> = if whole {
             self.book
                 .row_heights(self.sheet)
@@ -211,6 +219,7 @@ impl GridState {
                 .collect()
         } else {
             rows.clone()
+                .filter(|r| !filtered.contains(r))
                 .map(|r| (r, self.book.row_height(self.sheet, r)))
                 .collect()
         };
@@ -223,7 +232,7 @@ impl GridState {
             self.book.set_default_row_height(self.sheet, Some(points));
         }
         steps.push(SizeStep::Rows(before, default));
-        if let Some(shown) = self.show_for_size(Axis::Rows, rows) {
+        if let Some(shown) = self.show_for_size(Axis::Rows, rows, &filtered) {
             steps.push(shown);
         }
         self.size_changed(steps, view);
@@ -233,6 +242,12 @@ impl GridState {
     /// to whole pixels as Excel rounds it, and shows those hidden; 0
     /// hides them instead, each keeping its width.
     pub fn set_selected_col_chars(&mut self, chars: f32) {
+        if self
+            .repeated(move |s| s.set_selected_col_chars(chars))
+            .is_some()
+        {
+            return;
+        }
         if !self.commit() {
             return;
         }
@@ -258,10 +273,144 @@ impl GridState {
             self.book.set_col_width(self.sheet, *col, setting);
         }
         let mut steps = vec![SizeStep::Cols(before)];
-        if let Some(shown) = self.show_for_size(Axis::Cols, cols) {
+        if let Some(shown) = self.show_for_size(Axis::Cols, cols, &HashSet::new()) {
             steps.push(shown);
         }
         self.size_changed(steps, view);
+    }
+
+    /// The areas of whole lines along `axis` that are sized together when
+    /// the edge of `line` is dragged: those selected, if `line` is one of
+    /// several. None when it is sized alone.
+    pub fn sized_with(&self, axis: Axis, line: u32) -> Option<Vec<CellRange>> {
+        if !self.line_selected(axis, line) {
+            return None;
+        }
+        let mut areas = self.areas();
+        areas.retain(|a| match axis {
+            Axis::Rows => a.is_whole_rows(),
+            Axis::Cols => a.is_whole_columns(),
+        });
+        let alone = |a: &CellRange| match axis {
+            Axis::Rows => a.rows() == 1,
+            Axis::Cols => a.cols() == 1,
+        };
+        (!areas.iter().all(alone) || areas.len() > 1).then_some(areas)
+    }
+
+    /// Runs `size`, which sizes the lines selected, on `areas` alone.
+    pub fn over_lines(&mut self, areas: Vec<CellRange>, mut size: impl FnMut(&mut Self)) {
+        // Other cells may be selected with the lines, which keep their
+        // sizes.
+        if areas.len() == self.areas().len() {
+            size(self);
+        } else {
+            self.over_these(areas, |s| {
+                size(s);
+                true
+            });
+        }
+    }
+
+    /// The end of a drag of a column's edge: every column selected with
+    /// `col` takes its width (or hides with it), in one undoable step.
+    pub fn end_col_resize(&mut self, col: u32, before: Option<ColWidth>) {
+        let Some(areas) = self.sized_with(Axis::Cols, col) else {
+            self.record_col_resize(col, before);
+            return;
+        };
+        let (hidden, shown) = (self.is_col_hidden(col), self.col_width(col));
+        let chars = if hidden { 0. } else { self.col_chars(col) };
+        self.put_back_col(col, before);
+        // Dragged back to where it was, it sizes nothing.
+        if !hidden && self.col_width(col) == shown {
+            return;
+        }
+        self.as_part(|s| s.over_lines(areas, |s| s.set_selected_col_chars(chars)));
+    }
+
+    /// [`GridState::end_col_resize`] for a row.
+    pub fn end_row_resize(&mut self, row: u32, before: Option<RowHeight>) {
+        let Some(areas) = self.sized_with(Axis::Rows, row) else {
+            self.record_row_resize(row, before);
+            return;
+        };
+        let (hidden, shown) = (self.is_row_hidden(row), self.row_height(row));
+        let points = if hidden {
+            0.
+        } else {
+            self.book.row_points(self.sheet, row)
+        };
+        self.put_back_row(row, before);
+        if !hidden && self.row_height(row) == shown {
+            return;
+        }
+        self.as_part(|s| s.over_lines(areas, |s| s.set_selected_row_points(points)));
+    }
+
+    /// Gives a column whose edge is dragged the width it had `before`.
+    pub fn put_back_col(&mut self, col: u32, before: Option<ColWidth>) {
+        self.book.put_col_width(self.sheet, col, before);
+        self.book
+            .set_line_hidden(self.sheet, Axis::Cols, col, false);
+        self.resizes += 1;
+        self.origin = self.clamp_origin(self.origin);
+    }
+
+    /// [`GridState::put_back_col`] for a row.
+    pub fn put_back_row(&mut self, row: u32, before: Option<RowHeight>) {
+        self.book.set_row_height(self.sheet, row, before);
+        self.book
+            .set_line_hidden(self.sheet, Axis::Rows, row, false);
+        self.resizes += 1;
+        self.origin = self.clamp_origin(self.origin);
+    }
+
+    /// The rows of `rows` a filter hides. Sizing rows selected leaves them
+    /// as they are, as in Excel (its `RowHeight` and AutoFit, 2026-12-28).
+    fn filtered_away(&self, rows: &std::ops::Range<u32>) -> HashSet<u32> {
+        let filters = self.book.filters_on(self.sheet);
+        let data: Vec<CellRange> = filters
+            .iter()
+            .filter(|(_, f)| !f.columns.is_empty())
+            .filter_map(|(_, f)| f.data())
+            .collect();
+        if data.is_empty() {
+            return HashSet::new();
+        }
+        let filtered = |row: &u32| {
+            rows.contains(row) && data.iter().any(|d| (d.start.row..=d.end.row).contains(row))
+        };
+        let hidden = self.book.hidden_lines(self.sheet, Axis::Rows);
+        hidden.filter(filtered).collect()
+    }
+
+    /// A column's width in characters.
+    fn col_chars(&self, col: u32) -> f32 {
+        let stored = self.book.col_width(self.sheet, col);
+        stored_to_chars(
+            stored.unwrap_or_else(|| self.default_col_stored()),
+            self.digit(),
+        )
+    }
+
+    /// What Excel's tip says while an edge is dragged: the size in the
+    /// units of the dialogs and in the pixels of the screen, at 100%.
+    pub fn size_tip(&self, axis: Axis, line: u32) -> String {
+        let hidden = self.book.is_line_hidden(self.sheet, axis, line);
+        match axis {
+            Axis::Cols if hidden => "Width: 0.00 (0 pixels)".to_owned(),
+            Axis::Rows if hidden => "Height: 0.00 (0 pixels)".to_owned(),
+            Axis::Cols => {
+                let (chars, pixels) = (self.col_chars(line), self.col_px(line).round());
+                format!("Width: {chars:.2} ({pixels} pixels)")
+            }
+            Axis::Rows => {
+                let points = self.book.row_points(self.sheet, line);
+                let pixels = (metrics::height_px(points) * self.col_units().1).round();
+                format!("Height: {points:.2} ({pixels} pixels)")
+            }
+        }
     }
 
     /// The width of the sheet's columns that have none of their own, in
@@ -363,6 +512,9 @@ impl GridState {
     /// their contents again (the window fits them, as it does every row
     /// nobody sized).
     pub fn fit_selected_rows(&mut self) {
+        if self.repeated(Self::fit_selected_rows).is_some() {
+            return;
+        }
         if !self.commit() || !self.may_resize(Axis::Rows) {
             return;
         }
@@ -423,11 +575,16 @@ impl GridState {
 
     /// Shows the hidden lines among `lines`, returning the step that
     /// hides them again.
-    fn show_for_size(&mut self, axis: Axis, lines: std::ops::Range<u32>) -> Option<SizeStep> {
+    fn show_for_size(
+        &mut self,
+        axis: Axis,
+        lines: std::ops::Range<u32>,
+        but: &HashSet<u32>,
+    ) -> Option<SizeStep> {
         let changed: Vec<(u32, bool)> = self
             .book
             .hidden_lines(self.sheet, axis)
-            .filter(|l| lines.contains(l))
+            .filter(|l| lines.contains(l) && !but.contains(l))
             .map(|l| (l, true))
             .collect();
         let lines = changed.iter().map(|(line, _)| *line);

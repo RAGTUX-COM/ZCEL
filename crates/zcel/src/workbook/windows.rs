@@ -71,7 +71,7 @@ impl Workbook {
     }
 
     /// The other windows on this book that are still open.
-    fn others(&self, cx: &Context<Self>) -> Vec<WeakEntity<Workbook>> {
+    pub(super) fn others(&self, cx: &Context<Self>) -> Vec<WeakEntity<Workbook>> {
         let me = cx.entity().downgrade();
         self.siblings
             .as_ref()
@@ -222,6 +222,7 @@ impl Workbook {
                 wb.access = saved.access.clone();
                 wb.keys = saved.keys.clone();
                 wb.synced_saved = Some(saved);
+                wb.settle_calculation(cx);
                 cx.notify();
             });
         }
@@ -347,6 +348,18 @@ impl Workbook {
         }
     }
 
+    /// The same for what drawings are made of.
+    pub(super) fn remember_saved_drawings(
+        &mut self,
+        file: &zcel_io::Prepared,
+        cx: &mut Context<Self>,
+    ) {
+        file.remember_in(&mut self.state.book);
+        for other in self.others(cx) {
+            let _ = other.update(cx, |wb, _| file.remember_in(&mut wb.state.book));
+        }
+    }
+
     /// Takes this window out of its book's windows as it closes. Returns
     /// whether others stay open on the book, so it can close without
     /// asking about unsaved changes, which they still have.
@@ -364,7 +377,11 @@ impl Workbook {
         }
         // Their titles lose or change their numbers.
         for other in others {
-            let _ = other.update(cx, |_, cx| cx.notify());
+            let _ = other.update(cx, |wb, cx| {
+                // One of them goes on with what this one calculated.
+                wb.settle_calculation(cx);
+                cx.notify();
+            });
         }
         true
     }

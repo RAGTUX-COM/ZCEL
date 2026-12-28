@@ -361,7 +361,7 @@ impl Workbook {
                 }
                 kind => kind.has_marks(),
             };
-            if drawing.hidden {
+            if !self.state.drawing_shown(&drawing) {
                 continue;
             }
             // One being cropped shows all of its image, with what is cut
@@ -780,7 +780,11 @@ impl Workbook {
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        if self.is_modal() {
+        // While a calculation is under way a control can be worked, as an
+        // entry in its cell is.
+        let pressed = self.drawing_at(event.position).unwrap_or(id);
+        let works = handle.is_none() && self.state.is_control(pressed);
+        if self.is_held() || (self.is_calculating() && !works) {
             return;
         }
         window.focus(&self.focus, cx);

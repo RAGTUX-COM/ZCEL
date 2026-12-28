@@ -65,6 +65,9 @@ impl GridState {
     /// [`GridState::fill_series`], saying why when merged cells keep it
     /// from filling.
     pub fn try_fill_series(&mut self, request: SeriesRequest) -> Result<(), MergeError> {
+        if let Some(result) = self.repeated(move |s| s.try_fill_series(request)) {
+            return result;
+        }
         if let Some(result) = self.try_areas(|s| s.try_fill_series(request)) {
             return result;
         }
@@ -76,6 +79,9 @@ impl GridState {
     /// [`GridState::fill_up`], saying why when merged cells keep it from
     /// filling.
     pub fn try_fill_up(&mut self) -> Result<(), MergeError> {
+        if let Some(result) = self.repeated(Self::try_fill_up) {
+            return result;
+        }
         if self.spreads() {
             return self.try_fill_areas(Self::fill_up);
         }
@@ -89,6 +95,9 @@ impl GridState {
     /// [`GridState::fill_left`], saying why when merged cells keep it
     /// from filling.
     pub fn try_fill_left(&mut self) -> Result<(), MergeError> {
+        if let Some(result) = self.repeated(Self::try_fill_left) {
+            return result;
+        }
         if self.spreads() {
             return self.try_fill_areas(Self::fill_left);
         }

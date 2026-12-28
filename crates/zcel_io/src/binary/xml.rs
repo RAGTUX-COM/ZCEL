@@ -43,6 +43,8 @@ const SPACES: &[(&str, &str)] = &[
     ("urn:oasis:names:tc:opendocument:xmlns:meta:1.0", "meta"),
     ("http://purl.org/dc/elements/1.1/", "dc"),
     ("http://www.w3.org/1999/xlink", "xlink"),
+    ("urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0", "dr3d"),
+    ("http://openoffice.org/2010/chart", "chartooo"),
     ("http://openoffice.org/2004/office", "ooo"),
     ("http://openoffice.org/2010/draw", "drawooo"),
     ("http://openoffice.org/2009/table", "tableooo"),

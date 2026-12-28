@@ -11,11 +11,12 @@
 
 use std::rc::Rc;
 
+use gpui::accesskit::Role;
 use gpui::{
     Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, div, prelude::*, px,
 };
 
-use super::a11y_shell::Press;
+use super::a11y_shell::{Access, Press};
 use super::dialog_keys::Kind;
 use super::text_input::{Surface, TextTarget};
 use super::{LINE_H, Workbook, colors, controls, dialog, widgets};
@@ -34,13 +35,16 @@ pub(super) fn framed(caption: impl IntoElement, content: impl IntoElement) -> Di
     )
 }
 
-/// The line under a dialog's body that says why OK was refused.
+/// The line under a dialog's body that says why OK was refused. Read out
+/// as it appears.
 pub(super) fn error_line(error: Option<&str>) -> Option<Div> {
     error.map(|e| {
+        let error = SharedString::from(e.to_owned());
+        let said = Access::new(Role::Alert, error.clone()).apply(div().id("dialog-error"));
         div()
             .mt_1()
             .text_color(colors::danger_fg())
-            .child(SharedString::from(e.to_owned()))
+            .child(said.child(error))
     })
 }
 

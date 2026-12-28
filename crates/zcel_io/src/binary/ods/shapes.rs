@@ -269,7 +269,7 @@ const MAX_VALUE: usize = 1024;
 
 /// All a style and its parents say.
 #[derive(Debug, Clone, Default)]
-struct Said {
+pub(super) struct Said {
     /// What this is known by, for what is made of it.
     number: usize,
     /// By their places in `SAID`.
@@ -277,7 +277,7 @@ struct Said {
 }
 
 impl Said {
-    fn get(&self, name: &str) -> Option<&str> {
+    pub(super) fn get(&self, name: &str) -> Option<&str> {
         let at = SAID.iter().position(|n| *n == name)?;
         let found = self.values.iter().find(|(n, _)| usize::from(*n) == at);
         found.map(|(_, value)| &**value)
@@ -292,7 +292,7 @@ impl Said {
     }
 
     /// Whether it asks for something that has no form here.
-    fn is_more_than_shown(&self) -> bool {
+    pub(super) fn is_more_than_shown(&self) -> bool {
         let asks = |(name, nothing): &(&str, &[&str])| {
             self.get(name).is_some_and(|v| !nothing.contains(&v))
         };
@@ -307,7 +307,7 @@ impl Said {
     }
 
     /// Takes what an element with properties says.
-    fn put(&mut self, node: &Node) {
+    pub(super) fn put(&mut self, node: &Node) {
         // Room around a shape is no margin of its paragraphs, nor is theirs
         // room in it.
         let other = if node.is("style:graphic-properties") {
@@ -334,7 +334,7 @@ impl Said {
 
 /// How the inside of a shape is painted.
 #[derive(Debug, Clone)]
-enum Fill {
+pub(super) enum Fill {
     Xml(Rc<str>),
     /// A picture: where it is, what stands before and after its id.
     Picture(Rc<str>, Rc<str>),
@@ -1495,11 +1495,7 @@ impl Shapes {
             .runs
             .entry(said.number)
             .or_insert_with(|| run_of(said, looks).into());
-        let out = match look.split_once('\u{1}') {
-            Some((attributes, "")) => format!("<{tag}{attributes}/>"),
-            Some((attributes, inside)) => format!("<{tag}{attributes}>{inside}</{tag}>"),
-            None => format!("<{tag}/>"),
-        };
+        let out = element(look, tag);
         // Counted here, as one style can be that of any number of runs.
         self.written += out.len();
         out
@@ -1716,7 +1712,7 @@ fn clip(text: &str) -> Option<Crop> {
     (sides.iter().any(|s| *s != 0.)).then_some([l, t, r, b])
 }
 
-fn color_of(color: [u8; 3], alpha: f64) -> String {
+pub(super) fn color_of(color: [u8; 3], alpha: f64) -> String {
     let [r, g, b] = color;
     if alpha >= 1. {
         return format!(r#"<a:srgbClr val="{r:02X}{g:02X}{b:02X}"/>"#);
@@ -1730,7 +1726,7 @@ fn color_of(color: [u8; 3], alpha: f64) -> String {
 /// Whether a fill is only near to what the style says: the lines of a
 /// hatch have the pattern nearest to them, and an oval or a square of
 /// colours is a circle or a rectangle.
-fn fills_nearly(said: &Said, looks: &Looks) -> bool {
+pub(super) fn fills_nearly(said: &Said, looks: &Looks) -> bool {
     let named = |kind: &str, name: &str| looks.drawn(kind, said.get(name)?);
     match said.get("draw:fill") {
         Some("hatch") => named("draw:hatch", "draw:fill-hatch-name").is_some(),
@@ -1743,7 +1739,7 @@ fn fills_nearly(said: &Said, looks: &Looks) -> bool {
 
 /// What a shape is filled with. One whose style says nothing is blue, as
 /// in Excel and LibreOffice, and a frame is empty.
-fn fill_of(said: &Said, is_frame: bool, looks: &Looks) -> Fill {
+pub(super) fn fill_of(said: &Said, is_frame: bool, looks: &Looks) -> Fill {
     let xml = |xml: String| Fill::Xml(xml.into());
     let none = || Fill::Xml("<a:noFill/>".into());
     let alpha = said.share("draw:opacity").unwrap_or(1.);
@@ -1922,7 +1918,7 @@ fn hatch(node: &Node, ground: Option<[u8; 3]>) -> String {
 
 const NO_LINE: &str = "<a:ln><a:noFill/></a:ln>";
 
-fn line_of(said: &Said, is_frame: bool, looks: &Looks) -> String {
+pub(super) fn line_of(said: &Said, is_frame: bool, looks: &Looks) -> String {
     let kind = match said.get("draw:stroke") {
         None if is_frame => return NO_LINE.into(),
         None => "solid",
@@ -2073,7 +2069,7 @@ fn dashes(node: &Node, width: f64) -> String {
     format!("<a:custDash>{list}</a:custDash>")
 }
 
-fn effects_of(said: &Said) -> String {
+pub(super) fn effects_of(said: &Said) -> String {
     let mut out = String::new();
     if let Some(far) = said.length("loext:glow-radius").filter(|r| *r > 0.) {
         let color = said.get("loext:glow-color").and_then(rgb);
@@ -2282,6 +2278,20 @@ fn bullet_of(level: &Node) -> String {
 
 /// The longest name of a font that is kept, past which it is none.
 const MAX_FACE: usize = 255;
+
+/// How a run looks, as the element `tag`.
+pub(super) fn run_xml(said: &Said, looks: &Looks, tag: &str) -> String {
+    element(&run_of(said, looks), tag)
+}
+
+/// The element `tag` with what [`run_of`] says of it.
+fn element(look: &str, tag: &str) -> String {
+    match look.split_once('\u{1}') {
+        Some((attributes, "")) => format!("<{tag}{attributes}/>"),
+        Some((attributes, inside)) => format!("<{tag}{attributes}>{inside}</{tag}>"),
+        None => format!("<{tag}/>"),
+    }
+}
 
 /// The attributes of a run's look, a mark, and what is inside it.
 fn run_of(said: &Said, looks: &Looks) -> String {

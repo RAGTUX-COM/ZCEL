@@ -58,6 +58,9 @@ zcel reads. `-Book`, `-Theme`, `-Scale` and `-Size` are what holds for the
 parts that do not say. Unless told otherwise the window is 1366 by 768 at
 100% in the light theme.
 
+The Print page lists printers that are made up and print nothing: the
+build for pictures has no way to a real one.
+
 The first step that cannot be done ends its part, and the script then
 fails. A part is ended after `-Seconds` (90) in any case.
 
