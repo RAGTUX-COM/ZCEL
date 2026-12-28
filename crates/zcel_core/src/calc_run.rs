@@ -97,6 +97,11 @@ impl CalcRun {
         within(Some(self.clone()), work)
     }
 
+    /// The run this thread works for, for a thread it has work done by.
+    pub fn current() -> Option<Self> {
+        current()
+    }
+
     /// Whether somebody may be shown how far it is.
     fn is_counted(&self) -> bool {
         self.0.until.is_none()

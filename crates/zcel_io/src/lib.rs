@@ -334,9 +334,15 @@ fn load_bytes(
 /// Runs `work` on a thread with the stack a main thread has. Books are
 /// read and saved on the threads an application has for such work, whose
 /// stack is a fraction of that on some systems, and a formula of thousands
-/// of operators is a tree as deep.
+/// of operators is a tree as deep. What stops the calculations of the
+/// thread it is called on stops these.
 fn with_room<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     const STACK: usize = 8 << 20;
+    let run = zcel_core::CalcRun::current();
+    let work = || match run {
+        Some(run) => run.watch(work),
+        None => work(),
+    };
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new().stack_size(STACK);
         let done = thread.spawn_scoped(scope, work);
