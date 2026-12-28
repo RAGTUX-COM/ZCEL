@@ -162,6 +162,8 @@ impl GridState {
             .retain(|sheet, _| self.book.contains_sheet(*sheet));
         self.fitted
             .retain(|sheet, _| self.book.contains_sheet(*sheet));
+        self.settled
+            .retain(|sheet, _| self.book.contains_sheet(*sheet));
         let shown = self.book.contains_sheet(self.sheet)
             && self.book.sheet_visibility(self.sheet) == zcel_core::SheetVisibility::Visible;
         if !shown {

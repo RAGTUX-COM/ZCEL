@@ -1601,9 +1601,7 @@ impl GridState {
                         _ => (*input).to_owned(),
                     };
                     let input = match special.operation {
-                        Operation::None if from_text => {
-                            CellInput::Typed(self.book.placed_into(sheet, to, &input))
-                        }
+                        Operation::None if from_text => self.book.placed_into(sheet, to, &input),
                         Operation::None => {
                             let value = shown.get(&from).copied();
                             self.book.copied_input(input, value)

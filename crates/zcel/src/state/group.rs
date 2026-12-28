@@ -448,8 +448,11 @@ impl GridState {
                 edits.extend(gone.collect::<Vec<_>>());
                 let come = self.book.inputs_in(from, *area);
                 edits.extend(come.into_iter().map(|(at, text)| {
-                    let shown = self.book.get(from, at);
-                    (to, at, self.book.copied_input(text.into_owned(), shown))
+                    let input = self.book.untyped_input(from, at).unwrap_or_else(|| {
+                        let shown = self.book.get(from, at);
+                        self.book.copied_input(text.into_owned(), shown)
+                    });
+                    (to, at, input)
                 }));
             }
         }

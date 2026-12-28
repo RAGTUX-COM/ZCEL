@@ -12,15 +12,21 @@ pub(crate) fn placeholder(index: usize) -> String {
     format!("\u{F8FF}zcel-rich-{index}\u{F8FF}")
 }
 
-/// The package with each placeholder's string item holding its runs.
+/// What the writer is given for text with nothing in it, which it would
+/// write as an empty cell. The cell is not empty to a formula.
+pub(crate) const EMPTY_TEXT: &str = "\u{F8FF}zcel-empty\u{F8FF}";
+
+/// The package with each placeholder's string item holding its runs, and
+/// that of empty text holding none (`empty`: there is such text).
 pub(crate) fn with_rich_strings(
     bytes: &[u8],
     riches: &[RichText],
+    empty: bool,
 ) -> Result<Vec<u8>, crate::Error> {
-    if riches.is_empty() {
+    if riches.is_empty() && !empty {
         return Ok(bytes.to_vec());
     }
-    let items: HashMap<String, String> = riches
+    let mut items: HashMap<String, String> = riches
         .iter()
         .enumerate()
         .map(|(i, rich)| {
@@ -28,6 +34,10 @@ pub(crate) fn with_rich_strings(
             (item, si_xml(rich))
         })
         .collect();
+    items.insert(
+        format!("<si><t>{EMPTY_TEXT}</t></si>"),
+        "<si><t/></si>".to_owned(),
+    );
     crate::patched(bytes, |name, xml| {
         (name == "xl/sharedStrings.xml").then(|| {
             let mut out = String::with_capacity(xml.len());

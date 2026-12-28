@@ -281,13 +281,28 @@ fn with_cols<T: PartialEq>(
 
 /// The width a file gives a column that has an element for another reason
 /// (a style, a group) and none of its own: that of the sheet's others, as
-/// a screen at 100% counts them in new books' font.
-pub(crate) fn usual_width(default: DefaultColWidth) -> f32 {
+/// a screen at 100% counts them in new books' font, or as the file says it
+/// of a column nobody sized (`plain`).
+pub(crate) fn usual_width(default: DefaultColWidth, plain: Option<f32>) -> f32 {
     const DIGIT: f32 = 7.;
+    if let (None, Some(width)) = (default.width, plain) {
+        return width;
+    }
     match (default.width, default.base) {
         (Some(width), _) => width,
         (None, Some(base)) => (base_col_px(base, DIGIT) / DIGIT * 256.).floor() / 256.,
         (None, None) => DEFAULT_COL_CHARS,
+    }
+}
+
+/// Whether a column nobody sized and `width` wide is one of the sheet's
+/// usual ones: on scaled screens the pixels round to a little more or less
+/// than at 100%. Other programs give columns any width without saying that
+/// someone set it.
+pub(crate) fn is_usual_width(default: DefaultColWidth, width: f32) -> bool {
+    match default.width {
+        Some(usual) => width == usual,
+        None => (width - usual_width(default, None)).abs() < 0.5,
     }
 }
 
@@ -411,7 +426,7 @@ mod tests {
                 r#"<sheetData/></worksheet>"#
             )
         );
-        let default = |base, width| usual_width(DefaultColWidth { base, width });
+        let default = |base, width| usual_width(DefaultColWidth { base, width }, None);
         assert_eq!(default(None, None), 9.140_625);
         assert_eq!(default(Some(10), None), 11.425_781);
         assert_eq!(default(Some(10), Some(4.)), 4.);
@@ -512,7 +527,7 @@ mod tests {
             )
         );
         assert_eq!(
-            mark_cols("<worksheet><sheetData/></worksheet>", &[0], "collapsed"),
+            mark_cols("<worksheet><sheetData/></worksheet>", &[0], "collapsed",),
             r#"<worksheet><cols><col min="1" max="1" collapsed="1"/></cols><sheetData/></worksheet>"#
         );
     }

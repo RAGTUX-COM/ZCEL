@@ -5,7 +5,7 @@
 
 use zcel_core::format::local_now;
 use zcel_core::formula::shift_references;
-use zcel_core::{Axis, CellInput, CellRef, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, StylePatch};
+use zcel_core::{Axis, CellRef, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, StylePatch};
 
 use super::links::LinkStep;
 use super::notes::NoteStep;
@@ -50,6 +50,7 @@ impl GridState {
         }
         let (sheet, active) = (self.sheet, self.active);
         let others = self.entered_on_others(&text);
+        let quoted = self.apostrophe_typed();
         let input_at = |text: &str, to: CellRef| match text.strip_prefix('=') {
             Some(src) => {
                 let (dr, dc) = (
@@ -74,9 +75,9 @@ impl GridState {
                     continue;
                 }
                 let input = input_at(&text, to);
-                let holds = self.book.holds_input(sheet, to, &input)
+                let holds = self.holds_typed(sheet, to, &input, quoted)
                     && (others.iter())
-                        .all(|(s, t)| self.book.holds_input(*s, to, &input_at(t, to)));
+                        .all(|(s, t)| self.holds_typed(*s, to, &input_at(t, to), quoted));
                 if !holds {
                     cells.push(to);
                     edits.push((sheet, to, input));
@@ -92,7 +93,7 @@ impl GridState {
         }
         let edits = edits
             .into_iter()
-            .map(|(sheet, at, input)| (sheet, at, CellInput::Typed(input)))
+            .map(|(sheet, at, input)| (sheet, at, super::entered(input, quoted)))
             .collect();
         let refusals = self.refusal_count();
         self.apply_entry(edits, None);

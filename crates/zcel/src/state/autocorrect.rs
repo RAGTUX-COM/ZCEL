@@ -175,7 +175,9 @@ impl GridState {
         {
             self.take_number_format(sheet, from, at);
         }
-        *text = self.book.placed_into(sheet, at, text);
+        if self.book.keeps_text(sheet, at) && !text.starts_with('\'') {
+            text.insert(0, '\'');
+        }
         Some(before)
     }
 

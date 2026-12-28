@@ -217,7 +217,7 @@ impl GridState {
             self.book.set_style(sheet, selection, center);
         }
         self.clip = None;
-        self.apply_with(edits, Some(previous));
+        self.apply_inputs_with(edits, Some(previous));
         self.active = selection.start;
         self.anchor = selection.start;
         self.extent = selection.end;

@@ -204,6 +204,8 @@ pwsh tools/oracle/windows/make-rich-edit.ps1           # Excel formats, types in
 pwsh tools/oracle/windows/make-cell-formats.ps1        # Excel makes cell-formats.xlsx: named styles, rarer formats, gradients, [DBNum], checkboxes
 pwsh tools/oracle/windows/make-cell-styles.ps1         # Excel makes cell-styles.xlsx: every built-in cell style; tools/cell_styles/generate.py reads them
 pwsh tools/oracle/windows/make-cf-shown.ps1            # Excel makes cf-shown.xlsx: conditional formats of every kind and, on its Shown sheet, what each cell shows under them
+pwsh tools/oracle/windows/make-date-filters.ps1       # Excel makes date-filters.xlsx: filters by groups of dates, headings without a button, sorts a sheet remembers; -Check file.xlsx applies them again and compares
+pwsh tools/oracle/windows/make-icon-filters.ps1       # Excel makes icon-filters.xlsx and .xlsb: filters by icons of Excel 2007 and 2010 and by none, and the rows each shows
 pwsh tools/oracle/windows/make-new-rules.ps1           # Excel's New Formatting Rule dialog makes new-rules.xlsx, OK pressed on four rule types; -Log lists its controls
 pwsh tools/oracle/windows/make-themes.ps1               # measures every installed theme, colour set and font pair into tools/themes/themes.tsv (then `python tools/themes/generate.py`), and makes theme-src.xlsx, theme-facet.xlsx and theme-parts.xlsx with -Out
 pwsh tools/oracle/windows/make-theme-effects.ps1 -Out dir  # the theme part Excel writes for each effect set, font set and theme (then `python tools/themes/parts.py dir`); -Check dir opens what zcel wrote

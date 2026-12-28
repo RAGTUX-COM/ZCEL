@@ -409,6 +409,7 @@ mod equation;
 mod error_checking;
 mod evaluate;
 mod filter;
+mod filter_dates;
 mod final_mark;
 mod find;
 mod flyout;

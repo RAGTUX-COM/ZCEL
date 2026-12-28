@@ -22,6 +22,7 @@ pub mod delimited;
 mod encryption;
 mod ignored_errors;
 mod layout;
+mod line_sizes;
 mod linked;
 mod merges;
 mod metadata;
@@ -540,7 +541,7 @@ pub fn prepare_with(
     source: Option<&Path>,
     options: SaveOptions,
 ) -> Result<Prepared, Error> {
-    prepare_over(book, sheet, path, options, || {
+    prepare_over(book, sheet, path, source, options, || {
         std::fs::read(source.unwrap_or(path)).ok()
     })
 }
@@ -553,7 +554,7 @@ pub fn prepare_from(
     source: &[u8],
     options: SaveOptions,
 ) -> Result<Prepared, Error> {
-    prepare_over(book, sheet, path, options, || Some(source.to_vec()))
+    prepare_over(book, sheet, path, None, options, || Some(source.to_vec()))
 }
 
 /// Like [`save_with`], for a book read from a package that is not a file
@@ -616,21 +617,23 @@ pub mod diagrams {
 }
 
 /// Makes the file, into the package `source` gives when the book was
-/// loaded from one.
+/// loaded from one, which was the file `from`.
 fn prepare_over(
     book: &Book,
     sheet: SheetId,
     path: &Path,
+    from: Option<&Path>,
     options: SaveOptions,
     source: impl FnOnce() -> Option<Vec<u8>> + Send,
 ) -> Result<Prepared, Error> {
-    with_room(|| prepare_here(book, sheet, path, options, source))
+    with_room(|| prepare_here(book, sheet, path, from, options, source))
 }
 
 fn prepare_here(
     book: &Book,
     sheet: SheetId,
     path: &Path,
+    from: Option<&Path>,
     options: SaveOptions,
     source: impl FnOnce() -> Option<Vec<u8>>,
 ) -> Result<Prepared, Error> {
@@ -739,6 +742,7 @@ fn prepare_here(
             let package = package::timelines::apply(package, book)?;
             let package = package::themes::apply(package, book.theme())?;
             let package = package::links::apply(package, book, path)?;
+            let package = package::links::follow_own_file(package, from, path)?;
             let package = package::properties::apply(
                 package,
                 book,
@@ -1379,6 +1383,10 @@ fn read_package_in(
     let pictures = metadata::pictures_by_vm(&archive);
     let mut later: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
     let mut formulas: Vec<(SheetId, CellRef, CellInput)> = Vec::new();
+    // Which entries the file says were typed after an apostrophe, where
+    // their text says otherwise.
+    let marks = styles::quoted_formats(&archive);
+    let mut marked: Vec<(SheetId, CellRef, bool)> = Vec::new();
     let mut kept_count = 0;
     let mut on_file = Vec::new();
     // The file's values for formulas zcel may decline to work out.
@@ -1409,6 +1417,7 @@ fn read_package_in(
                 }
                 (value, _) => value.as_ref(),
             };
+            let quoted = cell.style.is_some_and(|s| marks.contains(&s));
             let picture = match value {
                 Some(cells::Value::Error(CellError::Value)) => {
                     cell.error_metadata.and_then(|vm| pictures.get(&vm))
@@ -1457,6 +1466,9 @@ fn read_package_in(
                         kept_count += 1;
                     }
                     formulas.push((sheet, at, input));
+                    if quoted {
+                        marked.push((sheet, at, true));
+                    }
                     return Ok(());
                 }
             }
@@ -1486,11 +1498,20 @@ fn read_package_in(
                 }
                 Some(_) if rich.is_some() => {
                     book.load_rich(sheet, at, rich.expect("checked"));
+                    if book.is_quoted(sheet, at) != quoted {
+                        marked.push((sheet, at, quoted));
+                    }
                 }
                 Some(cells::Stored::Value(input, value)) => {
+                    if (input.starts_with('\'') && matches!(value, CellValue::Text(_))) != quoted {
+                        marked.push((sheet, at, quoted));
+                    }
                     book.load_value(sheet, at, &input, value);
                 }
                 Some(cells::Stored::Typed(input)) => {
+                    if quoted {
+                        marked.push((sheet, at, true));
+                    }
                     later.push((sheet, at, CellInput::Typed(input)));
                 }
                 None => {}
@@ -1513,9 +1534,16 @@ fn read_package_in(
         }
         archive.check()?;
     }
+    let typed = later.len();
     later.extend(formulas);
     // A calculation that ends before its time leaves what Excel worked out.
     book.apply_stored(&later, on_file);
+    for (sheet, at, _) in &later[typed..] {
+        book.forget_implied_format(*sheet, *at);
+    }
+    for (sheet, at, quoted) in marked {
+        book.set_quoted(sheet, at, quoted);
+    }
     kept_count += book.keep_declined(results);
     report.kept_formulas(kept_count);
     let (as_displayed, style) = names::read_precision_and_style(&archive);
@@ -1699,6 +1727,7 @@ fn read_package_in(
                         .filter(|_| layout.custom_default_height),
                 );
                 book.set_default_col_width(sheet, layout.default_col_width);
+                book.set_plain_col_width(sheet, layout.plain_col_width);
                 book.set_frozen(sheet, layout.frozen);
                 book.set_show_gridlines(sheet, !layout.gridlines_hidden);
                 book.set_show_formulas(sheet, layout.show_formulas);
@@ -1758,6 +1787,7 @@ fn read_package_in(
                     layout.summary_left,
                 );
                 book.set_auto_filter(sheet, layout.auto_filter.clone());
+                book.set_sheet_sort(sheet, layout.sheet_sort.clone());
                 if layout.auto_filter.is_none()
                     && let Some(&range) = filter_databases.get(name)
                 {
@@ -1911,6 +1941,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     let mut formats: HashMap<(Option<String>, CellStyle), XlsxFormat> = HashMap::new();
     // Cells' rich text, in the order placeholders stand for it.
     let mut riches: Vec<zcel_core::RichText> = Vec::new();
+    let mut empty_text = false;
     // The colours the writer is given, each as a value of its own, so the
     // package can name by theme again those the book names so.
     let colors = std::cell::RefCell::new(color_marks::ColorMarks::default());
@@ -1958,6 +1989,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     let mut width_sheets: Vec<(String, SheetWidths, f32)> = Vec::new();
     // And of the sheets hidden from some row on, with that row.
     let mut hidden_rests: Vec<(String, u32)> = Vec::new();
+    let mut sized_sheets: Vec<(String, line_sizes::LineSizes)> = Vec::new();
     // Package entries of the sheets with data tables, which are declared
     // on their first cells once the writer has written those.
     let mut data_table_sheets: Vec<(String, Vec<zcel_core::DataTable>)> = Vec::new();
@@ -2024,7 +2056,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         width_sheets.push((
             format!("xl/worksheets/sheet{}.xml", index + 1),
             book.col_width_settings(sheet).collect(),
-            outline::usual_width(col_default),
+            outline::usual_width(col_default, book.plain_col_width(sheet)),
         ));
         // Hidden after the widths, which the writer keeps for them.
         for col in book.hidden_cols(sheet) {
@@ -2037,10 +2069,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         for (row, look) in &looks.rows {
             worksheet.set_row_format(*row, &said(&format_of(look), look))?;
         }
-        // The writer stores heights in whole pixels of 0.75 points, as
-        // Excel does, and marks every height it writes as custom: a
-        // fitted height comes back as a custom one. A sheet whose default
-        // is the font's leaves it to the font, as Excel does.
+        // The writer stores heights in whole pixels of 0.75 points and
+        // marks each as custom: `line_sizes` puts the book's on the rows.
+        // A sheet whose default is the font's leaves it to the font, as
+        // Excel does.
         if let Some(default_height) = book.custom_default_row_height(sheet) {
             worksheet.set_default_row_height(f64::from(default_height));
         }
@@ -2053,6 +2085,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         if let Some(marks) = outline::Collapsed::of(book, sheet) {
             collapsed_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), marks));
         }
+        sized_sheets.push((
+            format!("xl/worksheets/sheet{}.xml", index + 1),
+            line_sizes::LineSizes::of(book, sheet),
+        ));
         if let Some(first) = hidden_rest(book, sheet) {
             hidden_rests.push((format!("xl/worksheets/sheet{}.xml", index + 1), first));
         }
@@ -2124,6 +2160,13 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             let (row, col) = (at.row, at.col as u16);
             let value = book.get(sheet, at);
             let format = format_of(book, sheet, at);
+            // An entry typed after an apostrophe is said to be, and no
+            // other: Excel shows the apostrophe while the cell is edited,
+            // and without it `007` becomes a number when entered again.
+            let format = match book.is_quoted(sheet, at) {
+                true => format.set_quote_prefix(),
+                false => format,
+            };
             if let Some(kept) = book.kept_formula(sheet, at) {
                 arrays::write_kept(kept, at, worksheet, &format)?;
                 continue;
@@ -2135,7 +2178,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             }
             match input.strip_prefix('=') {
                 Some(src) if book.is_formula(sheet, at) => {
-                    let mut format_of = |cell| format_of(book, sheet, cell);
+                    let mut format_of = |cell| match cell == at {
+                        true => format.clone(),
+                        false => format_of(book, sheet, cell),
+                    };
                     let written =
                         arrays::write_formula(book, sheet, at, src, worksheet, &mut format_of)?;
                     if let Some(text) = written {
@@ -2155,6 +2201,11 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
                             let marker = rich::placeholder(riches.len());
                             riches.push(rich.clone());
                             worksheet.write_string_with_format(row, col, &marker, &format)?;
+                        }
+                        None if s.is_empty() => {
+                            empty_text = true;
+                            let marker = rich::EMPTY_TEXT;
+                            worksheet.write_string_with_format(row, col, marker, &format)?;
                         }
                         None => {
                             worksheet.write_string_with_format(row, col, s, &format)?;
@@ -2187,7 +2238,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         workbook.define_name(full, &format!("={definition}"))?;
     }
     let bytes = workbook.save_to_buffer()?;
-    let bytes = rich::with_rich_strings(&bytes, &riches)?;
+    let bytes = rich::with_rich_strings(&bytes, &riches, empty_text)?;
     // The writer has no hidden flag or comment for names.
     let details: Vec<package::NameDetails> = book
         .names()
@@ -2223,10 +2274,13 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         .collect();
     let bytes = package::with_views(&bytes, &views, &areas)?;
     let bytes = panes::with_splits(&bytes, book)?;
-    let filters: Vec<Option<&zcel_core::AutoFilter>> = book
+    let filters: Vec<(
+        Option<&zcel_core::AutoFilter>,
+        Option<&zcel_core::SortState>,
+    )> = book
         .sheet_ids()
         .iter()
-        .map(|&s| book.auto_filter(s))
+        .map(|&s| (book.auto_filter(s), book.sheet_sort(s)))
         .collect();
     let bytes = package::with_filters(&bytes, &filters)?;
     let advanced: Vec<package::AdvancedFilterEntry> = book
@@ -2318,15 +2372,16 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, t)| t);
+        let sizes = sized_sheets.iter().find(|(s, _)| s == name).map(|(_, s)| s);
         let rest = hidden_rests
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, r)| *r);
-        let short = name
-            .starts_with("xl/worksheets/")
-            .then(|| numbers::shorten(xml))
-            .flatten();
-        let numbered = short.is_some();
+        let is_sheet = name.starts_with("xl/worksheets/");
+        let settled = is_sheet.then(|| arrays::settled(xml)).flatten();
+        let xml = settled.as_deref().unwrap_or(xml);
+        let short = is_sheet.then(|| numbers::shorten(xml)).flatten();
+        let numbered = short.is_some() || settled.is_some();
         let xml = short.as_deref().unwrap_or(xml);
         let xml = match runs {
             Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
@@ -2335,6 +2390,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
                 || marks.is_some()
                 || widths.is_some()
                 || rest.is_some()
+                || sizes.is_some()
                 || numbered
                 || tables.is_some() =>
             {
@@ -2348,6 +2404,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         };
         let xml = match flags {
             Some(flags) => with_view_flags(&xml, flags),
+            None => xml,
+        };
+        let xml = match sizes {
+            Some(sizes) => sizes.write(&xml),
             None => xml,
         };
         let xml = match marks {
@@ -3007,13 +3067,15 @@ mod tests {
             .read_to_string(&mut xml)
             .unwrap();
         assert!(xml.contains(r#"<f t="shared" ref="B1:B20" si="0">A1*Rate</f>"#));
-        // LET is marked as a dynamic array formula, which is not shared.
-        assert!(xml.contains(r#"<f t="array" ref="C2">_xlfn.LET("#));
+        assert!(xml.contains(r#"<f t="shared" ref="C1:C20" si="1">_xlfn.LET("#));
         // Excel refuses a shared formula naming sheets.
         assert!(xml.contains("<f>SUM(Sheet1:Other!A2)</f>"));
-        assert!(xml.contains(r#"<f t="shared" ref="F22:I22" si="1">A22+A$1</f>"#));
-        assert!(xml.contains(r#"<f t="shared" ref="F24:I27" si="2">$A24*A$1</f>"#));
-        assert_eq!(xml.matches(r#"<f t="shared" si="#).count(), 19 + 3 + 15);
+        assert!(xml.contains(r#"<f t="shared" ref="F22:I22" si="2">A22+A$1</f>"#));
+        assert!(xml.contains(r#"<f t="shared" ref="F24:I27" si="3">$A24*A$1</f>"#));
+        assert_eq!(
+            xml.matches(r#"<f t="shared" si="#).count(),
+            19 + 19 + 3 + 15
+        );
 
         let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();
@@ -3369,6 +3431,7 @@ mod tests {
         }
         book.add_auto_filter(s, CellRange::new(at("B2"), at("C6")));
         let only = |values: &[&str], blanks| ColumnFilter {
+            dates: Vec::new(),
             values: values.iter().map(|v| (*v).to_owned()).collect(),
             blanks,
             criteria: None,
@@ -3772,7 +3835,7 @@ mod tests {
     fn xlsx_round_trips_every_kind_of_filter_and_the_sort_state() {
         use zcel_core::{
             CellRange, Color, ColumnFilter, Condition, Criteria, DynamicKind, FilterOp, IconStyle,
-            SortState,
+            SortCondition, SortState,
         };
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("criteria.xlsx");
@@ -3816,7 +3879,7 @@ mod tests {
                 font: true,
             },
             Criteria::Icon {
-                style: IconStyle::Flags3,
+                style: IconStyle::Arrows3,
                 index: None,
             },
         ];
@@ -3825,8 +3888,11 @@ mod tests {
         }
         let mut filter = book.auto_filter(s).unwrap().clone();
         filter.sort_state = Some(SortState {
-            range: CellRange::new(at("A2"), at("F4")),
-            keys: vec![(CellRange::new(at("B2"), at("B4")), true)],
+            keys: vec![SortCondition::by_value(
+                CellRange::new(at("B2"), at("B4")),
+                true,
+            )],
+            ..SortState::new(CellRange::new(at("A2"), at("F4")))
         });
         book.set_auto_filter(s, Some(filter.clone()));
         save(&book, s, &path).unwrap();
@@ -3847,8 +3913,8 @@ mod tests {
             r#"<dynamicFilter type="lastQuarter" val=""#,
             r#"<colorFilter dxfId="0"/>"#,
             r#"<colorFilter dxfId="1" cellColor="0"/>"#,
-            r#"<iconFilter iconSet="3Flags"/>"#,
-            r#"<sortState ref="A2:F4"><sortCondition descending="1" ref="B2:B4"/></sortState>"#,
+            r#"<iconFilter iconSet="3Arrows"/>"#,
+            r#"<sortState ref="A2:F4"><sortCondition descending="1" ref="B2:B4"/></sortState></autoFilter>"#,
         ] {
             assert!(xml.contains(part), "{part}\nin\n{xml}");
         }

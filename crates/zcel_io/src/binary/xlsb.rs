@@ -1515,7 +1515,7 @@ impl Converter {
                         filtering = true;
                     }
                     162 => filtering = false,
-                    163..=175 => {
+                    163..=175 | 1181 => {
                         if let Some(filter) = &mut filter {
                             filter.record(kind, r);
                         }
@@ -2021,7 +2021,7 @@ impl Converter {
                         sheet.editable += &format!("<protectedRange{out}/>");
                     }
                     161 => filter = Some(Filter::new(range_of(read_range(&mut r)?))),
-                    163..=175 => {
+                    163..=175 | 1181 => {
                         if let Some(filter) = &mut filter {
                             filter.record(kind, r);
                         }

@@ -11,7 +11,7 @@
 //! would be (so `3/15/2024` is still a date with day-first chosen, as in
 //! Excel).
 
-use zcel_core::{Book, CellValue, ColumnType, NumberFormat, TextNumbers};
+use zcel_core::{Book, CellInput, CellValue, ColumnType, NumberFormat, TextNumbers};
 
 use crate::{Error, cell_at, data_input};
 
@@ -256,11 +256,11 @@ pub fn read_text(text: &str, options: &ImportOptions) -> Result<Book, Error> {
                     .unwrap_or_else(|| (field_input(&field, options), None)),
                 ColumnType::General | ColumnType::Skip => (field_input(&field, options), None),
             };
-            edits.push((sheet, at, input));
+            edits.push((sheet, at, CellInput::made(input)));
             formats.extend(format.map(|code| (at, code)));
         }
     }
-    book.apply(&edits);
+    book.apply_inputs(&edits);
     for (at, code) in formats {
         book.set_cell_format(sheet, at, Some(NumberFormat::new(code)));
     }

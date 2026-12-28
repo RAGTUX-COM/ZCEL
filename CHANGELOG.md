@@ -102,6 +102,9 @@ ordinary code changes meet the optimised build before a tag.
   and the time it was made, as Excel's does. They were lost with each save.
   A save through a symbolic link replaces the file it leads to and not the
   link.
+- The AutoFilter list shows a column's dates as Excel does, by year, month,
+  day, hour, minute and second, with groups that open and close (Left and
+  Right on the keyboard) and tick all the dates in them.
 - A formula typed without its last brackets or closing quote is entered
   with them (`=SUM(A1:A9`), and for other slips (`==1+1`, `=SUM(1,2))`,
   `=A1=>2`, `=2(3)`, `=1,000+2`, `=$5+1`, `=IF(A1,"yes)`) zcel offers the
@@ -116,7 +119,7 @@ ordinary code changes meet the optimised build before a tag.
   arrays in one row too. An array over several rows is no longer broken
   up: the sort is refused, and so is Remove Duplicates.
 - A copied sheet has its tables, under new names, and its formulas read
-  them.
+  them. The copy had plain cells before.
 - A formula changed in a calculated column of a table changes the whole
   column, and one typed or pasted beside a table fills the new column.
   A column is calculated when a formula was entered down all of it or
@@ -1171,6 +1174,57 @@ ordinary code changes meet the optimised build before a tag.
   hide or turn round the text beside it.
 - Show Formulas shows formulas in the formula language, as the formula bar
   does.
+- Saving no longer drops, without a word: a filter by groups of dates
+  (2024, or March of it), which came back as a filter that hides nothing;
+  the sort a filter remembers, and any sort by colour, icon or custom
+  list; a filter heading's hidden button; cells that hold an empty text;
+  and the mark that a text was typed after an apostrophe, without which
+  `007` became a number when the cell was next edited in Excel.
+- The apostrophe before a text belongs to the cell, as in Excel: a text
+  has one when it was typed with one or its file says so, and takes it
+  along when it is copied, filled, sorted or moved. `007` that a file or a
+  CSV holds as text without one shows without one, and is saved so.
+- Excel refused to open a file saved with a filter by stars, triangles or
+  boxes, the icons of Excel 2010. Such a filter in Excel's own file was
+  read as another one, which hid other rows. Both are right now, in
+  .xlsx and .xlsb files, as is a sort by no icon.
+- A filter on a sheet without any filled cell is no longer lost when the
+  file is opened, and a filter zcel cannot read is named also in a column
+  without a filter button.
+- Custom views keep whether outline symbols show, and the printer's own
+  settings.
+- Formulas in older files show `@` only where Excel shows it: no longer in
+  every INDEX with MATCH and every ROW() and COLUMN(). They are saved as
+  the file had them; one `@` inside what another stands before was written
+  so that Excel could not read it, and an array formula entered with
+  Ctrl+Shift+Enter that calls a new function such as SEQUENCE became one
+  that spills.
+- A formula a file shows as a plain number stays one: DATE and TODAY in a
+  cell of the General format were shown, and saved, as a date.
+- A LAMBDA whose parameter has a function's name, such as `n`, is saved so
+  that Excel reads it.
+- The height of rows nobody set and the width of columns that only have a
+  format are saved as the file had them, no longer rounded or replaced. The
+  column with the + of a collapsed group no longer disappears in Excel.
+- An array formula that reads a table stays entered over its cells on a
+  copied sheet, when the table or a column of it is renamed, and when the
+  table is converted to a range; and so does one that reads cells which
+  are cut and pasted elsewhere or moved by inserted ones.
+- Rows with wrapped text or larger letters keep the height the file gives
+  them until something in the row changes. Looking at a sheet, or zooming
+  it, gave them zcel's own, which was then saved.
+- Merging cells and filling across sheets keep what is formatted within a
+  text, and all digits of a number.
+- Document properties cut off in the middle of a text are left as they are,
+  as other damaged ones, instead of being made anew from the rest.
+- Row heights fitted to their contents were saved as if set by hand, so
+  Excel no longer fitted them, and heights and column widths were rounded
+  to whole pixels. Both are saved as they are.
+- A PivotTable made of several ranges of its own workbook follows the
+  workbook's name on Save As.
+- A PivotTable's conditional format for an item that is filtered out stays
+  when rows or columns are inserted.
+- A screen reader follows the keyboard through the AutoFilter list.
 - An entry begun with `+` or `-`, or with `@` and a function, is a
   formula, as in Excel: `+A1*2` is `=+A1*2` and `@SUM(A1)` is `=SUM(A1)`.
   The arrow keys point at cells after such a sign.

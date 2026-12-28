@@ -6100,6 +6100,37 @@ found") come back from zcel's save with nothing dropped, and
   or shape zcel does not make out of a file with a damaged list does not
   read the mended one.
 
+- **M** ~~Find what a save drops without a word, by machine, and stop it.~~
+  Done 2026-12-27. `tests/nothing_lost.rs` loads the fixtures, saves each
+  into its package as it is, after inserting and deleting lines, after
+  copying every sheet, and after inserting, sorting, copying and renaming
+  undone, and compares every kind of element and
+  attribute, and what the cells hold and look like. What goes must be
+  explained in its list `KNOWN`; the gate takes a part of the files
+  and steps, `NOTHING_LOST=all` all of them. It found, and these are fixed: fitted
+  row heights saved as set by hand, widths and heights rounded
+  (`line_sizes.rs`), the apostrophe before a text (`quotePrefix`), tables
+  missing from a copied sheet, a PivotTable's rule without cells dropped
+  on inserting lines, and no question when the workbook's file is gone
+  (`Prepared::without_source`). Fixed beside it: filters by groups of dates
+  (`dateGroupItem`, checked against Excel with `make-date-filters.ps1`),
+  the sorts filters, tables and sheets remember, hidden filter buttons,
+  empty texts, and the own file's name in consolidation PivotTables.
+  A review the same day: the apostrophe is now the cell's own and never
+  made up, filters and sorts by icons of Excel 2010 are written so that
+  Excel opens them (`make-icon-filters.ps1`), `@` is shown where Excel
+  shows it (330 formulas asked of Excel, in `formula/legacy.rs`) and
+  formulas go back as they were (`tests/formulas_kept.rs`), default heights
+  and widths are the file's, and `nothing_lost.rs` also saves after a sort
+  and a rename. `open-check.ps1` no longer takes a busy Excel for a
+  repaired file.
+  Left: `styles.xml` is only compared through what zcel reads of it: a
+  field button's mark (`pivotButton`) and that a built-in style was changed
+  (`customBuiltin`) go.
+  Left: PivotTables, slicers and timelines are not copied with a sheet.
+  Excel writes blanks ticked beside dates in a way it then calls damaged;
+  zcel writes Excel 2007's form, which it opens.
+
 ### 0.4-C. Everyday editing
 
 Exit: every command of Home's Clipboard, Font, Alignment, Number,

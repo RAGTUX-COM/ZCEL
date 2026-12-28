@@ -472,13 +472,12 @@ impl GridState {
         let (sheet, at) = (self.sheet, self.active);
         let input = self.book.placed_into(sheet, at, value);
         if self.editor.is_some()
-            || self.input(at).as_deref() == Some(value)
-                && self.book.input(sheet, at).as_deref() == Some(input.as_str())
+            || self.input(at).as_deref() == Some(value) && self.book.holds_entry(sheet, at, value)
         {
             return;
         }
         self.clip = None;
-        self.apply(vec![(sheet, at, input)]);
+        self.apply_inputs_with(vec![(sheet, at, input)], None);
     }
 
     pub fn circles_shown(&self) -> bool {

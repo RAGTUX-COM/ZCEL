@@ -69,7 +69,7 @@ pub(super) fn renamed_input(
     renames: &[(String, String)],
 ) -> Option<super::CellInput> {
     use super::CellInput;
-    if renames.is_empty() || cell.formula().is_none() {
+    if renames.is_empty() || (cell.formula().is_none() && cell.kept().is_none()) {
         return None;
     }
     let with = |formula: &str| {
@@ -87,6 +87,12 @@ pub(super) fn renamed_input(
             rows,
             cols,
         }),
+        // One zcel cannot read keeps its value.
+        CellInput::Kept(kept) => {
+            let formula = renamed_all(&kept.formula, renames);
+            (formula != kept.formula)
+                .then_some(CellInput::Kept(super::KeptFormula { formula, ..kept }))
+        }
         _ => None,
     }
 }
@@ -372,8 +378,9 @@ impl Book {
             table.id = crate::free_number(self.tables.iter().map(|t| t.id));
             // As Excel names it: with a number after the name it had.
             let name = (table.id..)
-                .map(|n| format!("{}{n}", table.name))
-                .find(|name| self.table_name_free(name, None))
+                // `Tax5` would be a cell.
+                .flat_map(|n| ["", "_"].map(|sep| format!("{}{sep}{n}", table.name)))
+                .find(|n| super::valid_table_name(n) && self.table_name_free(n, None))
                 .expect("some number is free");
             renames.push((std::mem::replace(&mut table.name, name.clone()), name));
             table.display_name.clone_from(&table.name);

@@ -914,7 +914,13 @@ mod tests {
         assert_eq!(cells, ["1.234,5;5-;1.5", "1,234.50", "5-", "1.5"]);
         wb.read_with(vcx, |wb, _| {
             let text = |at: &str| wb.state.input(at.parse().unwrap()).unwrap().into_owned();
-            assert_eq!((text("C3"), text("D3")), ("'5-".into(), "'1.5".into()));
+            // Texts, though nobody typed an apostrophe before them.
+            assert_eq!((text("C3"), text("D3")), ("5-".into(), "1.5".into()));
+            let sheet = wb.state.sheet();
+            for at in ["C3", "D3"] {
+                let value = wb.state.book.get(sheet, at.parse().unwrap());
+                assert!(matches!(value, Some(zcel_core::CellValue::Text(_))));
+            }
         });
     }
 

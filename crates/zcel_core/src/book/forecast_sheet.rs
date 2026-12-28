@@ -9,7 +9,6 @@
 
 use std::fmt;
 
-use super::rich::text_input;
 use super::{Book, CellInput, SheetId};
 use crate::chart::{Chart, ChartForm, SeriesPart};
 use crate::formula::Laid;
@@ -296,7 +295,7 @@ impl Book {
             .enumerate()
             .map(|(col, h)| {
                 let at = CellRef::new(0, col as u32);
-                (at, CellInput::Typed(text_input(h)))
+                (at, CellInput::text(h))
             })
             .collect();
         let dates = points.iter().map(|p| p.0).chain(ahead);

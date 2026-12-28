@@ -876,7 +876,7 @@ impl Book {
                         value: *value,
                         format: format.clone(),
                     },
-                    Some(CellValue::Text(text)) => CellInput::Typed(super::rich::text_input(text)),
+                    Some(CellValue::Text(text)) => CellInput::text(text),
                     Some(CellValue::Bool(b)) => {
                         CellInput::Typed(if *b { "TRUE" } else { "FALSE" }.to_owned())
                     }

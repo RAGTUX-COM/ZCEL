@@ -601,6 +601,7 @@ impl Book {
         }
         let text = value_as_input(&value);
         self.write(addr, &text, Some((Content::Value(value), None)));
+        self.set_quoted_at(addr, false);
     }
 }
 

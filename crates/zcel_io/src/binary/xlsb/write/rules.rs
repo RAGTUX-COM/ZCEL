@@ -119,6 +119,25 @@ fn condition(node: &Node, out: &mut Records) {
             data.u32(whole(node, "iconId").unwrap_or(u32::MAX));
             out.put(169, &data);
         }
+        // An icon of Excel 2010, and what older programs filter by.
+        "mc:AlternateContent" => {
+            let icon = node
+                .child("mc:Choice")
+                .and_then(|choice| choice.child("x14:iconFilter"));
+            let Some(icon) = icon else { return };
+            out.put(37, &[1, 0, 2, 14, 0, 0x80]);
+            data.u32(icon_set(icon.get("iconSet")));
+            data.u32(whole(icon, "iconId").unwrap_or(0));
+            out.put(1181, &data);
+            out.mark(38);
+            if let Some(instead) = node.child("mc:Fallback") {
+                out.put(37, &[1, 0, 12, 0, 0, 0]);
+                for filter in instead.nodes() {
+                    condition(filter, out);
+                }
+                out.mark(38);
+            }
+        }
         "top10" => {
             let value = number(node, "filterVal");
             data.push(

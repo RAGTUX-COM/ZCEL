@@ -16,6 +16,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   writes into the package it was loaded from, so parts zcel does not
   model (VBA project, charts, pictures, threaded comments, pivot caches,
   printer settings and so on) are copied through unchanged.
+- **Data-loss risk: a file that is gone while it is open.** What zcel does
+  not model it reads from the workbook's file at each save. If that file
+  was deleted or moved, or its drive is away, macros and the like cannot
+  be saved; zcel asks first. Excel holds all of the workbook in memory.
 - **Templates.** A template opened from Explorer or the command line
   starts a new workbook, and one opened with File > Open is the template
   itself, as in Excel. New lists the templates of the folder Custom
@@ -387,6 +391,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     that reads one shows the value the file has.
 - **Other kept content.** `calcChain.xml` is dropped for Excel
   to rebuild. Indexed rich-text run colours are written back as RGB.
+  A link's `display` text, which Excel shows nowhere, goes; so does the
+  mark that a built-in cell style was changed, though not the change.
+  Notes written anew, when a note, or the rows above one, changed, are locked
+  as new ones are.
   Phonetic guides are kept but not shown; their font becomes the
   workbook's first, and a cell's flag to show them is dropped.
 - **Encrypted workbooks** (password to open). zcel opens Agile encryption
@@ -492,10 +500,7 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   that ends in exactly half a second to the other second. Every known
   difference is in `crates/zcel_core/src/entry/oracle/known.txt`.
 - **Text cells.** What is typed into a cell formatted as Text is text, as
-  in Excel. Text typed there stays text when the cell is given another
-  format and entered again (F2, Enter), where Excel then reads it: zcel
-  keeps the `'` that says it is text, and the formula bar shows it. In a
-  cell of the format `General;General;General;@` Excel keeps `007` as
+  in Excel. In a cell of the format `General;General;General;@` Excel keeps `007` as
   text and zcel makes it 7. Typed in several sheets at once, `007` is `007` in one whose cell is
   Text while the cell shown is not; Excel puts `7` there.
 - **Undo inside an entry.** The `%` that is added to a number in a
@@ -804,8 +809,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and are linked one by one rather than as a run, at about 320 bytes a
   formula in a filled column rather than 160. Copies whose formula names
   a sheet or a table are written out in full (Excel 365 will not open a
-  shared formula that does), and so are LET and LAMBDA formulas, which
-  zcel writes as dynamic array formulas where Excel writes LET plainly.
+  shared formula that does), and so are formulas that call a LAMBDA in the
+  cell, which are dynamic array formulas.
+- **Functions of the Analysis ToolPak over a range** (`EDATE(A1:A3,1)`,
+  `ISEVEN(A1:A3)`): Excel gives `#VALUE!`; zcel gives a result for each
+  cell, and in a formula of an older file that of the formula's own row.
 - **LINEST of an x that never changes** leaves that variable out as one
   the constant already covers, and gives the errors, F and degrees of
   freedom of the fit without it. Excel gives it a coefficient of 0 too,
@@ -1045,7 +1053,9 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   2-colour scale and the rules for ranked, average and duplicate values
   were checked). Pivot tables' rules are edited as rules of their cells;
   the dialog has no "Apply Rule To" choices.
-- **Filters.** The Custom Autofilter dialog's values are typed, not
+- **Filters.** A column of stocks or other data types that is filtered or
+  sorted by one of their fields is said to be left out when the file
+  opens. The Custom Autofilter dialog's values are typed, not
   picked from the column's values as Excel's boxes offer. Filter by
   Color shows a colour's swatch, not its name; a colour scale's colours
   count as fills there, unchecked against Excel. Equals… writes a condition,
@@ -1204,7 +1214,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   rounded as Excel's are. A custom view keeps the size and place of the
   window for Excel, but showing it does not move zcel's window; the views
   a file has of its chart sheets stay in the file as they were. Rows and
-  columns Excel froze out of sight are shown with the frozen ones. The
+  columns Excel froze out of sight are shown with the frozen ones, and
+  the saved file has them so too. Of a split view only the selection of
+  the pane in use is saved, and of a frozen one not that it was split
+  before. The
   status bar has no resize grip.
 - **Insert Function.** Function Arguments describes an argument by its
   kind only, with no text of its own for each; INDEX and the other
@@ -1412,8 +1425,10 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   - *AutoFilter.* The flyout is Excel's in content and width. Sort by
     Color and Sheet View are shown disabled; the flyout has no resize
     grip, its list is as high as Excel opens it or as the window leaves
-    room for, and the list is flat where Excel groups dates by year and
-    month. Excel's colour submenus and its Date Filters submenu were not
+    room for. Ticks of dates are written in the form Excel 2007
+    introduced, which every Excel reads; today's Excel writes an
+    extension of it, and calls its own file damaged where blanks are
+    ticked beside dates. Excel's colour submenus and its Date Filters submenu were not
     measured: zcel's are its own arrangement of the same choices, and
     the items of a conditions submenu have no access keys. Custom
     AutoFilter's values are plain fields where Excel has combo boxes
@@ -1803,9 +1818,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   the cells it reads are edited, until Excel redraws the chart.
 - **Copying a sheet** takes its tables, charts, shapes and pictures
   along. The tables get a new name, the old one with a number after it,
-  which is not always the number Excel would give. The
-  charts and sparklines read the copy where they read the original,
-  as Excel's copies do. A copy saved, and saved again after the sheet it
+  which is not always the number Excel would give. The charts and
+  sparklines read the copy where they read the original, as Excel's
+  copies do. Its PivotTables are not copied, only their cells, nor are its slicers,
+  timelines and ActiveX controls, the printer's own settings, a colour
+  of the gridlines, the query that fills a table, and what Consolidate
+  remembers of ranges in other workbooks. A copy saved, and saved again after the sheet it
   was copied from was deleted, has its charts written afresh (dropping
   formatting zcel does not model) and loses its shapes.
 - **Shapes** are made from the gallery, typed in and changed: colour,

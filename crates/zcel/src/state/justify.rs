@@ -5,7 +5,7 @@
 //! selection, so the lines are worked out first ([`GridState::justify`])
 //! and written after ([`GridState::write_justified`]).
 
-use zcel_core::{CellRef, CellStyle, CellValue, MAX_ROWS, SheetId};
+use zcel_core::{CellInput, CellRef, CellStyle, CellValue, MAX_ROWS, SheetId};
 
 use super::GridState;
 
@@ -21,20 +21,11 @@ pub const JUSTIFY_BELOW: &str = "Text will extend below selected range.";
 const JUSTIFY_MARGIN: f32 = 3.;
 
 /// The cells Fill > Justify is about to write.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Justified {
-    edits: Vec<(SheetId, CellRef, String)>,
+    edits: Vec<(SheetId, CellRef, CellInput)>,
     /// Whether lines go below the selection, over what is there.
     pub below: bool,
-}
-
-/// `text` as an input that gives it again as text.
-fn text_input(text: &str) -> String {
-    match CellValue::parse_input(text) {
-        Some(CellValue::Text(_)) if !text.starts_with('\'') => text.to_owned(),
-        _ if text.is_empty() => String::new(),
-        _ => format!("'{text}"),
-    }
 }
 
 impl GridState {
@@ -101,7 +92,7 @@ impl GridState {
                     Some(CellValue::Text(text)) => text == line && !self.book.is_formula(sheet, at),
                     Some(_) => false,
                 };
-                (!same).then(|| (sheet, at, text_input(line)))
+                (!same).then(|| (sheet, at, CellInput::text(line)))
             })
             .collect();
         Ok(Some(Justified {
@@ -113,7 +104,7 @@ impl GridState {
     /// Writes what [`GridState::justify`] worked out, as one undoable
     /// step.
     pub fn write_justified(&mut self, justified: Justified) {
-        self.apply(justified.edits);
+        self.apply_inputs_with(justified.edits, None);
     }
 }
 

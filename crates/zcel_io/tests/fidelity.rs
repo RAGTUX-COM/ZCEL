@@ -592,9 +592,8 @@ fn legacy_formulas_keep_their_meaning_and_array_blocks_their_shape() {
     let saved = dir.path().join("legacy-again.xlsx");
     zcel_io::save(&book, s, &saved).unwrap();
     let sheet = xml(&saved, "xl/worksheets/sheet1.xml");
-    // The writer marks any formula with SINGLE in it dynamic; Excel reads
-    // `@` either way.
-    assert!(sheet.contains("_xlfn.SINGLE(A2:A5)*2</f>"), "{sheet}");
+    // It goes back as it was, with nothing for the `@` Excel shows too.
+    assert!(sheet.contains("<f>A2:A5*2</f>"), "{sheet}");
     // The fixed block is written without cell metadata, the dynamic one
     // with it (the cells hold errors here, A2:A3 being text).
     assert!(

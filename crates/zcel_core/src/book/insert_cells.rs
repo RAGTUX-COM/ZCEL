@@ -520,6 +520,10 @@ fn conditional_after(
     rule: &ConditionalRule,
     on_sheet: &dyn Fn(Option<&str>) -> bool,
 ) -> Option<Vec<ConditionalRule>> {
+    // A pivot table's rule for an item that is hidden has no cells now.
+    if rule.ranges.is_empty() {
+        return None;
+    }
     let formulas: Vec<String> = rule.rule.formulas().into_iter().cloned().collect();
     let parts = s.rule(&rule.ranges, rule.anchor(), &formulas, on_sheet)?;
     let parts = parts.into_iter().map(|(ranges, fs)| {
@@ -1183,5 +1187,30 @@ mod tests {
                 ..kept
             })
         );
+    }
+
+    /// A formula entered over a block with Ctrl+Shift+Enter stays one when
+    /// the cells it reads move.
+    #[test]
+    fn array_formulas_stay_entered_when_what_they_read_moves() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let entered = crate::CellInput::Array {
+            formula: "=A1:A3*2".to_owned(),
+            rows: 3,
+            cols: 1,
+        };
+        book.apply_inputs(&[(s, at("D1"), entered)]);
+        let plan = book.plan_insert_cells(s, range("A1", "A1")).unwrap();
+        let (_, _, text) = plan
+            .inputs
+            .iter()
+            .find(|(_, cell, _)| *cell == at("D1"))
+            .expect("rewritten")
+            .clone();
+        let input = book.rewritten_input(s, at("D1"), text);
+        book.apply_inputs(&[(s, at("D1"), input)]);
+        assert_eq!(book.fixed_array(s, at("D2")), Some(range("D1", "D3")));
+        assert_eq!(book.input(s, at("D1")).as_deref(), Some("=A2:A4*2"));
     }
 }
