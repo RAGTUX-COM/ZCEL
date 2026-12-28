@@ -154,7 +154,13 @@ impl GridState {
         let edits = f(&mut self.book, self.sheet).map_err(|e| e.message())?;
         let edits: Vec<(SheetId, CellRef, CellInput)> = edits
             .into_iter()
-            .map(|(sheet, at, input)| (sheet, at, self.book.rewritten_input(sheet, at, input)))
+            .map(|(sheet, at, input)| {
+                let input = match input.starts_with('=') {
+                    true => self.book.rewritten_input(sheet, at, input),
+                    false => CellInput::made(input),
+                };
+                (sheet, at, input)
+            })
             .collect();
         let inverse = self.book.apply_inputs(&edits);
         self.revision += 1;

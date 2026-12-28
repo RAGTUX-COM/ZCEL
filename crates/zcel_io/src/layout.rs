@@ -17,10 +17,6 @@ use crate::archive::Archive;
 use crate::cells::{RowRecord, SheetRead};
 use crate::package::{Doc, Tag};
 
-/// Column ranges wider than this are styling for "every other column", not
-/// widths someone set, and are skipped.
-const MAX_SPAN: u32 = 256;
-
 /// What a worksheet says about presentation rather than content.
 #[derive(Debug, Default, PartialEq)]
 pub struct SheetLayout {
@@ -606,10 +602,28 @@ fn sheet_layout(
                 }
                 "col" => {
                     let attrs = attributes(&e);
-                    layout.widths.extend(col_widths(&attrs));
-                    if layout.plain_col_width.is_none() && !col_flag(&attrs, "customWidth") {
-                        let width = attrs.get("width").and_then(|w| w.parse::<f32>().ok());
-                        layout.plain_col_width = width.filter(|w| *w > 0. && *w <= 255.);
+                    // `sheetFormatPr` comes before the columns. One with an
+                    // element for another reason has the usual width.
+                    // A file may give every column a width any number of
+                    // times; Excel takes none that says one twice.
+                    if let Some((cols, width)) = col_widths(&attrs) {
+                        let default = layout.default_col_width;
+                        let sized = width.custom || width.fitted;
+                        if !sized
+                            && layout.plain_col_width.is_none()
+                            && crate::outline::is_usual_width(default, width.chars)
+                        {
+                            layout.plain_col_width = Some(width.chars);
+                        }
+                        let usual = crate::outline::usual_width(default, None);
+                        if (sized || width.chars != usual)
+                            // All as wide as the default: Excel says it once.
+                            && !(cols.len() == MAX_COLS as usize
+                                && default.width == Some(width.chars))
+                            && layout.widths.len() < MAX_COLS as usize
+                        {
+                            layout.widths.extend(cols.map(|col| (col, width)));
+                        }
                     }
                     layout.hidden_cols.extend(hidden_cols(&attrs));
                     let level = attrs
@@ -1225,32 +1239,24 @@ fn col_span(col: &HashMap<String, String>) -> Option<std::ops::Range<u32>> {
 }
 
 /// The zero-based columns and width (in characters) a `<col>` element
-/// sets. A hidden column saved with a width of zero has no width of its
-/// own: shown again, it takes the default.
-fn col_widths(col: &HashMap<String, String>) -> Vec<(u32, ColWidth)> {
-    let width = col
-        .get("width")
-        .and_then(|v| v.parse::<f64>().ok())
-        .filter(|w| *w >= 0.)
-        .map(|w| w.min(crate::line_sizes::MAX_COL_CHARS));
-    let (Some(span), Some(width), true) = (col_span(col), width, col_flag(col, "customWidth"))
-    else {
-        return Vec::new();
-    };
-    if span.len() >= MAX_SPAN as usize || (width <= 0. && col_flag(col, "hidden")) {
-        return Vec::new();
-    }
+/// says, as Excel reads it: whether someone set the width (`customWidth`)
+/// or not. A column with a width of nothing is hidden and has none of its
+/// own, and shown again takes the default.
+fn col_widths(col: &HashMap<String, String>) -> Option<(std::ops::Range<u32>, ColWidth)> {
+    let width = col.get("width").and_then(|v| v.parse::<f32>().ok())?;
     let width = ColWidth {
-        chars: width as f32,
+        chars: width.clamp(0., crate::line_sizes::MAX_COL_CHARS),
         fitted: col_flag(col, "bestFit"),
+        custom: col_flag(col, "customWidth"),
     };
-    span.map(|col| (col, width)).collect()
+    (width.chars > 0. && width.chars.is_finite()).then_some((col_span(col)?, width))
 }
 
 /// The zero-based columns a `<col>` element hides. Hiding every column
 /// from one to the last is common, so the span is not capped.
 fn hidden_cols(col: &HashMap<String, String>) -> Vec<u32> {
-    if !col_flag(col, "hidden") {
+    let width = col.get("width").and_then(|v| v.parse::<f64>().ok());
+    if !col_flag(col, "hidden") && width.is_none_or(|w| w > 0.) {
         return Vec::new();
     }
     col_span(col).into_iter().flatten().collect()
@@ -1323,10 +1329,10 @@ mod tests {
             <col min="1" max="1" width="20.7109375" customWidth="1"/>
             <col min="3" max="4" width="9.140625" customWidth="1"/>
             <col min="5" max="5" width="30" style="2"/>
-            <col min="6" max="16384" width="12" customWidth="1"/>
             <col min="7" max="7" width="0" hidden="1" customWidth="1"/>
             <col min="8" max="8" width="13.5" hidden="1" customWidth="1"/>
             <col min="20" max="16384" width="0" hidden="1" customWidth="1"/>
+            <col min="16382" max="16384" width="12" bestFit="1" customWidth="1"/>
             </cols><sheetData>
             <row r="1"><c r="A1" s="1"><v>5</v></c><c r="B1"><v>1</v></c><c r="C1" s="3"/></row>
             <row r="2"><c r="B2" s="2"/></row>
@@ -1334,10 +1340,23 @@ mod tests {
             <cols><col min="9" max="9" width="50" customWidth="1"/></cols></worksheet>"#;
         let styles = style_formats(STYLES);
         let layout = sheet_layout(xml.as_bytes(), &styles, &[]);
+        let custom = ColWidth::custom;
+        let said = ColWidth {
+            custom: false,
+            ..custom(30.)
+        };
         assert_eq!(
             layout.widths,
-            [(0, 20.710_938), (2, 9.140_625), (3, 9.140_625), (7, 13.5)]
-                .map(|(col, chars)| (col, ColWidth::custom(chars))),
+            [
+                (0, custom(20.710_938)),
+                (2, custom(9.140_625)),
+                (3, custom(9.140_625)),
+                (4, said),
+                (7, custom(13.5)),
+                (16_381, ColWidth::fitted(12.)),
+                (16_382, ColWidth::fitted(12.)),
+                (16_383, ColWidth::fitted(12.)),
+            ],
             "a hidden column keeps a width it has; a zero width is none"
         );
         let mut hidden = layout.hidden_cols.clone();

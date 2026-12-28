@@ -6,8 +6,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::value_reads::Unsettled;
 use super::{Addr, Book, area, cells_of};
-use crate::formula::Spilled;
+use crate::formula::{self, Spilled};
 use crate::{CellError, CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, SheetId};
 
 /// An array result placed on the sheet.
@@ -30,10 +31,29 @@ pub(super) struct Spills {
     /// Cells that started or stopped showing a spilled value, whose readers
     /// and blocked neighbours have yet to be recalculated.
     moved: Vec<Addr>,
+    /// How many values the arrays that are not blocked hold.
+    shown: usize,
     /// Areas whose spilled values changed, for the book to drop lookup
     /// indexes over them (see `Book::forget_spilled_lookups`).
     changed: Vec<(SheetId, CellRange)>,
 }
+
+/// The most values the arrays of a book may show together, of some
+/// hundred bytes each: sixteen whole columns. An array that would make it
+/// more is `#SPILL!`, as in Excel when there is no memory for one, and is
+/// listed as not finished.
+const MOST_SHOWN: usize = 1 << 24;
+
+fn most_shown() -> usize {
+    #[cfg(test)]
+    if let Some(most) = tests::MOST_SHOWN.get() {
+        return most;
+    }
+    MOST_SHOWN
+}
+
+/// Steps, of what a calculation may cost, for showing one of them.
+const VALUE: u64 = 128;
 
 pub(super) fn intersection(a: CellRange, b: CellRange) -> Option<CellRange> {
     let start = CellRef::new(a.start.row.max(b.start.row), a.start.col.max(b.start.col));
@@ -64,6 +84,27 @@ impl Spills {
         }
     }
 
+    /// The anchors that [`Spills::anchors_covering`] gives for any of
+    /// `cells`, each once.
+    pub fn anchors_covering_any(&self, cells: &[Addr]) -> Vec<Addr> {
+        let among = Unsettled::of(cells);
+        let hit = |(anchor, s): (&Addr, &Spill)| {
+            let found = among.one_within(anchor.sheet, s.area, Some(*anchor), false);
+            found.map(|_| *anchor)
+        };
+        self.by_anchor.iter().filter_map(hit).collect()
+    }
+
+    /// The array `anchor` shows, unless it is blocked.
+    pub fn array(&self, anchor: Addr) -> Option<Spilled> {
+        let spill = self.by_anchor.get(&anchor).filter(|s| !s.blocked)?;
+        Some(Spilled {
+            rows: spill.area.rows(),
+            cols: spill.area.cols(),
+            values: spill.values.clone(),
+        })
+    }
+
     /// Anchors other than `cell` whose array takes in `cell`, or would.
     pub fn anchors_covering(&self, cell: Addr) -> impl Iterator<Item = Addr> + '_ {
         self.by_anchor
@@ -76,12 +117,27 @@ impl Spills {
 
     /// Whether another anchor's array already shows in part of `area`.
     fn overlaps_other(&self, anchor: Addr, area: CellRange) -> bool {
+        // Few cells are sooner looked at than many arrays.
+        if super::area(&area) < self.by_anchor.len() as u64 {
+            return cells_of(&area).any(|at| {
+                let sheet = anchor.sheet;
+                self.anchor_of(Addr { sheet, at })
+                    .is_some_and(|other| other != anchor)
+            });
+        }
         self.by_anchor.iter().any(|(other, s)| {
             *other != anchor
                 && other.sheet == anchor.sheet
                 && !s.blocked
                 && intersection(s.area, area).is_some()
         })
+    }
+
+    /// Whether `anchor`'s array of `count` values is more than the book has
+    /// room for beside the others.
+    fn is_too_much(&self, anchor: Addr, count: usize) -> bool {
+        let own = self.by_anchor.get(&anchor).map_or(0, |s| s.values.len());
+        self.shown - own + count > most_shown()
     }
 
     /// Covered cells of `sheet` inside `range`, with their values, in no
@@ -133,6 +189,8 @@ impl Spills {
         let by_anchor = Arc::make_mut(&mut self.by_anchor);
         let covered = Arc::make_mut(&mut self.covered);
         let old = by_anchor.remove(&anchor);
+        self.shown -= old.as_ref().map_or(0, |s| s.values.len());
+        self.shown += spill.as_ref().map_or(0, |s| s.values.len());
         let old_area = old.as_ref().filter(|s| !s.blocked).map(|s| s.area);
         let new_area = spill.as_ref().filter(|s| !s.blocked).map(|s| s.area);
         let same = old_area == new_area
@@ -207,7 +265,9 @@ impl Spills {
     }
 
     pub fn forget_sheet(&mut self, sheet: SheetId) {
-        Arc::make_mut(&mut self.by_anchor).retain(|anchor, _| anchor.sheet != sheet);
+        let by_anchor = Arc::make_mut(&mut self.by_anchor);
+        by_anchor.retain(|anchor, _| anchor.sheet != sheet);
+        self.shown = by_anchor.values().map(|s| s.values.len()).sum();
         Arc::make_mut(&mut self.covered).retain(|cell, _| cell.sheet != sheet);
         self.moved.retain(|cell| cell.sheet != sheet);
     }
@@ -245,18 +305,24 @@ impl Book {
         if self.reads_inside(anchor, area) {
             return self.spills_into_itself(anchor);
         }
-        let blocked = !fits
+        let in_the_way = !fits
             || self.calc.spills.overlaps_other(anchor, area)
             || self.occupied_in(anchor, area)
             || self.merges_in(anchor.sheet, area).next().is_some();
+        let blocked = in_the_way || self.calc.spills.is_too_much(anchor, values.len());
+        if blocked && !in_the_way {
+            self.calc.unfinished.insert(anchor);
+        }
         let shown = if blocked {
             CellValue::Error(CellError::Spill)
         } else {
             values[0].clone()
         };
+        self.calc.budget.charge(VALUE * values.len() as u64);
         let spill = Spill {
             area,
-            values,
+            // Once the way is clear it is worked out again.
+            values: if blocked { Vec::new() } else { values },
             blocked,
         };
         self.calc.spills.set(anchor, Some(spill));
@@ -292,6 +358,13 @@ impl Book {
         if self.reads_inside(anchor, area) {
             return self.spills_into_itself(anchor);
         }
+        let count = rows as usize * cols as usize;
+        if self.calc.spills.is_too_much(anchor, count) {
+            self.calc.spills.clear(anchor);
+            self.calc.unfinished.insert(anchor);
+            return CellValue::Error(CellError::Num);
+        }
+        self.calc.budget.charge(VALUE * count as u64);
         let values: Vec<CellValue> = match &spill {
             Some(s) => {
                 let at = |r: u32, c: u32| {
@@ -308,7 +381,7 @@ impl Book {
                     .map(|(r, c)| at(r, c))
                     .collect()
             }
-            None => vec![value; (rows * cols) as usize],
+            None => vec![value; count],
         };
         let shown = values[0].clone();
         self.calc.spills.set(
@@ -401,9 +474,26 @@ impl Book {
         range: CellRange,
         f: &mut dyn FnMut(CellRef, &CellValue),
     ) {
-        let Some(grid) = self.grid(sheet) else {
+        let Some(grid) = self.grid(sheet).filter(|_| !formula::is_out()) else {
             return;
         };
+        // A formula reading them pays for the cells it is given.
+        let mut given = 0;
+        let mut f = |at: CellRef, v: &CellValue| {
+            given += 1;
+            f(at, v);
+        };
+        self.visit_shown(grid, sheet, range, &mut f);
+        formula::spend(4 * given);
+    }
+
+    fn visit_shown(
+        &self,
+        grid: &super::Grid,
+        sheet: SheetId,
+        range: CellRange,
+        f: &mut impl FnMut(CellRef, &CellValue),
+    ) {
         let spills = &self.calc.spills;
         let anchors = spills.anchor_count();
         if anchors == 0 {
@@ -451,6 +541,31 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use crate::{Axis, Book, CellRange, CellRef, LineEdit, SheetId};
+
+    thread_local! {
+        /// In place of the usual one, for this test thread.
+        pub(super) static MOST_SHOWN: std::cell::Cell<Option<usize>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    #[test]
+    fn arrays_past_what_there_is_room_for_do_not_spill() {
+        MOST_SHOWN.set(Some(1000));
+        let (mut book, s) = book(&[("A1", "=SEQUENCE(600)"), ("B1", "=SEQUENCE(600)")]);
+        assert_eq!(show(&book, s, "A1 A600 B1 B600"), "1 600 #SPILL! _");
+        // Its own values make room for what takes their place.
+        book.set_input(s, at("A1"), "=SEQUENCE(900)").unwrap();
+        assert_eq!(show(&book, s, "A900"), "900");
+        book.set_input(s, at("A1"), "=SEQUENCE(1001)").unwrap();
+        assert_eq!(show(&book, s, "A1 A2"), "#SPILL! _");
+        // It is known from an array that something is in the way of.
+        assert!(book.is_unfinished(s, at("A1")));
+        book.set_input(s, at("A1"), "=SEQUENCE(3)").unwrap();
+        book.set_input(s, at("A2"), "x").unwrap();
+        assert_eq!(show(&book, s, "A1"), "#SPILL!");
+        assert!(!book.is_unfinished(s, at("A1")));
+        MOST_SHOWN.set(None);
+    }
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()

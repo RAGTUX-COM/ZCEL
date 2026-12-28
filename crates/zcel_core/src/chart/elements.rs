@@ -59,6 +59,8 @@ pub enum LabelChoice {
     /// Where the kind has them, for one that has no other places.
     Shown,
     At(LabelPos),
+    /// In boxes that point at the points, naming their categories too.
+    Callout,
 }
 
 /// The choices of Add Chart Element > Error Bars.
@@ -389,6 +391,10 @@ impl Chart {
                 .plots
                 .iter()
                 .any(|p| !matches!(p.kind, PlotKind::Surface { .. } | PlotKind::Other(_))),
+            ChartElement::DataLabels(Some(LabelChoice::Callout)) => {
+                self.view.is_none()
+                    && self.takes_element(ChartElement::DataLabels(Some(LabelChoice::Shown)))
+            }
             ChartElement::DataLabels(Some(LabelChoice::At(pos))) => self
                 .plots
                 .iter()
@@ -456,6 +462,11 @@ impl Chart {
             }
             ChartElement::DataLabels(None) => !labelled(None),
             ChartElement::DataLabels(Some(LabelChoice::Shown)) => labelled(None),
+            ChartElement::DataLabels(Some(LabelChoice::Callout)) => {
+                let mut all = self.all_series();
+                all.next().is_some()
+                    && (self.all_series()).all(|s| s.labels().is_some_and(|l| l.callout))
+            }
             ChartElement::DataLabels(Some(LabelChoice::At(pos))) => labelled(Some(pos)),
             ChartElement::ErrorBars(choice) => {
                 let mut all = self.all_series().flat_map(Series::error_bars).peekable();
@@ -532,6 +543,10 @@ impl Chart {
             }
             ChartElement::Legend(pos) => {
                 self.legend = pos;
+                // One put back later has all its entries, as in Excel.
+                if pos.is_none() {
+                    self.legend_hidden.clear();
+                }
                 self.set_place(Part::Legend, None);
             }
             ChartElement::DataTable(table) => self.data_table = table,
@@ -543,6 +558,25 @@ impl Chart {
                     // A treemap's rectangles are named.
                     let named =
                         matches!(&plot.kind, PlotKind::Extended(kind) if kind.is_hierarchy());
+                    if choice == Some(LabelChoice::Callout) {
+                        let pie = matches!(plot.kind, PlotKind::Pie { .. });
+                        let ring = matches!(plot.kind, PlotKind::Pie { hole, .. } if hole > 0.);
+                        for s in &mut plot.series {
+                            // Those there stay where they are.
+                            let labels = s.labels().cloned().unwrap_or(DataLabels {
+                                value: !pie,
+                                percent: pie,
+                                position: (pie && !ring).then_some(LabelPos::OutsideEnd),
+                                ..DataLabels::default()
+                            });
+                            s.set_labels(Some(DataLabels {
+                                category: true,
+                                callout: true,
+                                ..labels
+                            }));
+                        }
+                        continue;
+                    }
                     for s in &mut plot.series {
                         let labels = choice.map(|choice| DataLabels {
                             position: match choice {

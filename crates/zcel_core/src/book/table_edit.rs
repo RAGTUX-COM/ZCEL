@@ -10,6 +10,7 @@
 
 use super::tables::fresh_column_name;
 use super::{Addr, Book};
+use crate::CellInput;
 use crate::formula::{self, Expr, StructuredRef};
 use crate::{
     CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, SheetId, StylePatch, Table, TableColumn,
@@ -1026,8 +1027,7 @@ impl Book {
         let mut out = Vec::new();
         for (at, name) in headers {
             let addr = Addr { sheet, at };
-            let input = text_input(&name);
-            self.write_input(addr, &input);
+            self.write_cell_input(addr, &CellInput::text(&name));
             out.push(addr);
         }
         out
@@ -1068,8 +1068,7 @@ impl Book {
                 unique_column_name(&shown, &others)
             };
             if wanted != shown {
-                let input = text_input(&wanted);
-                self.write_input(addr, &input);
+                self.write_cell_input(addr, &CellInput::text(&wanted));
                 out.push(addr);
             }
             let old = self.tables[ti].columns[index].name.clone();

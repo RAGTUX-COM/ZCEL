@@ -69,18 +69,21 @@ impl Workbook {
             } else {
                 text.to_owned()
             };
-            let el = div().whitespace_nowrap();
             if tall {
-                // Line by line, where the lines stand with the caret.
-                el.children(shown.split('\n').map(|line| {
-                    div()
-                        .h(px(LINE_H))
-                        .flex()
-                        .items_center()
-                        .child(SharedString::from(line.to_owned()))
-                }))
+                // Line by line, where the lines stand with the caret. One
+                // too long for the box goes on below while nobody types in
+                // it: the entry itself keeps each on one line.
+                div()
+                    .w_full()
+                    .line_height(px(LINE_H))
+                    .children(shown.split('\n').map(|line| {
+                        div()
+                            .min_h(px(LINE_H))
+                            .debug_selector(|| "idle-line".to_owned())
+                            .child(SharedString::from(line.to_owned()))
+                    }))
             } else {
-                el.child(SharedString::from(shown))
+                div().whitespace_nowrap().child(SharedString::from(shown))
             }
         };
         let focus = self.focus_of(target).clone();

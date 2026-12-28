@@ -144,21 +144,21 @@ impl GridState {
         let set: Vec<f32> = self
             .book
             .col_widths_in(self.sheet, cols)
-            .map(|(_, w)| stored_to_chars(w, self.digit_width))
+            .map(|(_, w)| stored_to_chars(w, self.digit()))
             .collect();
         let mut all = set.clone();
         if (set.len() as u32) < count {
-            all.push(stored_to_chars(self.default_col_stored(), self.digit_width));
+            all.push(stored_to_chars(self.default_col_stored(), self.digit()));
         }
         same(&all)
     }
 
     /// The width a file would store for a column nobody has resized.
     fn default_col_stored(&self) -> f32 {
-        let digit = self.digit_width;
+        let digit = self.digit();
         match self.book.default_col_width(self.sheet).width {
             Some(width) => width,
-            None => metrics::px_to_stored(self.default_col_px(), digit),
+            None => metrics::px_to_stored(self.default_col_px(digit), digit),
         }
     }
 
@@ -247,7 +247,7 @@ impl GridState {
             self.hide_for_size(Axis::Cols, cols);
             return;
         }
-        let stored = chars_to_stored(chars, self.digit_width);
+        let stored = chars_to_stored(chars, self.digit());
         let setting = (stored != self.default_col_stored()).then_some(stored);
         let view = self.view();
         let before: Vec<(u32, Option<ColWidth>)> = cols
@@ -267,7 +267,7 @@ impl GridState {
     /// The width of the sheet's columns that have none of their own, in
     /// characters, as Excel's Standard Width dialog offers it.
     pub fn default_col_chars(&self) -> f32 {
-        stored_to_chars(self.default_col_stored(), self.digit_width)
+        stored_to_chars(self.default_col_stored(), self.digit())
     }
 
     /// Format > Default Width: the columns nobody has sized are `chars`
@@ -290,7 +290,7 @@ impl GridState {
             return Ok(());
         }
         let before = self.book.default_col_width(self.sheet);
-        let stored = chars_to_stored(chars, self.digit_width);
+        let stored = chars_to_stored(chars, self.digit());
         let now = zcel_core::DefaultColWidth {
             width: Some(stored),
             ..before
@@ -299,8 +299,19 @@ impl GridState {
             return Ok(());
         }
         let view = self.view();
+        // Nor did anyone size the columns the file only says a width of.
+        let said: Vec<(u32, Option<ColWidth>)> = self
+            .book
+            .col_width_settings(self.sheet)
+            .filter(|(_, width)| !width.custom)
+            .map(|(col, width)| (col, Some(width)))
+            .collect();
+        for (col, _) in &said {
+            self.book.put_col_width(self.sheet, *col, None);
+        }
         self.book.set_default_col_width(self.sheet, now);
-        self.size_changed(vec![SizeStep::DefaultWidth(before)], view);
+        let steps = vec![SizeStep::DefaultWidth(before), SizeStep::Cols(said)];
+        self.size_changed(steps, view);
         Ok(())
     }
 
@@ -455,7 +466,7 @@ fn same(sizes: &[f32]) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::DEFAULT_COL_CHARS;
+    use zcel_core::print::DEFAULT_COL_CHARS;
 
     /// A state whose default font has Calibri 11's 7-pixel digit, as the
     /// widths below assume.
@@ -635,6 +646,27 @@ mod tests {
         s.undo();
         s.undo();
         assert_eq!(s.book.col_width(s.sheet, 3), None);
+    }
+
+    /// Excel 365, 2026-12-27: `StandardWidth` set on a sheet whose file
+    /// gives columns a width without `customWidth`.
+    #[test]
+    fn the_default_width_goes_to_columns_nobody_sized() {
+        let mut s = state();
+        let said = ColWidth {
+            custom: false,
+            ..ColWidth::custom(30.)
+        };
+        s.book.put_col_width(s.sheet, 1, Some(said));
+        s.book.set_col_width(s.sheet, 2, Some(5.));
+        s.set_default_col_chars(15.).unwrap();
+        assert_eq!(s.col_width(1), s.default_col_width());
+        assert_eq!(s.book.col_width(s.sheet, 2), Some(5.));
+        s.undo();
+        assert_eq!(s.col_width_setting(1), Some(said));
+        assert_eq!(s.default_col_width(), 64.);
+        s.redo();
+        assert_eq!(s.col_width_setting(1), None);
     }
 
     #[test]

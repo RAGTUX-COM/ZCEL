@@ -4,8 +4,8 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use super::compare_numbers;
 use super::fold::FoldedText;
+use super::{compare_numbers, spend};
 use crate::entry::{Place, number_from_text};
 use crate::format::DateSystem;
 use crate::{CellError, CellPicture, CellValue};
@@ -375,11 +375,39 @@ pub(super) fn glob(pattern: &str) -> Vec<Glob> {
     out
 }
 
+/// Characters looked at, counted for the formula many at a time: of a
+/// long text and a long pattern each may be looked at many times.
+struct Steps(u64);
+
+impl Steps {
+    /// Counts one; `false` when the formula may take no more.
+    #[inline]
+    fn more(&mut self) -> bool {
+        const MANY: u64 = 1 << 16;
+        self.0 += 1;
+        if self.0 < MANY {
+            return true;
+        }
+        self.0 = 0;
+        spend(MANY)
+    }
+}
+
+impl Drop for Steps {
+    fn drop(&mut self) {
+        spend(self.0);
+    }
+}
+
 fn glob_match(pattern: &[Glob], text: &[char]) -> bool {
     let (mut p, mut t) = (0, 0);
     // The last `*` seen and where in the text it started matching.
     let mut star: Option<(usize, usize)> = None;
+    let mut steps = Steps(0);
     while t < text.len() {
+        if !steps.more() {
+            return false;
+        }
         match pattern.get(p) {
             Some(Glob::One) => (p, t) = (p + 1, t + 1),
             Some(Glob::Char(c)) if *c == text[t] => (p, t) = (p + 1, t + 1),
@@ -406,7 +434,11 @@ fn glob_match_chars<I: Iterator<Item = char> + Clone>(pattern: &[Glob], mut text
     let mut p = 0;
     // The last `*` seen and the text from where it started matching.
     let mut star: Option<(usize, I)> = None;
+    let mut steps = Steps(0);
     loop {
+        if !steps.more() {
+            return false;
+        }
         let mut rest = text.clone();
         let Some(c) = rest.next() else {
             break;
@@ -475,7 +507,21 @@ pub(super) fn wildcard_find(pattern: &str, text: &str, from: usize) -> Option<us
     let mut pattern = glob(pattern);
     pattern.push(Glob::Any);
     let text: Vec<char> = text.chars().collect();
-    (from..=text.len()).find(|&i| glob_match(&pattern, &text[i..]))
+    let star = pattern.iter().position(|g| *g == Glob::Any)?;
+    let (head, rest) = pattern.split_at(star);
+    let mut steps = Steps(0);
+    let mut starts = |i: usize| {
+        text.get(i..i + head.len()).is_some_and(|text| {
+            head.iter()
+                .zip(text)
+                .all(|(g, c)| steps.more() && (matches!(g, Glob::One) || *g == Glob::Char(*c)))
+        })
+    };
+    // What comes after the first `*` may be anywhere after the first
+    // place the text before it is at. If it is not there, it is not after
+    // a later one either.
+    let at = (from..=text.len()).find(|&i| starts(i))?;
+    glob_match(rest, &text[at + star..]).then_some(at)
 }
 
 /// The first non-empty run of `text` at or after character `from` that

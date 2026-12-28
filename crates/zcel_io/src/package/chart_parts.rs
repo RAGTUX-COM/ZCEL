@@ -23,12 +23,12 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use zcel_core::chart::{
-    AxisOptions, Blanks, Chart, ChartForm, ChartType, Crossing, DataTable, Grouping, LabelSide,
-    LegendPos, Plot, PlotKind, Series, Source, TickMark, of_point,
+    AxisKind, AxisOptions, Blanks, Chart, ChartForm, ChartType, Crossing, DataTable, DateUnit,
+    Grouping, LabelSide, LegendPos, Plot, PlotKind, Series, Source, TickMark, of_point,
 };
 use zcel_core::{Book, DateSystem, SheetId};
 
-use super::{Doc, Tag, children, local, split_element};
+use super::{Child, Doc, Tag, children, local, split_element};
 
 mod details;
 mod edits;
@@ -246,12 +246,52 @@ fn legend_pos(pos: LegendPos) -> &'static str {
     }
 }
 
-fn legend(pos: LegendPos, overlay: bool) -> String {
+fn legend(pos: LegendPos, chart: &Chart) -> String {
+    let gone: String = chart.legend_hidden.iter().map(|n| gone_entry(*n)).collect();
     format!(
-        r#"<c:legend><c:legendPos val="{}"/><c:overlay val="{}"/></c:legend>"#,
+        r#"<c:legend><c:legendPos val="{}"/>{gone}<c:overlay val="{}"/></c:legend>"#,
         legend_pos(pos),
-        bool_val(overlay)
+        bool_val(chart.legend_overlay)
     )
+}
+
+/// Entry `n` of a legend, deleted from it.
+fn gone_entry(n: u32) -> String {
+    format!(r#"<c:legendEntry><c:idx val="{n}"/><c:delete val="1"/></c:legendEntry>"#)
+}
+
+/// Has the entries of a legend among `parts`, what it holds, deleted as
+/// `hidden` says: one that is back is as the others are.
+fn delete_entries(parts: &mut Vec<Child>, hidden: &[u32], decls: &str) {
+    let is_gone = |k: &Child| {
+        let kids = children(&k.xml);
+        edits::find(&kids, "delete")
+            .is_some_and(|i| !matches!(val_of(&kids[i].xml).as_deref(), Some("0" | "false")))
+    };
+    parts.retain(|k| {
+        let n = (local(&k.name) == "legendEntry").then(|| edits::index_of(&k.xml));
+        n.is_none_or(|n| n.is_some_and(|n| is_gone(k) == hidden.binary_search(&n).is_ok()))
+    });
+    for n in hidden {
+        let entries = parts
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| local(&k.name) == "legendEntry");
+        let mut at = parts
+            .iter()
+            .position(|k| local(&k.name) == "legendPos")
+            .map_or(0, |i| i + 1);
+        let mut is_there = false;
+        for (i, k) in entries {
+            match edits::index_of(&k.xml) {
+                Some(other) if other < *n => at = i + 1,
+                other => is_there |= other == Some(*n),
+            }
+        }
+        if !is_there {
+            parts.insert(at, child("c:legendEntry", declared(&gone_entry(*n), decls)));
+        }
+    }
 }
 
 fn color(rgb: u32) -> String {
@@ -680,11 +720,81 @@ fn category_axis(opts: &AxisOptions, side: Side, data: &Data<'_>) -> String {
         .map(|f| format!(r#"<c:numFmt formatCode="{}" sourceLinked="0"/>"#, esc(f)))
         // Those of the cells.
         .unwrap_or_else(|| r#"<c:numFmt formatCode="General" sourceLinked="1"/>"#.to_owned());
-    format!(
+    let xml = format!(
         r#"<c:catAx>{}{format}{}<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>"#,
         axis_common(CATEGORY_AXIS, opts, side, data),
         ticks(opts, VALUE_AXIS)
-    )
+    );
+    of_kind(&xml, opts, data, "").unwrap_or(xml)
+}
+
+/// A category axis as one of `kind`: of dates when it is told to be or its
+/// categories are.
+fn of_kind(xml: &str, opts: &AxisOptions, data: &Data<'_>, decls: &str) -> Option<String> {
+    let kind = opts.kind;
+    let (mut tag, _) = super::split_element(xml)?;
+    let unit = data
+        .chart
+        .date_unit(&data.book.chart_data(data.sheet, data.chart));
+    let dated = kind == AxisKind::Date || (kind == AxisKind::Auto && unit.is_some());
+    let name = if dated { "dateAx" } else { "catAx" };
+    let own = local(&tag.name).to_owned();
+    tag.name = format!("{}{name}", tag.name.strip_suffix(own.as_str())?);
+    let mut kids = children(xml);
+    let gone: &[&str] = match dated {
+        true => &["lblAlgn", "tickLblSkip", "tickMarkSkip", "noMultiLvlLbl"],
+        false => &[
+            "baseTimeUnit",
+            "majorUnit",
+            "majorTimeUnit",
+            "minorUnit",
+            "minorTimeUnit",
+        ],
+    };
+    kids.retain(|k| local(&k.name) != "auto" && !gone.contains(&local(&k.name)));
+    let auto = u8::from(kind == AxisKind::Auto);
+    let mut own = vec![("auto", auto.to_string())];
+    if dated {
+        let named = |unit: DateUnit| match unit {
+            DateUnit::Days => "days".to_owned(),
+            DateUnit::Months => "months".to_owned(),
+            DateUnit::Years => "years".to_owned(),
+        };
+        own.push(("baseTimeUnit", named(unit.unwrap_or(DateUnit::Days))));
+        for (size, unit, of, time) in [
+            (
+                "majorUnit",
+                opts.major_unit,
+                opts.major_time,
+                "majorTimeUnit",
+            ),
+            (
+                "minorUnit",
+                opts.minor_unit,
+                opts.minor_time,
+                "minorTimeUnit",
+            ),
+        ] {
+            if let Some(unit) = unit {
+                own.push((size, num(unit)));
+                own.extend(of.map(|of| (time, named(of))));
+            }
+        }
+    } else {
+        own.push(("lblAlgn", "ctr".to_owned()));
+        own.push(("noMultiLvlLbl", "0".to_owned()));
+    }
+    for (name, val) in own {
+        if kids.iter().any(|k| local(&k.name) == name) {
+            continue;
+        }
+        let end = styles::AXIS.iter().position(|n| *n == name).unwrap_or(0);
+        let at = edits::after(&kids, &styles::AXIS[..end], kids.len());
+        let xml = declared(&format!(r#"<c:{name} val="{val}"/>"#), decls);
+        kids.insert(at, child(&format!("c:{name}"), xml));
+    }
+    let inner: String = kids.iter().map(|k| k.xml.as_str()).collect();
+    Some(tag.to_xml(&inner))
 }
 
 /// Whether the plots on the primary or the secondary axes show each
@@ -982,6 +1092,7 @@ fn as_styled(chart: &Chart, read: &Chart, picked: bool) -> Chart {
         out.legend = read.legend;
         out.title_overlay = read.title_overlay;
         out.legend_overlay = read.legend_overlay;
+        out.legend_hidden.clone_from(&read.legend_hidden);
         // The gallery takes away what was set by hand.
         out.formats.clear();
     }
@@ -1066,7 +1177,7 @@ fn plain_part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
     let title = title(&data).unwrap_or_default();
     let legend = chart
         .legend
-        .map(|pos| legend(pos, chart.legend_overlay))
+        .map(|pos| legend(pos, chart))
         .unwrap_or_default();
     Some(format!(
         concat!(
@@ -1634,6 +1745,10 @@ fn reconciled(
         pair(&mut slots, old.categories.as_ref(), new.categories.as_ref());
         pair(&mut slots, old.values.as_ref(), new.values.as_ref());
         pair(&mut slots, old.sizes.as_ref(), new.sizes.as_ref());
+        fn cells(series: &Series) -> Option<&Source> {
+            series.detail.labels.as_ref()?.cells.as_ref()
+        }
+        pair(&mut slots, cells(old), cells(new));
     }
     formulas.append(&mut slots.0);
     sources.append(&mut slots.1);
@@ -1694,7 +1809,9 @@ fn reconciled(
     let title_changed = title_is(was.title.as_ref()) != title_is(chart.title.as_ref())
         || was.auto_title_deleted != chart.auto_title_deleted;
     let legend_changed = was.legend != chart.legend
-        || (chart.legend.is_some() && was.legend_overlay != chart.legend_overlay);
+        || (chart.legend.is_some()
+            && (was.legend_overlay != chart.legend_overlay
+                || was.legend_hidden != chart.legend_hidden));
     if !same_plots || title_changed || overlay_changed || legend_changed {
         out = restructure(
             &out,
@@ -1924,6 +2041,7 @@ fn restructure(
                     Some(p) => parts[p].xml = xml,
                     None => parts.insert(0, child("c:legendPos", xml)),
                 }
+                delete_entries(&mut parts, &chart.legend_hidden, &decls);
                 let over = bool_val(chart.legend_overlay).to_string();
                 match find(&parts, "overlay") {
                     Some(o) => parts[o].xml = with_val(&parts[o].xml, &over),
@@ -1941,7 +2059,7 @@ fn restructure(
             }
             (Some(pos), None) => {
                 let after = find(&kids, "plotArea").map_or(kids.len(), |i| i + 1);
-                let legend = declared(&legend(pos, chart.legend_overlay), &decls);
+                let legend = declared(&legend(pos, chart), &decls);
                 kids.insert(after, child("c:legend", with_look(legend)));
             }
             (None, None) => {}
@@ -2818,5 +2936,28 @@ mod tests {
         ] {
             assert_eq!(back.axis_input(a, field), chart.axis_input(a, field));
         }
+    }
+
+    #[test]
+    fn an_entry_deleted_from_the_legend_is_written_and_read() {
+        let mut chart = excel();
+        assert!(chart.legend_hidden.is_empty());
+        chart.legend_hidden = vec![0, 1];
+        let out = patched(EXCEL, &chart, &book(), s(), 10, None).unwrap();
+        check_order(&out);
+        let entry =
+            |n| format!(r#"<c:legendEntry><c:idx val="{n}"/><c:delete val="1"/></c:legendEntry>"#);
+        assert!(out.contains(&format!("{}{}<c:overlay", entry(0), entry(1))));
+        let read = crate::charts::read(&out, zcel_core::chart::OFFICE_ACCENTS).unwrap();
+        assert_eq!(read.legend_hidden, [0, 1]);
+        assert_eq!(patched(&out, &chart, &book(), s(), 10, None), None);
+        // One back, the other kept as it was written.
+        chart.legend_hidden = vec![1];
+        let back = patched(&out, &chart, &book(), s(), 10, None).unwrap();
+        assert!(back.contains(&entry(1)) && !back.contains(&entry(0)));
+        // A chart written anew has it too.
+        let new = part(&chart, &book(), s()).unwrap();
+        check_order(&new);
+        assert!(new.contains(&entry(1)));
     }
 }

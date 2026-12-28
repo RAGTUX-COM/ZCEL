@@ -1797,7 +1797,8 @@ fn pie(
         };
         let (from, to) = (from as f32 * turn, to as f32 * turn);
         let mid = (from + to) / 2.;
-        slices.push((i, f64::from(mid + view.turn.to_radians())));
+        // The labels go round what the slices pulled out leave room for.
+        slices.push((i, f64::from(mid + view.turn.to_radians()), 0.));
         let off = at(mid, radius * pulled(i), 0.);
         let steps = (((to - from) / 0.04).ceil() as usize).max(2);
         let rim = |y: f32| -> Vec<P3> {

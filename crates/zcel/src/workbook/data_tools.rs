@@ -39,6 +39,7 @@ pub(super) enum DataDialog {
     InsertTimelines(timeline_dialogs::InsertTimelinesForm),
     TimelineStyles,
     ChartStyles,
+    SmartArt(super::smartart_design::Which),
 }
 
 pub(super) struct DataUi {
@@ -88,7 +89,8 @@ impl DataUi {
             | DataDialog::SlicerStyles
             | DataDialog::InsertTimelines(_)
             | DataDialog::TimelineStyles
-            | DataDialog::ChartStyles => None,
+            | DataDialog::ChartStyles
+            | DataDialog::SmartArt(_) => None,
             DataDialog::TextToColumns(d) => Some(d.buffer_mut()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer_mut()),
             DataDialog::Consolidate(d) => Some(d.buffer_mut()),
@@ -110,7 +112,8 @@ impl DataUi {
             | DataDialog::SlicerStyles
             | DataDialog::InsertTimelines(_)
             | DataDialog::TimelineStyles
-            | DataDialog::ChartStyles => None,
+            | DataDialog::ChartStyles
+            | DataDialog::SmartArt(_) => None,
             DataDialog::TextToColumns(d) => Some(d.buffer()),
             DataDialog::AdvancedFilter(d) => Some(d.buffer()),
             DataDialog::Consolidate(d) => Some(d.buffer()),
@@ -267,6 +270,7 @@ impl Workbook {
             DataDialog::InsertTimelines(d) => Some(self.render_insert_timelines(d, window, cx)),
             DataDialog::TimelineStyles => Some(self.render_timeline_styles(window, cx)),
             DataDialog::ChartStyles => Some(self.render_chart_styles(window, cx)),
+            DataDialog::SmartArt(which) => Some(self.render_smartart_gallery(*which, window, cx)),
             DataDialog::Consolidate(d) => Some(self.render_consolidate(d, window, cx)),
             DataDialog::Scenarios(d) => Some(self.render_scenarios(d, window, cx)),
             DataDialog::Solver(d) => Some(self.render_solver(d, window, cx)),

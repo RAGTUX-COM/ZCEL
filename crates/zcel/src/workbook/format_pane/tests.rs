@@ -63,6 +63,15 @@ pub(super) fn tab_to(vcx: &mut VisualTestContext, role: Role, label: &str) {
 }
 
 #[gpui::test]
+fn the_key_for_a_format_is_the_selected_objects(cx: &mut TestAppContext) {
+    let (wb, vcx) = window(cx);
+    vcx.simulate_keystrokes("ctrl-1");
+    vcx.run_until_parked();
+    named(Role::Pane, "Format Shape");
+    wb.read_with(vcx, |wb, _| assert!(!wb.is_modal()));
+}
+
+#[gpui::test]
 fn the_pane_has_excels_tabs_pages_and_sections(cx: &mut TestAppContext) {
     let (wb, vcx) = window(cx);
     open(vcx, FormatPage::FillLine);

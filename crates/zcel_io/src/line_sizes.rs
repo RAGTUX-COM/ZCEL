@@ -1,7 +1,7 @@
-//! Heights of rows and widths of columns, as the book has them. The writer
-//! rounds both to whole pixels of a 96 dpi screen and says someone set
+//! Heights of rows, as the book has them. The writer rounds them to whole pixels of a 96 dpi screen and says someone set
 //! every height, after which Excel no longer fits the row to what is typed
-//! into it. This puts the book's own on the rows and columns it wrote.
+//! into it. This puts the book's own on the rows it wrote
+//! (`outline::with_widths` does so for columns).
 
 use std::collections::BTreeMap;
 
@@ -12,28 +12,14 @@ use crate::package::Tag;
 /// The tallest a row is in Excel's files, in points, and the widest a
 /// column, in characters.
 pub(crate) const MAX_ROW_POINTS: f32 = 409.6;
-pub(crate) const MAX_COL_CHARS: f64 = 255.;
+pub(crate) const MAX_COL_CHARS: f32 = 255.;
 
-/// A width as Excel writes it: in full when it is a whole number of 256ths
-/// of a character, as Excel's own are.
-pub(crate) fn chars(width: f32) -> String {
-    let exact = f64::from(width);
-    if (exact * 256.).fract() == 0. {
-        exact.to_string()
-    } else {
-        width.to_string()
-    }
-}
-
-/// A sheet's row heights and column widths.
+/// A sheet's row heights.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct LineSizes {
     rows: BTreeMap<u32, RowHeight>,
-    cols: BTreeMap<u32, f32>,
     /// The height of the other rows, and whether someone set it.
     row: Option<RowHeight>,
-    /// The width of the other columns, where it is known.
-    col: Option<f32>,
 }
 
 impl LineSizes {
@@ -42,16 +28,13 @@ impl LineSizes {
         let usual = RowHeight::fitted(book.default_row_height(sheet));
         Self {
             rows: book.row_heights(sheet).collect(),
-            cols: book.col_widths(sheet).collect(),
             row: Some(set.map_or(usual, RowHeight::custom)),
-            col: book.plain_col_width(sheet),
         }
     }
 
     /// A generated worksheet part with them.
     pub(crate) fn write(&self, xml: &str) -> String {
-        let xml = self.write_cols(xml);
-        let xml = self.write_rows(&xml);
+        let xml = self.write_rows(xml);
         self.write_default(xml)
     }
 
@@ -73,51 +56,6 @@ impl LineSizes {
             Some((at, tag)) => format!("{}{tag}{}", &xml[..at.start], &xml[at.end..]),
             None => xml,
         }
-    }
-
-    fn write_cols(&self, xml: &str) -> String {
-        const OPEN: &str = "<cols>";
-        let Some(start) = xml.find(OPEN).map(|i| i + OPEN.len()) else {
-            return xml.to_owned();
-        };
-        let Some(end) = xml[start..].find("</cols>").map(|i| start + i) else {
-            return xml.to_owned();
-        };
-        let mut out = xml[..start].to_owned();
-        for part in xml[start..end].split_inclusive('>') {
-            let bounds = Tag::parse(part).and_then(|tag| {
-                let at = |key| tag.get(key)?.parse::<u32>().ok()?.checked_sub(1);
-                Some((at("min")?, at("max")?, tag))
-            });
-            let Some((min, max, tag)) = bounds else {
-                out.push_str(part);
-                continue;
-            };
-            // Columns a pixel rounds to one width may differ in theirs.
-            let mut from = min;
-            while from <= max {
-                let width = self.cols.get(&from);
-                let mut to = from;
-                while to < max && self.cols.get(&(to + 1)) == width {
-                    to += 1;
-                }
-                let mut tag = tag.clone();
-                tag.set("min", (from + 1).to_string());
-                tag.set("max", (to + 1).to_string());
-                if let Some(width) = width {
-                    tag.set("width", chars(*width));
-                    tag.set("customWidth", "1");
-                } else if let Some(width) = self.col
-                    && tag.get("customWidth").is_none()
-                {
-                    tag.set("width", chars(width));
-                }
-                out.push_str(&tag.to_xml(""));
-                from = to + 1;
-            }
-        }
-        out.push_str(&xml[end..]);
-        out
     }
 
     fn write_rows(&self, xml: &str) -> String {
@@ -192,7 +130,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rows_and_columns_get_their_own_sizes() {
+    fn rows_get_their_own_heights() {
         let sizes = LineSizes {
             rows: [
                 (0, RowHeight::fitted(20.15)),
@@ -200,14 +138,12 @@ mod tests {
                 (5, RowHeight::fitted(30.)),
             ]
             .into(),
-            cols: [(0, 10.074_219), (1, 10.1), (2, 10.1)].into(),
             row: None,
-            col: None,
         };
-        let xml = r#"<cols><col min="1" max="3" width="10.1" customWidth="1"/><col min="5" max="5" width="9.1" hidden="1"/></cols><sheetData><row r="1" spans="1:2" ht="20.25" customHeight="1"><c r="A1"/></row><row r="2"/><row r="4"><c r="A4"/></row></sheetData><x/>"#;
+        let xml = r#"<sheetData><row r="1" spans="1:2" ht="20.25" customHeight="1"><c r="A1"/></row><row r="2"/><row r="4"><c r="A4"/></row></sheetData><x/>"#;
         assert_eq!(
             sizes.write(xml),
-            r#"<cols><col min="1" max="1" width="10.07421875" customWidth="1"/><col min="2" max="3" width="10.1" customWidth="1"/><col min="5" max="5" width="9.1" hidden="1"/></cols><sheetData><row r="1" spans="1:2" ht="20.15"><c r="A1"/></row><row r="2"/><row r="3" ht="15" customHeight="1"/><row r="4"><c r="A4"/></row><row r="6" ht="30"/></sheetData><x/>"#
+            r#"<sheetData><row r="1" spans="1:2" ht="20.15"><c r="A1"/></row><row r="2"/><row r="3" ht="15" customHeight="1"/><row r="4"><c r="A4"/></row><row r="6" ht="30"/></sheetData><x/>"#
         );
         let empty = LineSizes {
             rows: [(1, RowHeight::fitted(30.))].into(),

@@ -6061,10 +6061,11 @@ found") come back from zcel's save with nothing dropped, and
   repeated is kept as runs and written out up to about three million cells
   (`MAX_REPEATED`), where Excel fills all 32 million of a test file in
   six seconds; past that zcel says that cells were left out. Left: links
-  to other files (the values stay), shapes, text boxes and form controls,
+  to other files (the values stay), form controls,
   PivotTables, tracked changes, what-if tables
   (`MULTIPLE.OPERATIONS`; the values stay), macros, passwords of
   protection, files with a password to open.
+  Shapes and text boxes: done 2026-12-27, see "Saving as `.ods`" below.
 - **M** ~~Files whose lists of parts are damaged, and what recovery leaves
   out.~~ Done 2026-12-27: `zcel_io/src/package/mend.rs` works out
   `[Content_Types].xml`, `_rels/.rels` and `xl/_rels/workbook.xml.rels`
@@ -7539,7 +7540,7 @@ and every chart element Excel can add can be added.
   and the layouts of columns, lines and pies are written as in Excel's
   own charts (`make-chart-elements.ps1`), and Excel 365 opens
   `chart-elements-changed` (`write_files_for_excel`) without repair.
-  Left: the Format pane, data callouts, and in some layouts the label of
+  Left: the Format pane, and in some layouts the label of
   the last point and a hidden axis line (`docs/limitations.md`).
 - **L** ~~Waterfall, funnel, histogram, Pareto, box and whisker: the
   `chartex` parts read and written, each kind laid out (bins, totals,
@@ -7675,12 +7676,12 @@ and every chart element Excel can add can be added.
   `='My Data'!$B:$B` as Excel's does, and the dialog comes back on the
   chart's sheet. `a_range_is_picked_on_another_sheet_and_as_whole_lines`
   holds it.
-- **L** Parts of a chart selected and formatted as in Excel: a click on
+- **L** ~~Parts of a chart selected and formatted as in Excel: a click on
   the selected chart picks the part under it, the Chart Elements box of
   the Format tab lists them, and Shape Fill, Shape Outline and Home's
   font commands format the one selected. Done when each format is
   written into that part of the chart's file as Excel writes it and
-  Excel reads it back. Done 2026-12-25 but for what is left below: every part
+  Excel reads it back.~~ Done 2026-12-27, the first of it 2026-12-25: every part
   a chart is drawn with has an identity and Excel's name for it
   (`chart/parts.rs`: `Part`, `Parts`; the names were read from Excel's
   own Chart Elements box by `tools/oracle/windows/chart-part-names.ps1`),
@@ -7729,8 +7730,10 @@ and every chart element Excel can add can be added.
   Excel's does. Left: 3-D charts, surface charts and
   the kinds Excel 2016 brought have only their chart area, title, legend
   and labels as parts, and those kinds take no formats; tick marks, a
-  radar chart's category labels, walls and floors are not parts; a
-  legend entry is selected and cannot be deleted; a filled series of lines
+  radar chart's category labels, walls and floors are not parts; ~~a
+  legend entry is selected and cannot be deleted~~ (done 2026-12-27:
+  `Chart::legend_hidden`, whose places follow their series and trendlines
+  as measured in Excel); a filled series of lines
   takes no fill for its markers; gradients, pictures and effects on a part.
   Moving and sizing, 2026-12-25: the title, an axis title, the legend, the
   plot area and a single label are dragged, and the legend and the plot
@@ -7779,9 +7782,35 @@ and every chart element Excel can add can be added.
   open first, as from Excel's Format Selection; the Size launcher selects
   the chart area; overlay of a title is not in the pane, because it is not
   in Excel's (Add Chart Element has it); a bound's Auto button is a check
-  box. Left: what `docs/limitations.md` says the pane shows and leaves off,
-  of which effects, transparency, the angle and explosion of a pie, the
-  markers of a line and labels that say something of their own matter most.
+  box.
+  What the pane had off, 2026-12-27: markers (kind, size, fill, border), the
+  angle and explosion of a pie, transparency, gradients, labels with words
+  of their own and from cells, turned text, the type of a category axis,
+  shadows and glows, and Data Callout in Add Chart Element.
+  `zcel_io/tests/chart_part_looks.rs` holds 40 looks against charts Excel
+  set them on (`chart-part-looks.xlsx`, `make-chart-part-looks.ps1`): drawn
+  alike, written alike and read back alike. Excel 365, hidden, opened the
+  file zcel wrote (`ZCEL_ORACLE_DIR`, then `-Check`) and read all 40 as of
+  its own.
+  New in the model: `chart/dates.rs` (an axis of dates has a place for each
+  day, month or year), `LabelPiece`, `Cast`, `Fade`, `MarkerEdit`. Before
+  that the work on dragging, the remaining formats and the pane was
+  reviewed; what was found is held by `zcel_io/tests/chart_part_kept.rs`
+  (labels of their own following the others, a format changed twice between
+  saves, numbers of a crafted file past any chart). Decisions, all
+  reversible: the explosion set on a pie takes the place of those of its
+  slices; the words of a label and the range of labels are typed in the
+  pane, since zcel does not edit text on the chart; an axis left to the
+  data is one of dates when its cells are; the places are months
+  when no two dates are nearer than 28 days, and years from 365. Left: what
+  `docs/limitations.md` says the pane leaves off, of which soft edges, inner shadows, pictures and
+  patterns, and the units of an axis of dates matter most.
+  Axes of dates were compared with 150 charts Excel 365 drew, 2026-12-27:
+  `zcel_io/tests/chart_dates.rs` holds the labels and columns of 23 of them
+  (`make-chart-dates.ps1`). How Excel picks labels was worked out from
+  sweeps of lengths, widths, fonts and formats and is written down at
+  `Dates::marked`. Left of it: dates under a data table and in 3-D, labels
+  on more lines, and Axis position.
 - **M** ~~What the second review of the charts found and left: claimed
   points, integer overflow, secondary axes, 100% stacked axes, very many
   pieces in piles.~~ Done 2026-12-25, each after a probe of Excel 365.
@@ -8734,7 +8763,7 @@ under "Not planned" with its reason.
   lists what does not come back. The 500,000 cells take 5.9 s and no
   more memory than an `.xlsx`. Decided: saving in place asks each time,
   in Excel's words; Save As asks only when something is left out, and
-  says what. Left, and mostly beyond Excel's own `.ods` too: shapes,
+  says what. Left, and mostly beyond Excel's own `.ods` too:
   form controls, PivotTables, sparklines, links to other files, macros
   and the rest listed in `docs/limitations.md`; LibreOffice shows
   `#NAME?` for a name of another sheet used in a formula. Reviewed
@@ -8751,6 +8780,44 @@ under "Not planned" with its reason.
   (`tests/save_xlsb.rs`); a chart series reading a name is written in the
   `.ods` with its cells or its values; the questions name the rest.
   Phonetic guides in notes of an `.xlsb` are kept since 2026-12-27.
+  Shapes and pictures: done 2026-12-27. `ods/write/shapes.rs` writes
+  shapes, text boxes, connectors, groups and the looks of pictures;
+  `ods/shapes.rs` and `ods/outline.rs` read them. Excel 365 was asked
+  first what it keeps of its own `.ods`: all of these but the links of
+  shapes, their glows and the like, vertical text and hidden shapes, and
+  every preset but the rectangle comes back to it as a freeform. zcel says
+  which preset a shape is, in LibreOffice's words (`ooxml-star5`), beside
+  the path Excel draws, so that a file of zcel's has its presets again.
+  The formulas of paths are worked out once, for the size the shape has.
+  Excel opened zcel's files of 13 fixtures with shapes, WordArt, equations
+  and pictures, and files made again of Excel's, without repair.
+  Decided: a gradient's strength is read and written as its transparency,
+  as Excel does and the standard does not; where a file is LibreOffice's,
+  zcel reads what Excel passes over (gradients of several colours, blurred
+  shadows, hatches, hidden shapes, sizes of arrowheads). Tests:
+  `ods_shapes.rs` compares the shapes of `shapes.xlsx` and the
+  pictures of `pictures.xlsx` with what comes back from zcel's `.ods` and
+  from Excel's (`make-ods-drawings.ps1`), reads shapes written in
+  LibreOffice's way by hand, and files made to ask for more than there is.
+  Links on empty cells and pictures behind a sheet's cells are written
+  and read too; Excel reads the first and writes the second, so each has
+  its form. Decided: what Excel's own `.ods` does not hold stays out and
+  named: screen tips, pictures in headers, the company and the manager,
+  split panes, patterns and gradients of cells, links of shapes.
+  LibreOffice itself was not at hand to open zcel's files. Left: shapes
+  that LibreOffice has and Excel does not are freeforms; the text on a
+  line.
+  A second reading, 2026-12-27, held the reader to LibreOffice's published
+  source, since the program was not at hand. Fixed: what LibreOffice says in
+  words of its own (whole paths with arcs, paths shaded lighter or darker,
+  boxes for parts of a path, hidden shapes) was passed over, as were the
+  cells a drawing sizes with; ellipses that end at an angle ended a little
+  off. The writer gives end cells, puts what does not move with the cells
+  into `table:shapes`, and names what it leaves out. Excel does not read end
+  cells; it does read `table:shapes`. Its reading of a path stops the
+  sheet's drawings at a command it does not know, so zcel keeps shades and
+  arcs out of `draw:enhanced-path`. Excel leaves out a pie without a second
+  axis, which every pie of zcel's was.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.
@@ -9048,9 +9115,28 @@ under "Not planned" with its reason.
     styles are zcel's own, so a diagram of Excel's that is given one no
     longer has Excel's definition of its colours or style in the file. A
     second reader went over all of SmartArt the same day; the tests are in
-    `zcel_io/tests/smartart_kept.rs`. Left: a diagram given another
-    layout; the SmartArt Design tab itself, with its KeyTips and folding
-    measured; one laid out anew when columns or rows under it are sized.
+    `zcel_io/tests/smartart_kept.rs`. A diagram takes another layout
+    since the same day, in its menu too (`Design::Layout`): its lines,
+    their levels and looks, the fills of its boxes, its colours, style and
+    size stay, and what was moved, sized or turned by hand and the way
+    from right to left go, all as Excel does it. Excel opened the saves
+    and read each back with what it had
+    (`tools/oracle/windows/read-smartart.ps1`). The SmartArt Design tab is
+    there since the same day, with Excel's groups, KeyTips and folding
+    (docs/design-ribbon.md), and a shape of a diagram is selected with a
+    click or Enter for its commands. Decided: the galleries are as wide as
+    Excel's though zcel has fewer to show in them, so that the tab folds
+    where Excel's does; Text Pane opens the dialog of Edit Text; Excel's
+    Format tab for a diagram is left out, since zcel formats no single
+    shape. Columns and rows that are sized, hidden or shown lay out anew
+    the diagrams over them, in the same step, as measured in Excel. A
+    second reader went over this the same day: Excel opens a save made
+    after each of the commands on a shape without repair and reads the
+    lines zcel has, in the six diagrams of the fixture and in zcel's five
+    layouts (`write_shape_commands_for_excel`). Left:
+    the same for a filter and for lines put in, which Excel does too, and
+    for lines taken out and folded groups, not measured; Layout, Add
+    Assistant and Convert to Shapes.
 - **M** IMAGE and WEBSERVICE: decide first whether fetching a URL on
   recalculation belongs to the withdrawn data platform; if not, both
   behind a setting that is off, IMAGE drawing into a cell as pictures in
@@ -9090,42 +9176,57 @@ Lanes that can run at once:
 Exit: no everyday entry, sort, save or print gives something else than
 Excel does without saying so.
 
-- **M** A1. Recalculation without a list of every edge. Excel sorts
-  200,000 rows beside 20,000 VLOOKUPs over them in 9.8 s and 343 MB. zcel
-  takes memory until it is stopped (47 GB seen), because
-  `recalculate_once` stores for each changed cell all the formulas that
-  read it. Needs: changed cells taken together as ranges, so that a
-  formula waits once for the block of changed constants it reads and
-  edges are kept between formulas only; the order of evaluation and the
-  finding of cycles stay. Test: the existing tests of `calc.rs`, results
-  equal to the old walk's over random books, and a new case in
-  `zcel_io/benches/workload.rs` (clear and sort 200,000 by 10 beside
-  20,000 lookups) under 1 GB and in time that does not grow with
-  changed cells times formulas. Files: `zcel_core/src/book/calc.rs`,
-  `book/deps.rs`.
-- **S** A2. Cells formatted as Text keep what is typed and pasted. Excel
+- **M** ~~A1. Recalculation without a list of every edge.~~ Done
+  2026-12-27. Many changed cells without a formula are taken together and
+  each formula is asked once whether it reads any of them; edges are kept
+  between formulas, and past 8 million of them a formula waits for one cell
+  at a time. 200,000 rows by 10 beside 20,000 VLOOKUPs are cleared in 2 s
+  and sorted in 4 s with 757 MB at most (`sorted_list` in
+  `zcel_io/benches/workload.rs`, timed by `perf_check`; the example
+  `heap_probe` fails at 1 GB). What a calculation may take is bounded
+  (`book/budget.rs`), and a formula it does not finish keeps its value
+  (`book/unfinished.rs`). Left: a calculation cannot be stopped, and runs
+  where the window is drawn; the status bar does not say which formulas are
+  not finished.
+- **S** ~~A2. Cells formatted as Text keep what is typed and pasted. Excel
   keeps `007`, `1-2`, `1/2`, `TRUE`, `=1+1` and a 19-digit number as text
   in a cell with the format `@`. zcel makes them 7, a date and so on; a
-  card number loses digits. Needs: the commit of an entry and the paste
-  of plain text ask the cell's format and write text where it is Text,
-  after the rule that a formula reading such a cell takes its format.
-  Test: the seven entries above typed and pasted in the window; files
-  loaded are not changed. Files: `zcel/src/state.rs` (`commit`),
-  `state/clipboard.rs`, `zcel_core/src/value.rs`.
-- **S** A3. One way of typing. In the window `5%` in a percentage cell
+  card number loses digits.~~ Done 2026-12-27: `Book::typed_into` and
+  `placed_into` (`zcel_core/src/book/entered.rs`) say what an entry puts
+  in its cell, and typing, Ctrl+Enter, plain text pasted, drop-down
+  lists, Flash Fill and Insert Link ask them. Rules watched in Excel
+  (`tools/oracle/windows/entry-keys.ps1`): the active cell decides for
+  Ctrl+Enter; F2 and Enter in a cell made Text afterwards turns what it
+  holds into text, a formula too; Replace and Text to Columns read their
+  results even in a Text cell; a list of Text cells hands its format on.
+  Pasting was not watched, the clipboard being the user's; Excel's
+  documentation says it stays text. Tests by keys in a window:
+  `zcel/src/workbook/entry_tests.rs`.
+- **S** ~~A3. One way of typing. In the window `5%` in a percentage cell
   becomes the text `5%%`, and AutoComplete's suggestion goes at the
-  second letter. Excel gives 5% and keeps suggesting. Needs: `type_into`
-  gives every letter typed into a cell to `GridState::type_text`,
-  leaving only replaced and marked ranges of an input method to the
-  buffer. Test: in the window, by keys, `5 %` and `a p`; the tests of
-  `type_text` do not show it. Files: `zcel/src/workbook/text_input.rs`,
-  `state.rs`.
-- **S** A4. Entries begun with `+`, `-` or `@` as formulas. In Excel's
+  second letter. Excel gives 5% and keeps suggesting.~~ Done 2026-12-27:
+  `type_into` gives what is typed into a cell to `GridState::type_text`.
+  What an input method is composing is neither corrected nor completed
+  until it is done, and then is; a range the system replaces (an accent
+  picked for a letter) goes to the buffer. Tests by keys, and by the
+  calls an input method makes: `zcel/src/workbook/entry_tests.rs`. No
+  real input method was tried.
+- **S** ~~A4. Entries begun with `+`, `-` or `@` as formulas. In Excel's
   window `+A1*2` becomes `=+A1*2`. `Book::signed_formula` does that, but
   the window enters through `apply_inputs`, which does not ask it, and
-  the text stays. Needs: the window's commit asks it; pasted data goes on
-  not to. Test: `+A1`, `-A1`, `+A1*2`, `@SUM(A1)` by keys, and `-abc` and
-  `+49 30 123`, which stay text. Files: `zcel/src/state.rs`.
+  the text stays.~~ Done 2026-12-27: `GridState::entered_input` asks it,
+  for typing, F2, Ctrl+Enter and Ctrl+Shift+Enter, in the language
+  formulas are typed in; pasted text stays text. The arrows and clicks
+  point after a sign or `@`, and F4 and the hints work there. `-abc` is
+  `=-abc` and `#NAME?`, as Excel makes it, not text as this item said.
+  What Excel refuses with a message (`@ann`, `+49 (0) 30 123`) and
+  `+49 30 123`, which it makes the number 4930123, stay text in zcel.
+  Tests by keys: `zcel/src/workbook/entry_tests.rs`. Reviewed the same
+  day against 130 entries typed into Excel
+  (`tools/oracle/windows/signs-cases.txt`): after an `@` only a function
+  makes a formula, since Excel refuses `@bob5` and zcel made the cell BOB5
+  of it, and words with a function's name among them (`- milk and eggs`)
+  stay text.
 - **S** A5. Sort Warning. Excel, by its documentation, asks when the
   column sorted has data beside it: expand the selection, or go on. zcel
   sorts the selected cells alone and the rows come apart unnoticed.
@@ -9145,15 +9246,18 @@ Excel does without saying so.
   printer behind a trait, the test one recording pages, copies and order;
   never a real printer in a test or probe. Files:
   `zcel/src/workbook/print.rs`, `preview.rs`, a new `printers.rs`.
-- **M** A7. Undo inside an entry. Excel, by its documentation, takes back
-  the last typing with Ctrl+Z and puts it again with Ctrl+Y. zcel's
-  `undo` cancels the entry, so a long formula being edited is lost.
-  Needs: a history in `EditBuffer`, a step for each run of typing,
-  deletion, paste or reference pointed at, used by cells, the formula bar
-  and the dialogs' fields; Ctrl+Z at its start does nothing. Test: type,
-  delete a word, paste, undo and redo each, then Enter. Files:
-  `zcel_core/src/editor.rs`, `zcel/src/state.rs` (`undo`, `redo`),
-  `workbook/text_input.rs`.
+- **M** ~~A7. Undo inside an entry. Excel takes back the last typing with
+  Ctrl+Z and puts it again with Ctrl+Y. zcel's `undo` cancels the entry,
+  so a long formula being edited is lost.~~ Done 2026-12-27: a history of
+  200 steps in `TextBuffer` (`zcel_core/src/editor.rs`), used by cells,
+  the formula bar, the Name Box, the search box and the fields of the
+  dialogs and panes, but not passwords; a shape's text keeps the undo it
+  had. What a step is was watched in Excel by keys posted to it
+  (`entry-keys.ps1 -Only undo`, and its Go To dialog): typing and
+  Backspace are one step in a cell and two in a dialog; each Delete, F4,
+  reference pointed at, correction and suggestion is one; moving the
+  caret ends one; under them all lies what the cell held. Tests by keys:
+  `zcel/src/workbook/entry_tests.rs`.
 - **M** A8. Tables as Excel keeps them. In Excel a formula changed in a
   calculated column changes the column (seen), a formula in a new column
   beside the table fills down, and `=ROWS(Tab1)` works (seen). zcel
@@ -9236,7 +9340,7 @@ German Excel does. The language of the interface is not part of it.
 Exit: a workbook opened beside Excel shows the same numbers in the same
 places at every scale.
 
-- **M** C1. Column widths of the screen's scale. At 175% Excel's default
+- **M** ~~C1. Column widths of the screen's scale. At 175% Excel's default
   column is 120 device pixels and zcel's 112, so amounts that fit in
   Excel are hashes in zcel. Needs: widths worked out from the digit
   of the default font at the screen's scale (7, 9, 11, 13, 15 pixels at
@@ -9244,7 +9348,27 @@ places at every scale.
   PDF pages laid out apart from the screen. Test: `Range.Text` and
   `Range.Width` of Excel for a sheet of widths and amounts against
   zcel's fit at each scale. Only 175% can be measured here. Files:
-  `zcel/src/state/metrics.rs`, `state/sizes.rs`, `state/view.rs`.
+  `zcel/src/state/metrics.rs`, `state/sizes.rs`, `state/view.rs`.~~ Done
+  2026-12-27 for columns and the row headers' width: `GridState` counts
+  them in the digit of the screen (`set_font_metrics` takes its scale)
+  and gives them in logical pixels. Decision 12 of `docs/design.md` says
+  what that costs. Widths read from a file are written back as they are
+  (`with_widths` in `zcel_io/src/outline.rs`; the writer rounded them to
+  sevenths of a digit). Pages,
+  Page Layout view and pictures of cells do not follow the screen. Held
+  by `columns_are_whole_pixels_of_the_screen_as_wide_as_excels` (widths
+  read from Excel at 175%), `a_screen_changes_no_width_but_one_that_is_dragged`
+  and `paper_and_pictures_are_laid_out_alike_on_every_screen`. Read a
+  second time the same day: every `<col>` goes back as it was, also one
+  of 256 columns and more and one without `customWidth`, which Excel
+  counts all the same (`ColWidth::custom`, `zcel_io/tests/col_widths.rs`);
+  offsets of drawings are pixels into their column and no share of 64; and
+  pages take the sheet's standard width. Left: rows
+  (35 pixels at 175% where Excel has 34; the default height is kept in
+  the book in points, so rounding it by the screen must first be kept
+  apart from what is saved); hashes at 100% to 150% where the text is a
+  hair wider than its column, as zcel's digits are not whole pixels; and
+  a measurement of Excel at any scale but 175%.
 - **M** C2. Turned and stacked text on the grid. Excel draws it turned,
   spills it over borders at an angle, and grows the row to fit. zcel draws
   it level, though its PDF pages turn it, and does not grow the row, so
@@ -9295,13 +9419,19 @@ Exit: hands trained on Excel do not stop.
   List and Define Name in the context menu. The commands behind them
   exist. Test: each choice gives what its command gives. Files:
   `zcel/src/workbook/clipboard.rs`, the drag code, the context menu.
-- **S** D5. Formulas corrected. Excel closes `=SUM(A2` by itself (seen,
-  over COM too) and, by its documentation, offers a correction for
-  others (`==1+1`, `=SUM(1,2))`). zcel stays in the entry with an
-  error. Needs: the closing brackets added when that alone makes the
-  formula good; the offer for the known slips. Test: a list of slips,
-  with what Excel makes of each. Files: `zcel_core/src/formula/` (a new
-  `mend.rs`), `zcel/src/state.rs`.
+- **S** ~~D5. Formulas corrected. Excel closes `=SUM(A2` by itself and
+  offers a correction for others (`==1+1`, `=SUM(1,2))`). zcel stays in
+  the entry with an error.~~ Done 2026-12-27:
+  `zcel_core/src/formula/mend.rs` closes brackets and quotes when that
+  alone makes the formula good, and for the known slips a question offers
+  the correction; No goes back to the entry. The results are Excel's for
+  44 of the slips in `tools/oracle/windows/slips-cases.txt`, tests in
+  `mend.rs` and by keys in `zcel/src/workbook/entry_tests.rs`. Alerts are
+  off where Excel was watched, so which corrections it asks about first is
+  by its documentation. Left: the slips listed in `docs/limitations.md`.
+  Reviewed the same day: brackets typed into a text left open
+  (`=COUNTIF(A1:A3,">1)`) were taken into it without a word, and are now
+  asked about, as is every other closing Excel does not make just so.
 - **M** D6. Options people look for: the default font and size, sheets in
   a new book, default folder and format, direction after Enter, fixed
   decimals, separators. zcel's Options has General, Formulas, Proofing,
@@ -9381,7 +9511,7 @@ dialog to do what Excel does in one.
 
 ### 0.5-F. Reach
 
-- **S** F1. A tool that pictures zcel. Nobody on the team sees most
+- **S** ~~F1. A tool that pictures zcel. Nobody on the team sees most
   dialogs drawn. The survey's scratch driver worked: a build with GPUI's
   `test-support`, `Window::render_to_image`, a script of actions, on the
   private desktop of `tools/excel_equation/rundesk.ps1`. Needs: a cargo
@@ -9391,7 +9521,20 @@ dialog to do what Excel does in one.
   only in a private folder: pictures show paths and the user's name and
   are not committed. Test: the tool refuses any other desktop. Files:
   `Cargo.toml`, `zcel/src/main.rs`, `tools/zcel_shots/`. Do it first:
-  every item with a dialog can then be looked at.
+  every item with a dialog can then be looked at.~~ Done
+  2026-12-27: `tools/zcel_shots/shots.ps1` with its page, over
+  `zcel/src/workbook/shots.rs` and `shots/desk.rs` behind the cargo
+  feature `shots`. A script of steps drives the window, with a zcel
+  started afresh for each part, and chooses the book, the theme, the
+  scale (100% to 400%, whatever the screen has) and the size. The build
+  refuses every desktop but one of `rundesk.ps1`'s that is not on the
+  screen, before it opens anything, and does not compile for a release.
+  It can reach neither the clipboard, which private desktops share with
+  the user's, nor another program, and Insert > Screenshot finds windows
+  drawn for it there. Pictures are refused a folder in a repository. The
+  release's dependencies are the same crates with the same features;
+  `Cargo.lock` gained two optional edges between crates it had. Held by
+  the tests of `workbook/shots.rs` and `shots/desk.rs`.
 - **S** F2. Pinch to zoom. `docs/limitations.md` says it waits on GPUI,
   but `gpui-pre-windows` 0.3.12 sends pinches from a touchpad and `on_pinch`
   exists. Test: a pinch event in a window test, by hand once. Files: the

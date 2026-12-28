@@ -7,6 +7,7 @@
 //! replaces the target's rules with the copied cells' rules, and filling
 //! copies the source's rules along with its cells.
 
+use zcel_core::formula::Mended;
 use zcel_core::{
     CellRange, CellRef, DataValidation, ErrorStyle, SheetId, ValidationSnapshot,
     validation::{ValidationKind, formula_from_entry},
@@ -43,14 +44,22 @@ pub(super) enum Resume {
     Tab(bool),
     /// Moving to (or extending the selection to) a cell.
     Select(CellRef, bool),
+    /// Ctrl+Enter, into all of the selection.
+    All,
+    /// Ctrl+Shift+Enter.
+    Array,
 }
 
-/// An entry that breaks its cell's rule, waiting for the user's answer.
+/// An entry that breaks its cell's rule, or a formula with a mistake that
+/// can be put right, waiting for the user's answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationAlert {
     pub style: ErrorStyle,
     pub title: String,
     pub message: String,
+    /// The formula offered in place of the one typed, in the language
+    /// formulas are typed in.
+    mended: Option<String>,
     resume: Resume,
 }
 
@@ -68,6 +77,12 @@ pub enum AlertChoice {
 impl ValidationAlert {
     /// The alert's headline and the text under it.
     pub fn text(&self) -> (String, Option<String>) {
+        if let Some(mended) = &self.mended {
+            return (
+                "There is a mistake in the formula. Enter this instead?".to_owned(),
+                Some(mended.clone()),
+            );
+        }
         let message = if self.message.trim().is_empty() {
             DEFAULT_MESSAGE
         } else {
@@ -89,6 +104,9 @@ impl ValidationAlert {
 
     /// The buttons to offer, in order, with what each one means.
     pub fn buttons(&self) -> &'static [(&'static str, AlertChoice)] {
+        if self.mended.is_some() {
+            return &[("Yes", AlertChoice::Accept), ("No", AlertChoice::Retry)];
+        }
         match self.style {
             ErrorStyle::Stop => &[
                 ("Retry", AlertChoice::Retry),
@@ -102,6 +120,17 @@ impl ValidationAlert {
             ErrorStyle::Information => {
                 &[("OK", AlertChoice::Accept), ("Cancel", AlertChoice::Cancel)]
             }
+        }
+    }
+}
+
+impl ValidationAlert {
+    /// What closing the alert without a button means: a formula offered a
+    /// correction is not lost by it.
+    pub fn dismissed(&self) -> AlertChoice {
+        match self.mended {
+            Some(_) => AlertChoice::Retry,
+            None => AlertChoice::Cancel,
         }
     }
 }
@@ -134,12 +163,44 @@ impl GridState {
                     style: rule.error_style,
                     title: rule.error_title,
                     message: rule.error_message,
+                    mended: None,
                     resume: Resume::Stay,
                 });
                 false
             }
             _ => true,
         }
+    }
+
+    /// The formula to enter for `text`: with its brackets closed when that
+    /// is all it lacks. `None` when it cannot be entered as it is: it is
+    /// then being edited again, with the reason given, or with the alert
+    /// raised when there is a correction to offer.
+    pub(super) fn mended_entry(&mut self, text: String) -> Option<String> {
+        let refused = text
+            .strip_prefix('=')
+            // A lone `=` is text.
+            .filter(|src| !src.is_empty())
+            .and_then(|src| Some((src, self.book.check_formula(src).err()?)));
+        let Some((src, why)) = refused else {
+            return Some(text);
+        };
+        match self.book.mend_formula(src) {
+            Some(Mended::Closed(whole)) => return Some(format!("={whole}")),
+            Some(Mended::Offered(whole)) => {
+                let shown = self.shown_input(&format!("={whole}")).into_owned();
+                self.validating.alert = Some(ValidationAlert {
+                    style: ErrorStyle::Warning,
+                    title: String::new(),
+                    message: String::new(),
+                    mended: Some(shown),
+                    resume: Resume::Stay,
+                });
+            }
+            None => {}
+        }
+        self.refuse_typed(&why.to_string());
+        None
     }
 
     /// Notes what a refused commit was for, so keeping the entry finishes it.
@@ -163,10 +224,20 @@ impl GridState {
         };
         match choice {
             AlertChoice::Accept => {
-                let Some(text) = self.entry_input() else {
-                    return;
-                };
-                self.validating.accepted = Some((self.sheet, self.active, text));
+                if let (Some(mended), Some(e)) = (alert.mended, &mut self.editor) {
+                    let end = mended.len();
+                    e.buffer.rewrite(mended, end);
+                } else {
+                    let Some(text) = self.entered_input() else {
+                        return;
+                    };
+                    // The rule was asked of the formula with its brackets
+                    // closed.
+                    let Some(text) = self.mended_entry(text) else {
+                        return;
+                    };
+                    self.validating.accepted = Some((self.sheet, self.active, text));
+                }
                 match alert.resume {
                     Resume::Stay => {
                         self.commit();
@@ -174,6 +245,8 @@ impl GridState {
                     Resume::Confirm(forward) => self.confirm(forward),
                     Resume::Tab(forward) => self.tab(forward),
                     Resume::Select(cell, extend) => self.select(cell, extend),
+                    Resume::All => self.confirm_all(),
+                    Resume::Array => self.confirm_array(),
                 }
                 self.validating.accepted = None;
             }
@@ -394,11 +467,15 @@ impl GridState {
     /// Enters a value chosen from the active cell's dropdown, as one
     /// undoable step.
     pub fn pick_choice(&mut self, value: &str) {
-        if self.editor.is_some() || self.input(self.active).as_deref() == Some(value) {
+        let (sheet, at) = (self.sheet, self.active);
+        let input = self.book.placed_into(sheet, at, value);
+        if self.editor.is_some()
+            || self.input(at).as_deref() == Some(value) && self.book.holds_entry(sheet, at, value)
+        {
             return;
         }
         self.clip = None;
-        self.apply(vec![(self.sheet, self.active, value.to_owned())]);
+        self.apply_inputs_with(vec![(sheet, at, input)], None);
     }
 
     pub fn circles_shown(&self) -> bool {

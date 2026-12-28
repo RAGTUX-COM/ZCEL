@@ -1113,7 +1113,7 @@ impl GridState {
             if let Some(text) = text {
                 let text = text.strip_suffix('\n').unwrap_or(text);
                 let text = text.strip_suffix('\r').unwrap_or(text);
-                editor.buffer.insert(&text.replace("\r\n", "\n"));
+                editor.buffer.paste(&text.replace("\r\n", "\n"));
                 editor.point = None;
             }
             return Ok(None);
@@ -1517,6 +1517,9 @@ impl GridState {
             .collect();
         let shown: HashMap<CellRef, &CellValue> =
             clip.shown.iter().map(|(at, v)| (*at, v)).collect();
+        // Text from another program is read by the cell it lands in; cells
+        // copied bring what they hold.
+        let from_text = clip.sheet.is_none() && clip.formats.is_none();
         let mut edits = Vec::new();
         for origin in origins {
             for from_row in clip.source.start.row..=clip.source.end.row {
@@ -1588,6 +1591,7 @@ impl GridState {
                         _ => (*input).to_owned(),
                     };
                     let input = match special.operation {
+                        Operation::None if from_text => self.book.placed_into(sheet, to, &input),
                         Operation::None => {
                             let value = shown.get(&from).copied();
                             self.book.copied_input(input, value)

@@ -28,6 +28,8 @@ impl Key {
 }
 
 struct Entry {
+    /// Its place among all there are, those deleted too.
+    n: u32,
     name: String,
     text: Lettering,
     key: Key,
@@ -47,6 +49,7 @@ fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
         return surface::bands(chart, data)
             .into_iter()
             .map(|(name, color)| Entry {
+                n: 0,
                 name,
                 text: chart.look().legend,
                 // The wires of a sheet in depth have keys that are lines
@@ -69,6 +72,7 @@ fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
         };
         (0..series.values.len())
             .map(|i| Entry {
+                n: 0,
                 text: chart.look().legend,
                 name: series
                     .categories
@@ -84,6 +88,7 @@ fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
         plots
             .flat_map(|(plot, series)| {
                 plot.series.iter().zip(series).map(|(s, d)| Entry {
+                    n: 0,
                     text: chart.look().legend,
                     name: d.name.clone(),
                     key: key(chart, plot, s),
@@ -107,6 +112,7 @@ fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
                         None => Some(Stroke::new(decor::trend_color(chart, p, n, trend), 2.)),
                     };
                     out.push(Entry {
+                        n: 0,
                         text: chart.look().legend,
                         name: decor::trend_name(trend, &d.name),
                         key: Key::Line(
@@ -125,6 +131,7 @@ fn entries(chart: &Chart, data: &ChartData) -> Vec<Entry> {
 }
 
 /// What an entry of the legend is the key of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Owner {
     /// A series, by its index in the file.
     Series(u32),
@@ -157,6 +164,34 @@ pub(super) fn owner(chart: &Chart, n: usize) -> Option<Owner> {
         (0..shown as u32).map(|k| Owner::Trendline(s.index, k))
     });
     trends.into_iter().nth(n - count)
+}
+
+impl Chart {
+    /// Does `change`, after which the entries deleted from the legend are
+    /// still those of the same series and trendlines, wherever they are now.
+    pub(super) fn keeping_entries<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
+        if self.legend_hidden.is_empty() {
+            return change(self);
+        }
+        let is_of = |o: &Option<Owner>| matches!(o, Some(Owner::Series(_) | Owner::Trendline(..)));
+        let gone: Vec<Option<Owner>> = self
+            .legend_hidden
+            .iter()
+            .map(|n| owner(self, *n as usize))
+            .collect();
+        let done = change(self);
+        if !gone.iter().all(is_of) {
+            return done;
+        }
+        let count = self.all_series().count();
+        let trends: usize = self.all_series().map(|s| s.detail.trendlines.len()).sum();
+        let hidden = (0..count + trends).filter(|n| {
+            let now = owner(self, *n);
+            is_of(&now) && gone.contains(&now)
+        });
+        self.legend_hidden = hidden.map(|n| n as u32).collect();
+        done
+    }
 }
 
 fn key(chart: &Chart, plot: &Plot, series: &super::Series) -> Key {
@@ -229,11 +264,14 @@ pub(super) fn draw(
         return placed;
     };
     let mut entries = entries(chart, data);
+    let all = entries.len();
+    for (n, entry) in entries.iter_mut().enumerate() {
+        entry.n = n as u32;
+        entry.text = chart.entry_text(entry.n);
+    }
+    entries.retain(|e| chart.legend_hidden.binary_search(&e.n).is_err());
     if entries.is_empty() {
         return placed;
-    }
-    for (n, entry) in entries.iter_mut().enumerate() {
-        entry.text = chart.entry_text(n as u32);
     }
     // The buttons of a PivotChart's fields stand over the entries.
     let buttons = data.buttons.as_ref().filter(|b| !b.legend.is_empty());
@@ -260,7 +298,6 @@ pub(super) fn draw(
         .collect();
     let widest = widths.iter().copied().fold(0., f32::max);
     let side = matches!(pos, LegendPos::Left | LegendPos::Right);
-    let mut turned = false;
     // In the order the series lie: from the top of a pile beside it, and
     // the last of bars side by side first.
     if let [
@@ -275,7 +312,7 @@ pub(super) fn draw(
             ..
         },
     ] = chart.plots.as_slice()
-        && series.len() == entries.len()
+        && series.len() == all
         && series.len() > 1
         && match grouping {
             Grouping::Standard => *horizontal,
@@ -283,7 +320,6 @@ pub(super) fn draw(
         }
     {
         entries.reverse();
-        turned = true;
     }
     // Where each entry starts and the middle of its line.
     let mut places: Vec<(f32, f32)> = Vec::new();
@@ -379,17 +415,17 @@ pub(super) fn draw(
     }
     look::paint_rect(frame, &look.legend_box, ground, marks);
     parts::note_box(Part::Legend, frame);
-    for (i, (entry, (x, middle))) in entries.iter().zip(places).enumerate() {
-        // As the legend lists them, whichever way they are drawn.
-        let n = if turned { entries.len() - 1 - i } else { i };
+    for (entry, (x, middle)) in entries.iter().zip(places) {
         let wide = key_width(&entry.key) + entry.text.width(&entry.name, measure);
         let place = (x - 2., middle - pitch / 2. + 1., wide + 4., pitch - 2.);
-        parts::note_box(Part::LegendEntry(n as u32), place);
+        // As the legend lists them, whichever way they are drawn.
+        parts::note_box(Part::LegendEntry(entry.n), place);
         match &entry.key {
             Key::None => {}
             Key::Box(surface) => {
                 let surface = Surface {
                     shadow: None,
+                    glow: None,
                     // A line that only parts slices is not seen.
                     line: surface
                         .line

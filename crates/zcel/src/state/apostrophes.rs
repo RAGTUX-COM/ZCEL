@@ -119,3 +119,46 @@ fn entering_a_cell_again_is_typing_what_it_shows() {
     assert!(s.commit());
     assert_eq!(shown(&s, &["B1"]), ["'word"]);
 }
+
+/// A cell formatted as Text needs no apostrophe, and gets a mark only for
+/// one that was typed; given another format, what it shows is read again.
+#[test]
+fn text_cells_are_marked_only_by_an_apostrophe_typed() {
+    let mut s = GridState::new(Book::new());
+    let (sheet, cells) = (s.sheet, CellRange::new(at("A1"), at("C3")));
+    let text = zcel_core::NumberFormat::new("@");
+    s.book.set_format(sheet, cells, text);
+    for (cell, typed) in [("A1", "007"), ("A2", "'007"), ("A3", "=1+1")] {
+        pick(&mut s, cell);
+        s.type_text(typed);
+        assert!(s.commit());
+        assert_eq!(shown(&s, &[cell]), [typed]);
+        assert_eq!(s.book.is_quoted(sheet, at(cell)), typed.starts_with('\''));
+        // Entered again as it is, nothing changes.
+        let undo = s.undo.len();
+        s.begin_edit();
+        assert!(s.commit());
+        assert_eq!(s.undo.len(), undo, "{typed}");
+    }
+    pick(&mut s, "B1:B2");
+    s.type_text("1-2");
+    s.confirm_all();
+    assert_eq!(shown(&s, &["B1", "B2"]), ["1-2", "1-2"]);
+    assert!(!s.book.is_quoted(sheet, at("B2")));
+    let undo = s.undo.len();
+    s.type_text("1-2");
+    s.confirm_all();
+    assert_eq!(s.undo.len(), undo, "the cells hold it");
+    s.type_text("'1-2");
+    s.confirm_all();
+    assert!(s.book.is_quoted(sheet, at("B2")));
+
+    let general = zcel_core::NumberFormat::new("General");
+    s.book.set_format(sheet, cells, general);
+    for (cell, now) in [("A1", "7"), ("A2", "'007")] {
+        pick(&mut s, cell);
+        s.begin_edit();
+        assert!(s.commit());
+        assert_eq!(shown(&s, &[cell]), [now]);
+    }
+}

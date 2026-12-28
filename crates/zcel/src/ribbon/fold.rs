@@ -436,14 +436,15 @@ pub fn layout_group(
                         place(&mut out, c, control, x, *y, w, metrics);
                         widest = widest.max(w);
                     }
-                    // Spin boxes over each other end at one edge.
-                    let spins = column.iter().all(|c| match c {
-                        Cell::Labeled(name) => {
-                            matches!(named(group, name).1.kind, Kind::Spin { .. })
-                        }
+                    // Fields over each other end at one edge.
+                    let fields = column.iter().all(|c| match c {
+                        Cell::Labeled(name) => matches!(
+                            named(group, name).1.kind,
+                            Kind::Combo { .. } | Kind::Spin { .. }
+                        ),
                         _ => false,
                     });
-                    if spins {
+                    if fields {
                         let first = out.controls.len() - column.len();
                         for placed in &mut out.controls[first..] {
                             placed.rect.w = widest;

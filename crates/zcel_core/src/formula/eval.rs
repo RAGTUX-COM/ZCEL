@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::{BinaryOp, Expr, UnaryOp, functions};
@@ -37,6 +38,7 @@ mod lambda;
 mod list_criteria;
 mod math;
 mod matrix;
+mod meter;
 mod pivot;
 mod ranges;
 mod reference;
@@ -53,12 +55,13 @@ pub(crate) use equal_counts::EqualCounts;
 pub(crate) use ets::Laid;
 pub use index::LookupCache;
 pub(crate) use list_criteria::{ListCriteria, list_headings};
+pub(crate) use meter::{Room, STACK, Spent, is_out, spend, with_stack, within};
 pub use pivot::{
     PivotBody, pivot_data_at, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,
 };
 
 /// Read access to cell values during evaluation.
-pub trait CellSource {
+pub trait CellSource: Sync {
     fn value(&self, sheet: SheetId, at: CellRef) -> Option<&CellValue>;
 
     /// Calls `f` for each non-empty cell in `range` and its position, in
@@ -274,6 +277,9 @@ pub struct Evaluation {
     /// (the season FORECAST.ETS finds by itself, at times), where it has
     /// `#N/A`.
     pub declined: bool,
+    /// Whether it took more than it may, so that nothing it gives counts
+    /// (see `eval/meter.rs`).
+    pub unfinished: bool,
     /// References worked out while evaluating, by OFFSET, INDIRECT and
     /// spill references, which the formula's text does not show.
     pub reads: Vec<(SheetId, CellRange)>,
@@ -287,12 +293,15 @@ pub struct Spilled {
     pub values: Vec<CellValue>,
 }
 
-/// How many names deep a name may refer to other names. Deeper than this
-/// is taken to be a name that (indirectly) refers to itself.
-const MAX_NAME_DEPTH: u8 = 32;
+/// How many names deep a name may refer to other names; deeper is `#NUM!`.
+/// Excel follows a thousand and more.
+pub(crate) const MAX_NAME_DEPTH: u16 = 2048;
 /// The most areas a reference has. A few unions with only a space between
 /// them, or names of unions of names, make any number of them.
 const MOST_AREAS: usize = 1 << 20;
+/// The most references a formula works out as it runs, each of which the
+/// recalculation keeps.
+const MOST_READS: usize = 1 << 20;
 
 /// Longest text a cell can hold, as in other spreadsheets.
 const MAX_TEXT: usize = 32_767;
@@ -411,7 +420,13 @@ impl Value {
 /// as `0`, like a reference to an empty cell.
 /// Unqualified references read from `sheet`, the formula's own sheet.
 pub fn evaluate(expr: &Expr, cells: &dyn CellSource, sheet: SheetId) -> CellValue {
-    Eval::new(cells, sheet, None).run(expr).value
+    evaluated(|| Eval::new(cells, sheet, None).run(expr)).value
+}
+
+/// Gives a formula that is evaluated by itself room of its own, and one
+/// evaluated inside another that one's.
+fn evaluated(work: impl Fn() -> Evaluation + Sync) -> Evaluation {
+    within(Room::default(), work).0
 }
 
 /// The cells a definition on `sheet` stands for, area by area: those it
@@ -422,9 +437,12 @@ pub(crate) fn evaluate_areas(
     cells: &dyn CellSource,
     sheet: SheetId,
 ) -> Option<Vec<(SheetId, CellRange)>> {
-    let eval = Eval::new(cells, sheet, Some(CellRef::new(0, 0)));
-    let found = eval.arg(expr);
-    eval.areas(found).ok()
+    let work = || {
+        let eval = Eval::new(cells, sheet, Some(CellRef::new(0, 0)));
+        let found = eval.arg(expr);
+        eval.areas(found).ok()
+    };
+    within(Room::default(), work).0
 }
 
 /// Evaluates the formula in cell `at` of `sheet`: ROW() and COLUMN()
@@ -435,7 +453,7 @@ pub fn evaluate_cell(
     sheet: SheetId,
     at: CellRef,
 ) -> Evaluation {
-    Eval::new(cells, sheet, Some(at)).run(expr)
+    evaluated(|| Eval::new(cells, sheet, Some(at)).run(expr))
 }
 
 /// Evaluates the copy in cell `at` of `sheet` of a shared formula,
@@ -448,11 +466,13 @@ pub fn evaluate_copy(
     sheet: SheetId,
     at: CellRef,
 ) -> Evaluation {
-    let mut eval = Eval::new(cells, sheet, Some(at));
-    if (rows, cols) != (0, 0) {
-        eval.moved = Some(tree.moved(rows, cols));
-    }
-    eval.run(tree.expr())
+    evaluated(|| {
+        let mut eval = Eval::new(cells, sheet, Some(at));
+        if (rows, cols) != (0, 0) {
+            eval.moved = Some(tree.moved(rows, cols));
+        }
+        eval.run(tree.expr())
+    })
 }
 
 /// An argument [`call_function`] gives a function.
@@ -548,7 +568,20 @@ struct Eval<'a> {
     /// The formula's own cell, when it is in one.
     origin: Option<CellRef>,
     /// How many defined names are being evaluated inside one another.
-    depth: Cell<u8>,
+    depth: Cell<u16>,
+    /// What the names met so far stand for here, by the sheet they are
+    /// read on and in lower case: a name that uses another twice would
+    /// else be worked out twice as often as that one, and so on.
+    known: RefCell<HashMap<(SheetId, String), Known>>,
+    /// Whether a random number was drawn. A name that draws one is worked
+    /// out at every use, as in Excel: with `r` for `RAND()`, `r-r` is
+    /// not 0.
+    drawn: Cell<bool>,
+    /// Whether a name was met while it was being worked out, so that what
+    /// was found on the way rests on where the circle was entered.
+    looped: Cell<bool>,
+    /// The last regular expression used, which a column of texts shares.
+    regex: RefCell<Option<regex::Compiled>>,
     volatile: Cell<bool>,
     /// See [`Evaluation::declined`].
     declined: Cell<bool>,
@@ -564,6 +597,14 @@ struct Eval<'a> {
     /// For a copy evaluated from a shared tree, where the tree's
     /// references point in the copy.
     moved: Option<super::shared::Moved<'a>>,
+}
+
+/// A defined name met while evaluating.
+enum Known {
+    /// It is being worked out.
+    Working,
+    /// What it stands for.
+    As(Arg),
 }
 
 /// A name bound by LET or by a LAMBDA call.
@@ -582,6 +623,10 @@ impl<'a> Eval<'a> {
             sheet: Cell::new(sheet),
             origin,
             depth: Cell::new(0),
+            known: RefCell::default(),
+            drawn: Cell::new(false),
+            looped: Cell::new(false),
+            regex: RefCell::default(),
             volatile: Cell::new(false),
             declined: Cell::new(false),
             arrays: Cell::new(false),
@@ -632,6 +677,12 @@ impl<'a> Eval<'a> {
             }
             _ => self.value(expr),
         };
+        // Whatever was made of it on the way, as with IFERROR.
+        let unfinished = is_out();
+        let result = match unfinished {
+            true => Value::Error(CellError::Num),
+            false => result,
+        };
         let spill = match &result {
             Value::Array(a) => Some(Spilled {
                 rows: a.rows(),
@@ -649,6 +700,7 @@ impl<'a> Eval<'a> {
             arrays: self.arrays.get(),
             volatile: self.volatile.get(),
             declined: self.declined.get(),
+            unfinished,
             reads,
         }
     }
@@ -666,17 +718,21 @@ impl Eval<'_> {
         self.cells.date_system().from_1900(serial)
     }
 
-    /// Runs `f` on what `name` stands for. Unqualified references in it read
-    /// from the formula's own sheet. A name that does not exist gives
-    /// `#NAME?`, and one that refers to itself `#CIRC!`.
     /// What a LET call bound `name` to, if one did.
     fn local(&self, name: &str) -> Option<Arg> {
-        self.locals
-            .borrow()
+        let locals = self.locals.borrow();
+        let at = locals
             .iter()
-            .rev()
-            .find(|l| l.name.eq_ignore_ascii_case(name))
-            .map(|l| l.arg.clone())
+            .rposition(|l| l.name.eq_ignore_ascii_case(name));
+        let passed = locals.len() - at.unwrap_or(0);
+        let found = at.map(|i| &locals[i].arg);
+        let text = match found {
+            Some(Arg::Value(Value::Text(t))) => t.len(),
+            Some(Arg::Union(areas)) => 16 * areas.len(),
+            _ => 0,
+        };
+        spend((passed / 4 + text / 16) as u64);
+        found.cloned()
     }
 
     /// Whether `name` is a LAMBDA parameter the caller left out.
@@ -691,40 +747,72 @@ impl Eval<'_> {
 
     /// A name that is neither local nor defined: a built-in function
     /// passed by name, `MAP(A1:A3, SQRT)`, or else `#NAME?`.
-    fn unbound_name<T>(
-        &self,
-        name: &str,
-        f: impl FnOnce(&Expr) -> T,
-        error: fn(CellError) -> T,
-        value: fn(Value) -> T,
-    ) -> T {
-        let upper = name.to_ascii_uppercase();
-        if self
-            .cells
-            .name(self.sheet.get(), name, self.origin)
-            .is_none()
-            && functions::is_function(&upper)
-            && !matches!(upper.as_str(), "TRUE" | "FALSE")
-        {
-            return value(Value::Lambda(Rc::new(Lambda::builtin(upper))));
+    fn unbound_name(&self, name: &str) -> Arg {
+        match self.named(name) {
+            Arg::Value(Value::Error(CellError::Name)) => {}
+            found => return found,
         }
-        self.named(name, f, error)
+        let upper = name.to_ascii_uppercase();
+        if functions::is_function(&upper)
+            && !matches!(upper.as_str(), "TRUE" | "FALSE")
+            && self
+                .cells
+                .name(self.sheet.get(), name, self.origin)
+                .is_none()
+        {
+            return Arg::Value(Value::Lambda(Rc::new(Lambda::builtin(upper))));
+        }
+        Arg::Value(Value::Error(CellError::Name))
     }
 
-    fn named<T>(&self, name: &str, f: impl FnOnce(&Expr) -> T, error: fn(CellError) -> T) -> T {
+    /// What the defined name `name` stands for. Unqualified references in
+    /// it read from the formula's own sheet. A name that does not exist
+    /// gives `#NAME?`, and one that refers to itself `#CIRC!`.
+    fn named(&self, name: &str) -> Arg {
+        let error = |e| Arg::Value(Value::Error(e));
+        let key = (self.sheet.get(), name.to_lowercase());
+        match self.known.borrow().get(&key) {
+            Some(Known::As(found)) => {
+                match found {
+                    Arg::Union(areas) => spend(16 * areas.len() as u64),
+                    Arg::Value(Value::Text(t)) => spend(t.len() as u64 / 16),
+                    _ => true,
+                };
+                return found.clone();
+            }
+            Some(Known::Working) => {
+                self.looped.set(true);
+                return error(CellError::Circular);
+            }
+            None => {}
+        }
         let Some(definition) = self.cells.name(self.sheet.get(), name, self.origin) else {
             return error(CellError::Name);
         };
         let depth = self.depth.get();
         if depth >= MAX_NAME_DEPTH {
-            return error(CellError::Circular);
+            // Met less deep it is something else, so none of the names
+            // on the way here may be kept.
+            self.looped.set(true);
+            return error(CellError::Num);
         }
+        spend(256);
         self.depth.set(depth + 1);
+        self.known.borrow_mut().insert(key.clone(), Known::Working);
+        let (drawn, looped) = (self.drawn.replace(false), self.looped.replace(false));
         // A definition sees no LET or LAMBDA locals of the formula using it.
         let locals = self.locals.replace(Vec::new());
-        let out = f(&definition);
+        let out = self.arg(&definition);
         self.locals.replace(locals);
         self.depth.set(depth);
+        if self.drawn.get() || self.looped.get() {
+            self.known.borrow_mut().remove(&key);
+        } else {
+            let found = Known::As(out.clone());
+            self.known.borrow_mut().insert(key, found);
+        }
+        self.drawn.set(drawn || self.drawn.get());
+        self.looped.set(looped || self.looped.get());
         out
     }
 
@@ -740,6 +828,9 @@ impl Eval<'_> {
     /// The value of an expression; an array for one that computes several,
     /// such as a multi-cell range.
     fn value(&self, expr: &Expr) -> Value {
+        if !meter::part() {
+            return Value::Error(CellError::Num);
+        }
         let v = match expr {
             Expr::Number(n) => Value::Number(*n),
             Expr::Text(s) => Value::Text(s.clone()),
@@ -768,9 +859,9 @@ impl Eval<'_> {
             Expr::SheetSpan(..) | Expr::Union(_) | Expr::Intersect(..) | Expr::RangeOf(..) => {
                 self.deref(self.arg(expr))
             }
-            Expr::SheetName(sheet, name) => self.on_sheet(*sheet, |this| {
-                this.named(name, |e| this.value(e), Value::Error)
-            }),
+            Expr::SheetName(sheet, name) => {
+                self.on_sheet(*sheet, |this| this.deref(this.named(name)))
+            }
             Expr::Array(rows) => {
                 let cols = rows[0].len() as u32;
                 let items: Vec<Value> = rows.iter().flatten().map(|e| self.value(e)).collect();
@@ -778,7 +869,7 @@ impl Eval<'_> {
             }
             Expr::Name(name) => match self.local(name) {
                 Some(arg) => self.deref(arg),
-                None => self.unbound_name(name, |e| self.value(e), Value::Error, |v| v),
+                None => self.deref(self.unbound_name(name)),
             },
             Expr::Apply(callee, args) => self.deref(self.apply_expr(callee, args)),
             Expr::Optional(_) => Value::Error(CellError::Value),
@@ -803,8 +894,12 @@ impl Eval<'_> {
             }
             Expr::Call(name, args) => self.call(name, args).into(),
         };
-        if matches!(v, Value::Array(_)) {
-            self.arrays.set(true);
+        match &v {
+            Value::Array(_) => self.arrays.set(true),
+            Value::Text(t) => {
+                spend(t.len() as u64 / 16);
+            }
+            _ => {}
         }
         v
     }
@@ -868,7 +963,7 @@ impl Eval<'_> {
         let sheet = sheet.unwrap_or(self.sheet.get());
         match self.cells.spill_range(sheet, at) {
             Some(range) => {
-                self.reads.borrow_mut().push((sheet, range));
+                self.note_read(sheet, range);
                 Ok((sheet, range))
             }
             None => match self.cells.value(sheet, at) {
@@ -878,11 +973,33 @@ impl Eval<'_> {
         }
     }
 
+    /// Notes a reference worked out at run time, which the recalculation
+    /// needs to know the formula reads.
+    fn note_read(&self, sheet: SheetId, range: CellRange) {
+        let mut reads = self.reads.borrow_mut();
+        reads.push((sheet, range));
+        if reads.len() > 2 * MOST_READS {
+            let last = reads.pop();
+            reads.sort_unstable_by_key(|(s, r)| (*s, r.start, r.end));
+            reads.dedup();
+            // Too many to keep: the formula has had its room.
+            if reads.len() > MOST_READS {
+                spend(u64::MAX);
+                reads.clear();
+            }
+            reads.extend(last);
+        }
+    }
+
     fn unary(&self, op: UnaryOp, v: &Value) -> Result<Value> {
+        // A plus before a value changes nothing, not even text: `=+A1`.
+        if op == UnaryOp::Plus {
+            return v.clone().check();
+        }
         let n = v.to_number()?;
         Ok(match op {
             UnaryOp::Neg => Value::number(-n),
-            UnaryOp::Plus => Value::number(n),
+            UnaryOp::Plus => unreachable!("answered above"),
             UnaryOp::Percent => Value::number(n / 100.),
         })
     }
@@ -913,7 +1030,17 @@ impl Eval<'_> {
                 }
             }),
             BinaryOp::Pow => arith(power),
-            BinaryOp::Concat => Ok(Value::Text(l.to_text()? + &r.to_text()?)),
+            // Excel cuts what is joined with `&` where a cell's text ends,
+            // where its functions give an error.
+            BinaryOp::Concat => {
+                let mut text = l.to_text()? + &r.to_text()?;
+                if text.len() > MAX_TEXT
+                    && let Some((end, _)) = text.char_indices().nth(MAX_TEXT)
+                {
+                    text.truncate(end);
+                }
+                Ok(Value::Text(text))
+            }
             BinaryOp::Eq => cmp(Ordering::is_eq),
             BinaryOp::Ne => cmp(Ordering::is_ne),
             BinaryOp::Lt => cmp(Ordering::is_lt),
@@ -927,6 +1054,9 @@ impl Eval<'_> {
     /// written ones, names standing for them, and the references OFFSET,
     /// INDIRECT, INDEX, CHOOSE and IF return.
     fn arg(&self, expr: &Expr) -> Arg {
+        if !meter::part() {
+            return Arg::Value(Value::Error(CellError::Num));
+        }
         match expr {
             Expr::Ref(at) => match self.placed(expr, *at) {
                 Ok(at) => Arg::Range(self.sheet.get(), CellRange::single(at)),
@@ -960,16 +1090,9 @@ impl Eval<'_> {
             },
             Expr::Name(name) => match self.local(name) {
                 Some(arg) => arg,
-                None => self.unbound_name(
-                    name,
-                    |e| self.arg(e),
-                    |e| Arg::Value(Value::Error(e)),
-                    Arg::Value,
-                ),
+                None => self.unbound_name(name),
             },
-            Expr::SheetName(sheet, name) => self.on_sheet(*sheet, |this| {
-                this.named(name, |e| this.arg(e), |e| Arg::Value(Value::Error(e)))
-            }),
+            Expr::SheetName(sheet, name) => self.on_sheet(*sheet, |this| this.named(name)),
             Expr::Apply(callee, args) => self.apply_expr(callee, args),
             Expr::Structured(sref) => {
                 match self.cells.table_range(sref, self.sheet.get(), self.origin) {
@@ -1347,11 +1470,19 @@ impl Eval<'_> {
                     Some(moved) => moved.tree(&body[0]),
                     None => body[0].clone(),
                 };
+                let captured = self.locals.borrow().clone();
+                spend(8 * captured.len() as u64);
+                let held = captured.iter().map(|l| lambda::nested(&l.arg));
+                let nested = 1 + held.max().unwrap_or(0);
+                if nested > lambda::MOST_NESTED {
+                    return Err(CellError::Num);
+                }
                 return Ok(Value::Lambda(Rc::new(Lambda {
                     params,
                     body: Some(body),
-                    captured: self.locals.borrow().clone(),
+                    captured,
                     builtin: None,
+                    nested,
                 })));
             }
             "CELL" => return self.cell_info(args),
@@ -1533,6 +1664,20 @@ impl Eval<'_> {
 
     /// Applies a function to evaluated arguments.
     fn apply(&self, name: &str, args: &[Arg]) -> Result<Value> {
+        // What is read of cells is counted there, and what lookups read of
+        // arrays by them.
+        let given: usize = args
+            .iter()
+            .map(|arg| match arg {
+                Arg::Value(Value::Array(a)) if !looks_up(name) => a.values().len(),
+                Arg::Value(Value::Text(t)) => t.len() / 4,
+                Arg::Union(areas) => areas.len(),
+                _ => 0,
+            })
+            .sum();
+        if !spend(32 + 2 * given as u64) {
+            return Err(CellError::Num);
+        }
         match name {
             "VLOOKUP" | "HLOOKUP" | "XMATCH" | "MATCH" | "LOOKUP" => {
                 return self.lookup(name, args);
@@ -1984,7 +2129,13 @@ impl Eval<'_> {
                 if old.is_empty() {
                     return Ok(Value::Text(s));
                 }
+                // Made too long, it is an error, and may be too long to make.
+                let fits = |s: &str, times: usize| {
+                    let chars = |s: &str| s.chars().count();
+                    chars(s) + times * chars(&new) <= MAX_TEXT + times * chars(&old)
+                };
                 match args.get(3) {
+                    None if !fits(&s, s.matches(&old).count()) => return Err(CellError::Value),
                     None => Value::Text(s.replace(&old, &new)),
                     Some(_) => {
                         let nth = num(3)?.trunc();
@@ -1993,6 +2144,9 @@ impl Eval<'_> {
                         }
                         let mut s = s;
                         if let Some((at, _)) = s.match_indices(&old).nth(nth as usize - 1) {
+                            if !fits(&s, 1) {
+                                return Err(CellError::Value);
+                            }
                             s.replace_range(at..at + old.len(), &new);
                         }
                         Value::Text(s)
@@ -2008,7 +2162,11 @@ impl Eval<'_> {
                 let keep = start as usize - 1;
                 let head: String = s.chars().take(keep).collect();
                 let tail: String = s.chars().skip(keep.saturating_add(n as usize)).collect();
-                Value::Text(head + &text(3)? + &tail)
+                let text = head + &text(3)? + &tail;
+                if text.chars().count() > MAX_TEXT {
+                    return Err(CellError::Value);
+                }
+                Value::Text(text)
             }
             "TEXT" => {
                 let format = NumberFormat::new(text(1)?);
@@ -2078,11 +2236,18 @@ impl Eval<'_> {
                 let delimiter = text(0)?;
                 let skip_empty = self.arg_scalar(&args[1]).to_bool()?;
                 let mut parts = Vec::new();
+                let mut length = 0;
                 for arg in &Self::split_union(&args[2..]) {
                     match arg {
                         Arg::Value(Value::Array(a)) => {
                             for v in a.values() {
-                                parts.push(v.to_text()?);
+                                let part = v.to_text()?;
+                                length += part.len();
+                                // Four bytes a character at most.
+                                if length > 4 * MAX_TEXT {
+                                    return Err(CellError::Calc);
+                                }
+                                parts.push(part);
                             }
                         }
                         Arg::Value(v) => parts.push(v.to_text()?),
@@ -2104,7 +2269,7 @@ impl Eval<'_> {
                                 // Every cell joins in, empty or not, so the
                                 // text would be too long long before this.
                                 if u64::from(r.rows()) * u64::from(r.cols()) > MAX_TEXT as u64 {
-                                    return Err(CellError::Value);
+                                    return Err(CellError::Calc);
                                 }
                                 for at in (r.start.row..=r.end.row).flat_map(|row| {
                                     (r.start.col..=r.end.col).map(move |col| CellRef::new(row, col))
@@ -2122,9 +2287,13 @@ impl Eval<'_> {
                 if skip_empty {
                     parts.retain(|p| !p.is_empty());
                 }
+                let between = delimiter.len() * parts.len().saturating_sub(1);
+                if between > 4 * MAX_TEXT {
+                    return Err(CellError::Calc);
+                }
                 let joined = parts.join(&delimiter);
                 if joined.chars().count() > MAX_TEXT {
-                    return Err(CellError::Value);
+                    return Err(CellError::Calc);
                 }
                 Value::Text(joined)
             }
@@ -2144,6 +2313,9 @@ impl Eval<'_> {
                         Arg::Value(Value::Array(a)) => {
                             for v in a.values() {
                                 out += &v.to_text()?;
+                                if out.len() > 4 * MAX_TEXT {
+                                    return Err(CellError::Calc);
+                                }
                             }
                         }
                         Arg::Value(v) => out += &v.to_text()?,
@@ -2156,7 +2328,8 @@ impl Eval<'_> {
                                 CellValue::Picture(_) => {
                                     error.get_or_insert(CellError::Value);
                                 }
-                                v => out += &v.to_string(),
+                                v if out.len() <= 4 * MAX_TEXT => out += &v.to_string(),
+                                _ => {}
                             });
                             if let Some(e) = error {
                                 return Err(e);
@@ -2164,6 +2337,9 @@ impl Eval<'_> {
                         }
                         Arg::Union(_) => unreachable!("unions were split"),
                     }
+                }
+                if out.chars().count() > MAX_TEXT {
+                    return Err(CellError::Calc);
                 }
                 Value::Text(out)
             }
@@ -2178,6 +2354,15 @@ impl Eval<'_> {
             _ => return Err(CellError::Name),
         })
     }
+}
+
+/// Whether `name` searches one of its arguments, and may be done with it
+/// long before it has read it all.
+fn looks_up(name: &str) -> bool {
+    matches!(
+        name,
+        "VLOOKUP" | "HLOOKUP" | "XMATCH" | "MATCH" | "LOOKUP" | "XLOOKUP"
+    )
 }
 
 /// Whether argument `i` of `name` takes a single value, so that an array

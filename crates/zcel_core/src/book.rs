@@ -33,6 +33,7 @@ mod theme;
 #[cfg(test)]
 mod tool_cases;
 mod trace;
+mod unfinished;
 pub(crate) use rich::text_input;
 pub use statistics::{BookStatistics, SheetStatistics, StatisticLine};
 pub use styles::StyleEdit;
@@ -42,6 +43,7 @@ mod advanced_filter;
 mod arguments;
 mod auto_outline;
 mod batch;
+mod budget;
 mod calc;
 mod cell_pictures;
 mod cell_style_presets;
@@ -59,6 +61,7 @@ mod custom_views;
 mod data_table_calc;
 mod data_tables;
 mod deps;
+mod entered;
 mod error_check;
 mod error_fix;
 mod evaluate;
@@ -249,6 +252,7 @@ pub use timelines::{
     DEFAULT_TIMELINE_STYLE, TIMELINE_SIZE, Timeline, TimelineCache, TimelineChoice, TimelineLevel,
     TimelineShown, TimelineTies, timeline_days_label,
 };
+pub use unfinished::StoredValue;
 pub use validation::{ValidationRule, ValidationSnapshot};
 pub use views::{SheetView, SheetViewMode};
 
@@ -296,6 +300,10 @@ pub struct ColWidth {
     /// The width was fitted to what the column holds (`bestFit`), so a
     /// longer entry may widen it; one set by hand stays as it is.
     pub fitted: bool,
+    /// Someone gave the column its width (`customWidth`). A file can say
+    /// the width of a column without that, which it then has until the
+    /// sheet's standard width is set.
+    pub custom: bool,
 }
 
 impl ColWidth {
@@ -303,6 +311,7 @@ impl ColWidth {
         Self {
             chars,
             fitted: false,
+            custom: true,
         }
     }
 
@@ -310,6 +319,7 @@ impl ColWidth {
         Self {
             chars,
             fitted: true,
+            custom: true,
         }
     }
 }
@@ -399,7 +409,8 @@ pub enum CellInput {
     },
     /// A formula (with its `=`) copied, moved or put back along with the
     /// value it shows. Under manual calculation it goes on showing that
-    /// until it is calculated, and otherwise is as if typed.
+    /// until it is calculated, and otherwise is as if typed, but goes on
+    /// showing it when calculating does not finish it.
     Shown {
         formula: String,
         value: CellValue,
@@ -795,7 +806,7 @@ pub struct LinesUndo {
     /// The sheet's formats, styles and column widths before the edit.
     layout: Layout,
     /// Defined names before the edit moved their references.
-    names: Vec<DefinedName>,
+    names: names::Names,
     /// Every sheet's validation rules before the edit moved them.
     validations: ValidationSnapshot,
     /// Tables before the edit moved them.
@@ -868,9 +879,11 @@ pub struct Book {
     /// The runs of copies in `dependents` (see `runs.rs`).
     runs: Arc<runs::Runs>,
     /// Defined names, in the order they were defined.
-    names: Vec<DefinedName>,
+    names: names::Names,
     /// Volatile formulas and the references they resolved when they ran.
     calc: calc::Calc,
+    /// What formulas showed that were written since it last ran.
+    earlier: unfinished::Earlier,
     /// The copy data tables are worked out in, while a calculation runs
     /// (see `data_table_calc.rs`).
     tables_copy: Option<Box<Book>>,
@@ -973,8 +986,9 @@ impl Book {
             workbook_protection: None,
             dependents: deps::Readers::default(),
             runs: Arc::default(),
-            names: Vec::new(),
+            names: names::Names::default(),
             calc: calc::Calc::default(),
+            earlier: unfinished::Earlier::default(),
             tables_copy: None,
             settings: calc::CalcSettings::default(),
             ref_style: crate::RefStyle::A1,
@@ -1530,12 +1544,19 @@ impl Book {
         let Some(cell) = self.cell(Addr { sheet, at }) else {
             return text.is_empty();
         };
+        // Entered again in a cell formatted as Text, all else becomes text.
+        if self.keeps_text(sheet, at)
+            && !text.starts_with('\'')
+            && (cell.formula().is_some() || !matches!(cell.value(), CellValue::Text(_)))
+        {
+            return false;
+        }
         if cell.quoted == cell.text_is_quoted() {
             return cell.input() == text;
         }
         // Text in a cell formatted as text stays text when typed again.
         let bare = cell.text.strip_prefix('\'') == Some(text);
-        bare && self.format_at(sheet, at).is_some_and(NumberFormat::is_text)
+        bare && self.keeps_text(sheet, at)
     }
 
     pub fn is_occupied(&self, sheet: SheetId, at: CellRef) -> bool {
@@ -1594,6 +1615,22 @@ impl Book {
     pub fn check_formula(&self, src: &str) -> Result<(), FormulaError> {
         let expr = self.parse_entry(src)?;
         self.check_tables(&expr)?;
+        // `$5` reads as a name, which none can be: it was meant as an amount.
+        let mut amount = None;
+        expr.for_each_name(&mut |_, name| {
+            if name
+                .strip_prefix('$')
+                .is_some_and(|n| n.is_empty() || n.starts_with(|c: char| c.is_ascii_digit()))
+            {
+                amount.get_or_insert_with(|| name.to_owned());
+            }
+        });
+        if let Some(name) = amount {
+            return Err(FormulaError {
+                message: format!("\"{name}\" is not a name; type an amount without its $"),
+                at: src.find(&name).unwrap_or_default(),
+            });
+        }
         formula::check_references(&expr)
     }
 
@@ -1783,11 +1820,10 @@ impl Book {
         &mut self,
         edits: &[(SheetId, CellRef, String)],
     ) -> Vec<(SheetId, CellRef, CellInput)> {
-        let edits: Vec<(SheetId, CellRef, CellInput)> = edits
-            .iter()
-            .map(|(sheet, at, input)| (*sheet, *at, CellInput::Typed(input.clone())))
-            .collect();
-        self.apply_inputs(&edits)
+        // One at a time: a sorted list is millions of them.
+        let typed = |input: &String| Cow::Owned(CellInput::Typed(input.clone()));
+        let edits = edits.iter().map(|(sheet, at, i)| (*sheet, *at, typed(i)));
+        self.apply_each(edits)
     }
 
     /// Like [`Book::apply`], also taking formulas kept from a file, which is
@@ -1796,26 +1832,31 @@ impl Book {
         &mut self,
         edits: &[(SheetId, CellRef, CellInput)],
     ) -> Vec<(SheetId, CellRef, CellInput)> {
+        let edits = edits.iter();
+        self.apply_each(edits.map(|(sheet, at, i)| (*sheet, *at, Cow::Borrowed(i))))
+    }
+
+    fn apply_each<'a>(
+        &mut self,
+        edits: impl ExactSizeIterator<Item = (SheetId, CellRef, Cow<'a, CellInput>)>,
+    ) -> Vec<(SheetId, CellRef, CellInput)> {
         let mut previous = Vec::with_capacity(edits.len());
         let mut changed = Vec::with_capacity(edits.len());
         let manual = !self.settings.automatic;
         let mut waiting = HashSet::new();
         for (sheet, at, input) in edits {
-            if !self.contains_sheet(*sheet) {
+            if !self.contains_sheet(sheet) {
                 continue;
             }
-            let addr = Addr {
-                sheet: *sheet,
-                at: *at,
-            };
+            let addr = Addr { sheet, at };
             let old = self
                 .cell(addr)
                 .map_or_else(|| CellInput::Typed(String::new()), Cell::to_input);
-            previous.push((*sheet, *at, self.as_shown(addr, old)));
-            self.write_cell_input(addr, input);
+            previous.push((sheet, at, self.as_shown(addr, old)));
+            self.write_cell_input(addr, &input);
             // The last input for a cell is the one that counts.
             if manual {
-                let mut input = input;
+                let mut input = &*input;
                 while let CellInput::Quoted { input: inner, .. } = input {
                     input = inner;
                 }
@@ -1855,6 +1896,13 @@ impl Book {
     /// array that spills, for the rest of its values.
     fn as_shown(&self, addr: Addr, input: CellInput) -> CellInput {
         match input {
+            CellInput::Typed(formula)
+                if self.calc.unfinished.contains(&addr)
+                    && self.calc.spills.active_area(addr).is_none()
+                    && let Some(value) = self.cell(addr).map(Cell::value).cloned() =>
+            {
+                CellInput::Shown { formula, value }
+            }
             CellInput::Typed(text)
                 if self.calc.is_pending(addr) && self.calc.spills.active_area(addr).is_none() =>
             {
@@ -1963,6 +2011,8 @@ impl Book {
         input: &str,
     ) -> Result<Option<(Content, Option<NumberFormat>)>, FormulaError> {
         Ok(match input.strip_prefix('=') {
+            // Nothing after it: the sign itself, as in Excel.
+            Some("") => Some((Content::Value(CellValue::Text(input.to_owned())), None)),
             Some(src) => {
                 let expr = self.parse_entry(src)?;
                 self.check_tables(&expr)?;
@@ -1993,6 +2043,12 @@ impl Book {
                 if !self.settings.automatic {
                     self.set_result(addr, value.clone());
                 }
+                self.earlier.give(StoredValue {
+                    sheet: addr.sheet,
+                    at: addr.at,
+                    value: value.clone(),
+                    block: None,
+                });
             }
             CellInput::Typed(input) => self.write_input(addr, input),
             CellInput::Kept(kept) => {
@@ -2046,12 +2102,14 @@ impl Book {
         };
         match &mut content {
             Content::Formula(f) => {
+                self.earlier.wrote(addr);
                 f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);
                 let deps = f.deps.clone();
                 self.link(addr, &deps);
                 implicit = self.infer_format(addr.sheet, &f.expr);
             }
             Content::Copy(c) => {
+                self.earlier.wrote(addr);
                 if let Some(deps) = c.deps.clone() {
                     self.link(addr, &deps);
                 }
@@ -2357,20 +2415,30 @@ impl Book {
         self.appearance_changed();
     }
 
+    /// Sets the widths of many columns at once, as a file gives them.
+    pub fn put_col_widths(
+        &mut self,
+        sheet: SheetId,
+        widths: impl IntoIterator<Item = (u32, ColWidth)>,
+    ) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.col_widths.extend(widths);
+        }
+        self.appearance_changed();
+    }
+
+    /// Every column with a width, in characters, and how it came by it.
+    pub fn col_width_settings(&self, sheet: SheetId) -> impl Iterator<Item = (u32, ColWidth)> + '_ {
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(|g| g.col_widths.iter().map(|(c, w)| (*c, *w)))
+    }
+
     /// Every column with a width set, in characters.
     pub fn col_widths(&self, sheet: SheetId) -> impl Iterator<Item = (u32, f32)> + '_ {
         self.grid(sheet)
             .into_iter()
             .flat_map(|g| g.col_widths.iter().map(|(c, w)| (*c, w.chars)))
-    }
-
-    /// The columns whose width was fitted to what they hold.
-    pub fn fitted_cols(&self, sheet: SheetId) -> impl Iterator<Item = u32> + '_ {
-        self.grid(sheet)
-            .into_iter()
-            .flat_map(|g| g.col_widths.iter())
-            .filter(|(_, w)| w.fitted)
-            .map(|(c, _)| *c)
     }
 
     /// The columns with a width set in `cols`, in column order.
@@ -2451,14 +2519,10 @@ impl Book {
             .unwrap_or_default()
     }
 
-    /// Sets how wide the sheet's columns without a width of their own
-    /// are.
-    /// The width to write for a column that has none of its own, where the
-    /// sheet or its file says one: a file made with another font or on
-    /// another screen has another than zcel's.
+    /// The width the sheet's file gives columns that nobody sized, where it
+    /// says one: made on another screen it is another than zcel's.
     pub fn plain_col_width(&self, sheet: SheetId) -> Option<f32> {
-        let grid = self.grid(sheet)?;
-        grid.default_col_width.width.or(grid.plain_col_width)
+        self.grid(sheet)?.plain_col_width
     }
 
     pub fn set_plain_col_width(&mut self, sheet: SheetId, width: Option<f32>) {
@@ -2467,6 +2531,8 @@ impl Book {
         }
     }
 
+    /// Sets how wide the sheet's columns without a width of their own
+    /// are.
     pub fn set_default_col_width(&mut self, sheet: SheetId, width: DefaultColWidth) {
         if let Some(grid) = self.grid_mut(sheet) {
             grid.default_col_width = width;
@@ -2973,6 +3039,7 @@ impl Book {
         }
         let mut in_place: Vec<Addr> = rewrites.keys().filter(|a| !moved(a)).copied().collect();
         in_place.sort_unstable();
+        self.keep_arrays(sheet, &in_place, moves);
         // The copies that move leave their runs together.
         self.leave_runs_where(sheet, |at| axis.of(at) >= first);
         for &addr in &in_place {
@@ -3112,6 +3179,12 @@ impl Book {
         // Not shared yet: its neighbours may be unlinked while their lines
         // move (see `Book::share_if_copy`).
         let (mut content, _) = self.lenient_content(&input)?;
+        self.earlier.give(StoredValue {
+            sheet: addr.sheet,
+            at: addr.at,
+            value: self.cell(addr)?.value().clone(),
+            block: None,
+        });
         if let Content::Formula(f) = &mut content {
             f.fixed = fixed;
             f.deps = self.dependencies(addr.sheet, Some(addr.at), &f.expr);

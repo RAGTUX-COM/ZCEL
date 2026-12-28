@@ -79,6 +79,10 @@ ordinary code changes meet the optimised build before a tag.
 - The AutoFilter list shows a column's dates as Excel does, by year, month,
   day, hour, minute and second, with groups that open and close (Left and
   Right on the keyboard) and tick all the dates in them.
+- A formula typed without its last brackets or closing quote is entered
+  with them (`=SUM(A1:A9`), and for other slips (`==1+1`, `=SUM(1,2))`,
+  `=A1=>2`, `=2(3)`, `=1,000+2`, `=$5+1`, `=IF(A1,"yes)`) zcel offers the
+  formula it takes to be meant.
 - Insert > Signature Line puts in a line to sign on, and asks who is to
   sign, their title and e-mail address, what they are told, and whether
   they may add comments and the date shows. A double click, or Signature
@@ -138,6 +142,26 @@ ordinary code changes meet the optimised build before a tag.
   the chart, and the legend and the plot area are sized by their handles.
   Each drag is one undo step, saved as Excel saves it, and places set in
   Excel are drawn.
+- The Format pane sets more of a chart's parts, each as one undo step and
+  saved as Excel saves it: the markers of a line (their kind, size, fill
+  and border), the angle of a pie's first slice and how far its slices or
+  one of them are pulled out, the transparency of fills and lines, and
+  gradient fills with their stops. Pies and doughnuts are now drawn with
+  their slices pulled out, the markers X, star, plus, dot and dash are
+  drawn as themselves, and a rectangular gradient is drawn as one.
+- Data labels can say words of their own, or the text of cells (Value From
+  Cells), and Add Chart Element has Data Callout, labels in boxes that
+  point at what they are of.
+- The text of titles, axes and data labels is turned in the Format pane
+  (Alignment), and the labels of an axis Excel has turned are drawn so.
+- A category axis can be one of dates or of words (Axis Type). Dates are
+  drawn as far apart as they are, with room for the days between, as Excel
+  draws them. The axis has the labels Excel gives it, by the day, week,
+  month or year, turned where there is no room for them level; it follows
+  the bounds, the units, the base unit and the number format a file sets,
+  and a trendline over dates is fitted by the days.
+- A chart's area, plot area, legend, series and points take a shadow and a
+  glow from the Effects page of the Format pane.
 - The selected part of a chart can be formatted. Shape Fill and Shape
   Outline on the Chart Format tab give it a colour, no fill or no outline,
   a line weight and dashes; Bold, Italic, Underline, the font, its size and
@@ -254,6 +278,15 @@ ordinary code changes meet the optimised build before a tag.
   has no place for something in the workbook, zcel says what and asks
   before it writes the file. Checkboxes in cells and the view and page
   setup of chart sheets are now read from `.xlsb` files too.
+- `.ods` files hold shapes, text boxes, connectors and groups, with their
+  fills, lines, text, shadows, places, turns and flips, and how pictures are
+  cropped, turned, outlined, lightened and shaded. zcel opens them from files
+  of Excel and LibreOffice and saves them; before, both left them out. So do
+  links on empty cells and pictures behind the cells of a sheet. Shapes,
+  pictures and charts size with their cells, only move with them or stay where
+  they are as they did, and are hidden, not printed or decorative again. The
+  question before saving names what else shapes lose, and the message on
+  opening what of a file's shapes zcel has no form for.
 - Shape Format > Shape Effects gives the selected shapes, lines and
   groups a shadow, a reflection, a glow or soft edges, each shown on the
   shape before it is chosen, and WordArt Styles > Text Fill colours a
@@ -295,8 +328,14 @@ ordinary code changes meet the optimised build before a tag.
   too: lines can be retyped, added, removed, and set a level lower or
   higher, and the diagram is laid out again by its own rules. It stays
   SmartArt, which Excel opens and edits. The menu of a diagram has Change
-  Colors, SmartArt Styles and Right to Left, and one that is sized is laid
-  out anew in its size.
+  Layout, Change Colors, SmartArt Styles and Right to Left, and one that is
+  sized, or whose columns or rows are, is laid out anew in its size.
+- The SmartArt Design tab, while a diagram is selected: galleries of
+  layouts and styles, Change Colors, Reset Graphic, Text Pane, and the
+  commands for a single shape. A click on the selected diagram, or Enter,
+  selects a shape; the arrows go to the next, Esc back to the whole, Delete
+  takes the shape out, and Add Shape, Add Bullet, Promote, Demote and Move
+  Before and After do to it what they do in Excel.
 - A sheet's background is shown, repeated behind the cells and not printed,
   and Page Layout > Background sets or deletes it. Pictures that are linked
   to a file rather than kept in the workbook are shown when the file is on
@@ -882,6 +921,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- Undo and Redo work inside an entry, in the cell and in the formula bar,
+  and in the text fields of the window: they take back a run of typing, a
+  deletion, a paste, a correction or a reference pointed at. Ctrl+Z no
+  longer throws the whole entry away; Escape does that.
+- On a scaled screen columns are as wide as Excel's: at 175% a column
+  nobody has resized is 7% wider than before, and amounts that fit in
+  Excel no longer show as hashes. The widths in your files are not
+  changed.
 - A press on a locked object of a protected sheet does nothing and says
   nothing; the message comes only when a change is tried, as in Excel.
 - Pictures inserted together, or dropped together on the window, are one
@@ -966,6 +1013,16 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Security
 
+- A workbook of a few kilobytes could make zcel hang, use all the memory
+  there is or end, by what its formulas say: defined names or LAMBDAs that
+  each use the one before twice, arrays made inside arrays, text doubled
+  over and over, columns of running totals tens of thousands long, spills
+  over most of a sheet, iterative calculation asked to go round billions of
+  times, data tables of slow formulas, and functions given enormous counts.
+  A formula now has a limit to the time and memory it takes, as a whole
+  calculation has. One that goes past it keeps the value it had, or the one
+  the file has for it, and the status bar says how many formulas are not
+  finished; F9 calculates them with far more time.
 - A link to a workbook whose path names no drive (`/Reports/Sales.xlsx`)
   is taken to be on the drive zcel was started from, and asked about
   before it is read when that drive is another computer's.
@@ -1095,12 +1152,120 @@ ordinary code changes meet the optimised build before a tag.
 - A PivotTable's conditional format for an item that is filtered out stays
   when rows or columns are inserted.
 - A screen reader follows the keyboard through the AutoFilter list.
+- An entry begun with `+` or `-`, or with `@` and a function, is a
+  formula, as in Excel: `+A1*2` is `=+A1*2` and `@SUM(A1)` is `=SUM(A1)`.
+  The arrow keys point at cells after such a sign.
+- `=+A1` shows the text of A1, or TRUE, where it was `#VALUE!` and 1.
+- `=` alone is text, as in Excel.
+- An entry made in several sheets at once is read in each by the format of
+  its cell: `007` stays text where that is Text, and is 7 elsewhere.
+- AutoCorrect puts no `€` or `©` into formulas such as `=2*(e)`.
+- `5%` typed into a cell that shows percentages is 5%, no longer the text
+  `5%%`, and AutoComplete goes on suggesting after the first letter, also
+  for text composed with an input method.
+- Cells formatted as Text keep what is typed into them: `007`, `1-2`,
+  `TRUE`, `=1+1` and long card numbers used to become numbers, dates and
+  formulas and lose digits. The same holds for text pasted from another
+  program, for one entry put in a whole selection with Ctrl+Enter, for
+  Flash Fill and for the items of a drop-down list. A cell
+  made Text afterwards becomes text when it is entered again.
+- Replace gives a cell the format of a date or an amount it makes, as
+  typing one does.
+- A width given to all columns of a sheet, or to 256 or more next to each
+  other, is still there when the file is opened again; zcel saved it and
+  then read past it, and the next save took it out of the file.
+- Columns whose width is in the file without the mark that someone set it
+  (other programs write them so, and Excel for some of its own) have that
+  width, as in Excel, and keep it when the workbook is saved.
+- Columns with a style, a group or a collapsed group on a sheet with a
+  Standard Width of its own keep that width in Excel; zcel wrote them at
+  the usual one, or so that Excel hid the column beside a collapsed group.
+- Drawings on a sheet whose Standard Width is not the usual stand where
+  Excel has them, and stay there in Excel when they are moved in zcel.
+- Sheets with a Standard Width of their own print, and go into a PDF file,
+  with columns of that width.
+- A column whose edge is dragged and put back keeps the width it had.
+- Ctrl+1 with a chart, picture or shape selected opens its Format pane, and
+  with a form control Format Control; it opened Format Cells, whose OK
+  changed the cells behind the object.
+- The fill handle is no longer drawn over a chart or shape that covers it.
+- Text in the last frozen column runs on over empty cells beside it while
+  the sheet is not scrolled.
+- Column widths of Excel files saved on a scaled screen are written back as
+  they were read; zcel rounded them to the pixels of a screen at 100%, and
+  dropped the ones as wide as a default column there.
+- The galleries of the Table Design, Sparkline and Equation tabs no longer
+  draw their last pictures below the gallery at some scales.
+- The boxes of Page Layout > Scale to Fit end at one edge, a title too
+  long for a list in a dialog ends in an ellipsis, and the instructions
+  in Signature Setup can be read in full.
+- A fill, an outline, a shadow or a glow set on a series of a chart reaches
+  its points that have a look of their own, as in Excel: an outline set on
+  a pie of Excel's goes round every slice, where it changed nothing. What
+  the data labels of a series are given reaches one with a look of its own.
+- Taking the fill off a bar with an outline of its own keeps the outline
+  and the rest of the chart's looks in the file, and Automatic takes the
+  place of a gradient, of no fill and of a transparent one there too.
+- Labels that say the text of cells typed without their sheet follow the
+  cells in Excel as well. They are saved for the points the series has
+  now, also when its range was changed in the same go.
+- Charts with a look for each of thousands of points or labels are saved
+  many times faster after a change to them.
+- Parts of a chart changed twice keep what the first change set. A data
+  label in a look of its own now says what the rest of its series is told
+  to say, a number format picked for data labels is saved, and a trendline
+  whose label gets another number format keeps the label's look and place.
+  A trendline whose equation is turned off no longer leaves a label behind
+  in the file, where Excel does not expect one.
+- Gridlines, drop lines and the other lines of a chart given no line stay
+  without one when the workbook is opened again.
+- A chart title whose text says nothing of its look takes a format set on
+  it whatever its paragraph says.
+- A chart whose file holds a line, a place or an angle far beyond what
+  Excel sets opens at once, and no longer stops zcel.
+- Sorting, clearing or writing again a long list with thousands of lookups
+  over it no longer takes tens of gigabytes of memory: 200,000 rows by 10
+  beside 20,000 VLOOKUPs take some seconds and under 1 GB.
+- A LAMBDA may call itself 5,000 deep, about as deep as in Excel, not 200.
+- Defined names that use one another more than 32 deep give their value,
+  up to 2,048 of them, and names that each use the one before twice no
+  longer take twice as long with each.
+- Text too long for a cell is what Excel makes it: `&` ends at 32,767
+  characters, SUBSTITUTE and REPLACE give `#VALUE!`, CONCAT, TEXTJOIN and
+  ARRAYTOTEXT `#CALC!`.
+- BINOM.INV, BINOM.DIST.RANGE, NEGBINOM.DIST and HYPGEOM.DIST answer at
+  once for millions of trials, FREQUENCY and MODE for a million values, and
+  counts of 2,147,483,648 or more are `#NUM!` as in Excel.
+- Long columns of formulas that read cells by INDIRECT or OFFSET, and long
+  columns of running totals, calculate many times faster and in far less
+  memory.
 - Excel showed the form controls and embedded objects of a copied sheet
   twice when the sheet had notes and had been saved before.
 - Copy, Cut and Duplicate with only form controls, embedded objects or
   signature lines selected took the cells under them, and a paste then
   moved those. They say now that these are not copied, and which were left
   out when other objects are selected too.
+- Delete and Backspace with a part of a chart selected (its legend, title,
+  an axis, a series) deleted the whole chart. They take that part alone, as
+  Clear Contents did and as Excel does; with the plot area selected they do
+  nothing. A point selected takes its series with it, and an entry of the
+  legend can be deleted by itself. Entries deleted in Excel are no longer
+  drawn, and stay deleted when the file is saved.
+- Undo and redo of a command on a shape of a diagram select the shape
+  that was selected then, so Delete after an undo no longer takes the
+  whole diagram, nor does it when the shape has gone meanwhile.
+- A diagram over columns that were hidden and shown again came back
+  squeezed. It is laid out in the size it comes to, also after a column is
+  widened for a number typed in it, and once for many columns at a time,
+  which took seconds with many diagrams.
+- Add Shape works on a line that is written in another's shape and puts the
+  new one beside that shape, and Add Bullet adds after all lines there, as
+  in Excel. Reset Graphic takes a picture out of a shape it was put in by
+  hand, and leaves those in a layout's places for pictures.
+- The text of a SmartArt pyramid is in the colour Excel shows it in; it was
+  white, and unreadable where it is wider than the top. The samples of the
+  SmartArt styles look like the styles, and the frame of a selected shape
+  stands clear of it.
 - Saving a digitally signed workbook left its signatures in the file,
   which the save had broken: Excel said they were not valid. They are
   taken out, wherever in the file they are.
@@ -1261,6 +1426,8 @@ ordinary code changes meet the optimised build before a tag.
   descriptions. The question before the save now names custom views, the
   cells of very large array formulas, phonetic guides in cells and
   ActiveX controls. Pictures of cells are no longer left in the file.
+- Excel shows the pie and doughnut charts of the `.ods` files zcel saves.
+  It left them out without a word.
 - Saving as `.ods` keeps the values of a chart series that reads a
   defined name, which was written empty. The question before the save now
   names links' screen tips, links on empty cells, a sheet only a macro
