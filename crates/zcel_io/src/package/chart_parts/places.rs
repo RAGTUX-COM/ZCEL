@@ -13,15 +13,16 @@ use super::styles::put;
 use super::{child, declared, namespaces, num};
 use crate::charts::Node;
 
+/// The most shares of the chart a part is from its corner, or large.
+const FURTHEST: f64 = 100.;
+
 /// The place `node`, the element of a part, says it has.
 fn place(node: &Node, part: Part) -> Option<Place> {
     let layout = node.at(&["layout", "manualLayout"])?;
+    // One further off than any part is put is no place.
     let number = |name: &str| {
-        layout
-            .val(name)?
-            .parse::<f64>()
-            .ok()
-            .filter(|n| n.is_finite())
+        let share = layout.val(name)?.parse::<f64>().ok()?;
+        (share.abs() <= FURTHEST).then_some(share)
     };
     let edge = |name: &str| layout.val(name) == Some("edge");
     let along = |name: &str, mode: &str| {

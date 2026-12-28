@@ -139,6 +139,26 @@ ordinary code changes meet the optimised build before a tag.
   the chart, and the legend and the plot area are sized by their handles.
   Each drag is one undo step, saved as Excel saves it, and places set in
   Excel are drawn.
+- The Format pane sets more of a chart's parts, each as one undo step and
+  saved as Excel saves it: the markers of a line (their kind, size, fill
+  and border), the angle of a pie's first slice and how far its slices or
+  one of them are pulled out, the transparency of fills and lines, and
+  gradient fills with their stops. Pies and doughnuts are now drawn with
+  their slices pulled out, the markers X, star, plus, dot and dash are
+  drawn as themselves, and a rectangular gradient is drawn as one.
+- Data labels can say words of their own, or the text of cells (Value From
+  Cells), and Add Chart Element has Data Callout, labels in boxes that
+  point at what they are of.
+- The text of titles, axes and data labels is turned in the Format pane
+  (Alignment), and the labels of an axis Excel has turned are drawn so.
+- A category axis can be one of dates or of words (Axis Type). Dates are
+  drawn as far apart as they are, with room for the days between, as Excel
+  draws them. The axis has the labels Excel gives it, by the day, week,
+  month or year, turned where there is no room for them level; it follows
+  the bounds, the units, the base unit and the number format a file sets,
+  and a trendline over dates is fitted by the days.
+- A chart's area, plot area, legend, series and points take a shadow and a
+  glow from the Effects page of the Format pane.
 - The selected part of a chart can be formatted. Shape Fill and Shape
   Outline on the Chart Format tab give it a colour, no fill or no outline,
   a line weight and dashes; Bold, Italic, Underline, the font, its size and
@@ -255,6 +275,15 @@ ordinary code changes meet the optimised build before a tag.
   has no place for something in the workbook, zcel says what and asks
   before it writes the file. Checkboxes in cells and the view and page
   setup of chart sheets are now read from `.xlsb` files too.
+- `.ods` files hold shapes, text boxes, connectors and groups, with their
+  fills, lines, text, shadows, places, turns and flips, and how pictures are
+  cropped, turned, outlined, lightened and shaded. zcel opens them from files
+  of Excel and LibreOffice and saves them; before, both left them out. So do
+  links on empty cells and pictures behind the cells of a sheet. Shapes,
+  pictures and charts size with their cells, only move with them or stay where
+  they are as they did, and are hidden, not printed or decorative again. The
+  question before saving names what else shapes lose, and the message on
+  opening what of a file's shapes zcel has no form for.
 - Shape Format > Shape Effects gives the selected shapes, lines and
   groups a shadow, a reflection, a glow or soft edges, each shown on the
   shape before it is chosen, and WordArt Styles > Text Fill colours a
@@ -493,8 +522,24 @@ ordinary code changes meet the optimised build before a tag.
   names and merges were: formats and styles, widths and heights, notes,
   hyperlinks, tables, conditional formats, validation, filters,
   protection, print settings, sparklines, charts, pictures and macros.
-  Saving one as `.xlsx` keeps them. PivotTables and connections are still
+  Saving one as `.xlsx` keeps them. Connections are still
   left out, which the message on opening says.
+- PivotTables of `.xlsb` workbooks are read, where only the values of
+  their cells were, and are written when a workbook is saved as `.xlsb`,
+  with their fields, items, filters, formulas, options, formats and the
+  data they keep. PivotCharts stay with their tables. One on outside data
+  or a Data Model still becomes plain values, which the question before
+  the save says.
+- Slicers and timelines of `.xlsb` workbooks, with styles of the
+  workbook's own for them, are read, and written when a workbook is saved
+  as `.xlsb`.
+- Scenarios, and the sorting a table or sheet remembers, are read from
+  `.xlsb` workbooks and written to them.
+- Custom views and phonetic guides, those of notes too, are read from
+  `.xlsb` workbooks and written to them, where both were left out.
+- Data connections, query tables and the PivotTables of a database are
+  read from `.xlsb` workbooks and written to them. zcel still does not
+  refresh them.
 - `.xls` workbooks (Excel 97 to 2003) are read with their formats and
   styles, widths and heights, notes, hyperlinks, conditional formats,
   validation, filters, protection, names, print settings and document
@@ -958,6 +1003,10 @@ ordinary code changes meet the optimised build before a tag.
 - A link to a workbook whose path names no drive (`/Reports/Sales.xlsx`)
   is taken to be on the drive zcel was started from, and asked about
   before it is read when that drive is another computer's.
+- A crafted `.xlsb` file could end zcel when it was opened, with unsaved
+  work, by nesting the records of a PivotTable without end, and hang it or
+  use memory without bound by naming one list of records, one sheet or one
+  formula's names over and over.
 - Small crafted `.xls` and `.xlsb` files could make zcel hang or use
   memory without bound: with formulas nested thousands deep, arrays of
   billions of empty rows, thousands of sheets, notes or links to other
@@ -1039,6 +1088,30 @@ ordinary code changes meet the optimised build before a tag.
   made Text afterwards becomes text when it is entered again.
 - Replace gives a cell the format of a date or an amount it makes, as
   typing one does.
+- A fill, an outline, a shadow or a glow set on a series of a chart reaches
+  its points that have a look of their own, as in Excel: an outline set on
+  a pie of Excel's goes round every slice, where it changed nothing. What
+  the data labels of a series are given reaches one with a look of its own.
+- Taking the fill off a bar with an outline of its own keeps the outline
+  and the rest of the chart's looks in the file, and Automatic takes the
+  place of a gradient, of no fill and of a transparent one there too.
+- Labels that say the text of cells typed without their sheet follow the
+  cells in Excel as well. They are saved for the points the series has
+  now, also when its range was changed in the same go.
+- Charts with a look for each of thousands of points or labels are saved
+  many times faster after a change to them.
+- Parts of a chart changed twice keep what the first change set. A data
+  label in a look of its own now says what the rest of its series is told
+  to say, a number format picked for data labels is saved, and a trendline
+  whose label gets another number format keeps the label's look and place.
+  A trendline whose equation is turned off no longer leaves a label behind
+  in the file, where Excel does not expect one.
+- Gridlines, drop lines and the other lines of a chart given no line stay
+  without one when the workbook is opened again.
+- A chart title whose text says nothing of its look takes a format set on
+  it whatever its paragraph says.
+- A chart whose file holds a line, a place or an angle far beyond what
+  Excel sets opens at once, and no longer stops zcel.
 - Excel showed the form controls and embedded objects of a copied sheet
   twice when the sheet had notes and had been saved before.
 - Copy, Cut and Duplicate with only form controls, embedded objects or
@@ -1095,6 +1168,22 @@ ordinary code changes meet the optimised build before a tag.
 - Replacing or removing the subtotals of a long list no longer takes
   minutes: with 200,000 rows in 20,000 groups 7 and 2 seconds, not 150
   and 65.
+- In `.xlsb` files zcel saved, Excel filtered a PivotTable by something
+  else than its label filter said when that compares by order (greater
+  than, less than, between and the like) and the table was refreshed, and
+  showed `#VALUE!` in a data table until it was calculated again.
+- What a sheet remembers of Data > Consolidate is kept in `.xlsb` files,
+  where opening and saving one left it out without a word.
+- A PivotChart whose table has an exclamation mark in its name stays one
+  when the workbook is saved as `.xlsb`. A scenario that never had a
+  comment is read from such a file.
+- Scenarios and the settings of Data > Consolidate are read from every
+  sheet: on one with cells they were passed over, and the next save left
+  them out of the file.
+- A colour of the theme in a conditional format is no longer black when
+  Excel opens an `.xlsb` file zcel saved.
+- A conditional format of a PivotTable that covers no cells just now is
+  kept in `.xlsb` files.
 - Files whose parts name thousands of relationships are read and saved
   faster: each is looked up in a table, not by going through them all.
 - Data > Subtotal no longer puts its rows in a table when it is started
@@ -1189,6 +1278,8 @@ ordinary code changes meet the optimised build before a tag.
   descriptions. The question before the save now names custom views, the
   cells of very large array formulas, phonetic guides in cells and
   ActiveX controls. Pictures of cells are no longer left in the file.
+- Excel shows the pie and doughnut charts of the `.ods` files zcel saves.
+  It left them out without a word.
 - Saving as `.ods` keeps the values of a chart series that reads a
   defined name, which was written empty. The question before the save now
   names links' screen tips, links on empty cells, a sheet only a macro

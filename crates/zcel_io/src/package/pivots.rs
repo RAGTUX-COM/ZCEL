@@ -581,7 +581,7 @@ fn read_table_in(
 }
 
 /// A serial from a cache's date (`2024-01-15T00:00:00`).
-pub(super) fn cache_date(text: &str) -> Option<f64> {
+pub(crate) fn cache_date(text: &str) -> Option<f64> {
     let (date, time) = text.split_once('T').unwrap_or((text, "00:00:00"));
     let mut d = date.split('-').map(|p| p.parse::<i64>().ok());
     let (y, m, day) = (d.next()??, d.next()??, d.next()??);
@@ -1266,7 +1266,7 @@ fn calculated_items_xml(pivot: &PivotTable, fresh: bool) -> Option<String> {
 }
 
 /// A cache's date from a serial, as Excel writes one.
-pub(super) fn cache_date_text(serial: f64) -> String {
+pub(crate) fn cache_date_text(serial: f64) -> String {
     // The day after the last there is, which ends a run of days, is the last.
     let serial = if serial >= 2_958_466. {
         2_958_465.

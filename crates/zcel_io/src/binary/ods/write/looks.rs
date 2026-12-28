@@ -90,6 +90,11 @@ pub(super) struct Styles {
     applied: Vec<(String, String)>,
     /// A fill or line that has no form here.
     pub lost: bool,
+    /// Gradients, dashes, arrowheads and pictures that fill, which styles
+    /// of shapes name: each by all but its name.
+    drawn: HashMap<String, String>,
+    drawn_xml: String,
+    lists: HashMap<String, String>,
 }
 
 fn number_of(node: &Node, name: &str) -> usize {
@@ -156,6 +161,9 @@ impl Styles {
             counts: HashMap::new(),
             applied: Vec::new(),
             lost: false,
+            drawn: HashMap::new(),
+            drawn_xml: String::new(),
+            lists: HashMap::new(),
         };
         out.data_style(&Rc::from("General"));
         let names = list("cellStyles", "cellStyle");
@@ -522,6 +530,42 @@ impl Styles {
         name
     }
 
+    /// The name of what styles of shapes have by its name alone, such as
+    /// `<draw:gradient`: `rest` is what comes after the name, the end
+    /// included.
+    pub(super) fn drawn(&mut self, tag: &str, name: Option<&str>, rest: &str) -> String {
+        let key = format!("{tag}{}{rest}", name.unwrap_or_default());
+        if let Some(name) = self.drawn.get(&key) {
+            return name.clone();
+        }
+        let name = match name {
+            Some(name) => name.to_owned(),
+            None => format!("d{}", self.drawn.len() + 1),
+        };
+        let _ = write!(self.drawn_xml, r#"<{tag} draw:name="{name}"{rest}"#);
+        self.drawn.insert(key, name.clone());
+        name
+    }
+
+    /// The style of a list, of what is in it.
+    pub(super) fn list(&mut self, inside: &str) -> String {
+        if let Some(name) = self.lists.get(inside) {
+            return name.clone();
+        }
+        let name = format!("L{}", self.lists.len() + 1);
+        let _ = write!(
+            self.automatic,
+            r#"<text:list-style style:name="{name}">{inside}</text:list-style>"#
+        );
+        self.lists.insert(inside.to_owned(), name.clone());
+        name
+    }
+
+    /// Lists the font `family` among those of the file.
+    pub(super) fn face(&mut self, family: &str) {
+        self.faces.entry(family.to_owned()).or_insert(None);
+    }
+
     /// The style of text in the font `font`.
     pub(super) fn text(&mut self, font: &Node, base: Option<&[String; TEXT.len()]>) -> String {
         let font = self.font(font);
@@ -639,7 +683,8 @@ impl Styles {
         for (name, xml) in &self.applied {
             let _ = write!(own, r#"<style:style style:name="{name}"{xml}"#);
         }
-        self.data.values().map(String::as_str).collect::<String>() + &own
+        let data: String = self.data.values().map(String::as_str).collect();
+        data + &self.drawn_xml + &own
     }
 
     /// The attributes a sheet's columns are styled by. `width` is in
@@ -664,7 +709,7 @@ impl Styles {
     }
 
     /// The theme's colours, in the order styles count them.
-    pub(super) fn theme(&self) -> [u32; 10] {
+    pub(super) fn theme<const N: usize>(&self) -> [u32; N] {
         std::array::from_fn(|i| {
             let theme = [("theme".to_owned(), i.to_string())].into();
             self.palette.color(&theme).map_or(0, |c| c.to_rgb())

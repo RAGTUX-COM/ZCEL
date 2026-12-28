@@ -127,7 +127,11 @@ pub fn element_menu(facts: Option<&ChartFacts>) -> Vec<MenuItem> {
     } else {
         labels.push(item("Show", DataLabels(Some(LabelChoice::Shown))));
     }
-    labels.push(missing_item("Data Callout"));
+    let callout = DataLabels(Some(LabelChoice::Callout));
+    labels.push(match takes(callout) {
+        true => item("Data Callout", callout),
+        false => missing_item("Data Callout"),
+    });
     let axes = takes(Axis(AxisPart::Value));
     let table = |keys: bool| ChartElement::DataTable(Some(DataTable { keys }));
     vec![
@@ -666,6 +670,22 @@ mod tests {
         });
         vcx.run_until_parked();
         (wb, vcx)
+    }
+
+    #[gpui::test]
+    fn data_callouts_are_picked_and_undone_in_one_step(cx: &mut TestAppContext) {
+        let (wb, vcx) = charted(cx);
+        let callouts = |wb: &Workbook| {
+            let (_, chart) = wb.state.selected_chart().unwrap();
+            let of = |s: &zcel_core::chart::Series| s.labels().is_some_and(|l| l.callout);
+            chart.all_series().map(of).collect::<Vec<_>>()
+        };
+        let element = ChartElement::DataLabels(Some(LabelChoice::Callout));
+        vcx.dispatch_action(PickChartElement { element });
+        vcx.run_until_parked();
+        wb.read_with(vcx, |wb, _| assert_eq!(callouts(wb), [true, true]));
+        wb.update(vcx, |wb, cx| wb.update(cx, |s| s.undo()));
+        wb.read_with(vcx, |wb, _| assert_eq!(callouts(wb), [false, false]));
     }
 
     #[gpui::test]

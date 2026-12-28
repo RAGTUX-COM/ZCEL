@@ -360,6 +360,7 @@ fn damaged_parts_of_the_other_formats_are_told_of() {
         ("twins/formulas.xlsb", "xlsb"),
         ("twins/objects.xlsb", "xlsb"),
         ("twins/rules.xlsb", "xlsb"),
+        ("xlsb/pivot-filter2-two-raw.xlsb", "xlsb"),
         ("twins/objects.ods", "ods"),
         ("twins/objects-libreoffice.ods", "ods"),
     ] {

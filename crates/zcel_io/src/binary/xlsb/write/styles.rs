@@ -3,13 +3,14 @@
 use std::collections::HashMap;
 
 use super::super::super::model::{
-    ALIGNMENT, BORDER, Color, FILL, FONT, NUMBER, PROTECTION, horizontal_name, line_name,
-    pattern_name, vertical_name,
+    ALIGNMENT, BORDER, Color, FILL, FONT, GUIDE_KINDS, GUIDE_PLACES, NUMBER, PROTECTION,
+    horizontal_name, line_name, pattern_name, vertical_name,
 };
-use super::super::super::source::{is_set, number, whole};
+use super::super::super::source::{Lost, is_set, number, whole};
 use super::super::super::xml::Node;
 use super::super::table_element_name;
 use super::records::{Put, Records};
+use super::slicers;
 use crate::cells::unescape_excel;
 
 /// A colour's element.
@@ -164,8 +165,9 @@ impl Fonts {
     }
 
     /// The text of a string or a note: its flags, its words and where its
-    /// fonts change. `always` writes the fonts of a text of one, too.
-    pub(super) fn rich(&mut self, node: &Node, always: bool) -> Vec<u8> {
+    /// fonts change, and its phonetic guides. `always` writes the fonts of
+    /// a text of one, too.
+    pub(super) fn rich(&mut self, node: &Node, always: bool, lost: &mut Lost) -> Vec<u8> {
         let mut text = String::new();
         let mut runs: Vec<(u16, u16)> = Vec::new();
         let mut place = 0;
@@ -190,7 +192,12 @@ impl Fonts {
                 runs.push((0, 0));
             }
         }
-        let mut out = vec![u8::from(!runs.is_empty())];
+        let guides = guides(node, text.encode_utf16().count());
+        if let Err(TooLong) = guides {
+            lost.add(super::super::PHONETIC);
+        }
+        let guides = guides.unwrap_or_default();
+        let mut out = vec![u8::from(!runs.is_empty()) | u8::from(!guides.is_empty()) << 1];
         out.wide(&text);
         if !runs.is_empty() {
             out.u32(runs.len() as u32);
@@ -199,8 +206,70 @@ impl Fonts {
                 out.u16(font);
             }
         }
+        out.extend(guides);
         out
     }
+}
+
+/// Phonetic guides are more than the format holds, or not in their order.
+struct TooLong;
+
+/// The phonetic guides of a string with `size` characters: all their words,
+/// and what each stands over. Nothing when it has none.
+fn guides(node: &Node, size: usize) -> Result<Vec<u8>, TooLong> {
+    let look = node.child("phoneticPr");
+    let mut words = String::new();
+    let mut runs = Vec::new();
+    let mut last = 0;
+    for guide in node.all("rPh") {
+        let start = words.encode_utf16().count();
+        let place = |name| whole::<u16>(guide, name).ok_or(TooLong);
+        let (from, to) = (place("sb")?, place("eb")?);
+        if from < last || to < from || usize::from(to) > size {
+            return Err(TooLong);
+        }
+        last = to;
+        runs.push((u16::try_from(start).map_err(|_| TooLong)?, from, to - from));
+        words += &own_words(guide);
+    }
+    if look.is_none() && runs.is_empty() {
+        return Ok(Vec::new());
+    }
+    if words.encode_utf16().count() > MAX_WORDS {
+        return Err(TooLong);
+    }
+    let (font, kind, place) = guide_look(look);
+    // The bits past the four are Excel's own, which mean nothing.
+    let look = kind | place << 2 | 0x30;
+    let mut out = Vec::new();
+    out.wide(&words);
+    out.u32(runs.len() as u32);
+    for (start, from, long) in &runs {
+        for number in [*start, *from, *long] {
+            out.u16(number);
+        }
+    }
+    out.u16(font);
+    out.u16(look);
+    Ok(out)
+}
+
+/// The most letters a string has.
+const MAX_WORDS: usize = 0x7FFF;
+
+/// The font of phonetic guides, the characters they are shown in and how
+/// they stand over their text.
+pub(super) fn guide_look(node: Option<&Node>) -> (u16, u16, u16) {
+    let word = |name: &str, words: [&str; 4]| {
+        let word = node.and_then(|node| node.get(name));
+        let place = words.iter().position(|w| Some(*w) == word);
+        place.unwrap_or(1) as u16
+    };
+    (
+        node.and_then(|node| whole(node, "fontId")).unwrap_or(0),
+        word("type", GUIDE_KINDS),
+        word("alignment", GUIDE_PLACES),
+    )
 }
 
 fn fill(node: &Node) -> Vec<u8> {
@@ -391,6 +460,8 @@ pub(super) fn dxf(node: &Node) -> Vec<u8> {
         }
     }
     if let Some(border) = node.child("border") {
+        let inner = ["vertical", "horizontal"];
+        let inner = inner.iter().any(|name| border.child(name).is_some());
         for (kind, names) in [
             (6, ["top", "top"]),
             (7, ["bottom", "bottom"]),
@@ -404,8 +475,9 @@ pub(super) fn dxf(node: &Node) -> Vec<u8> {
                 continue;
             };
             let (line, color) = side(Some(node));
-            // `<left/>` says nothing of the side.
-            if node.get("style").is_some() {
+            // `<left/>` says nothing of the side, but where the lines between
+            // cells are named too, it says that there is none.
+            if node.get("style").is_some() || inner {
                 list.push((
                     kind,
                     made(&|out| {
@@ -557,6 +629,7 @@ pub(super) fn styles(root: &Node, fonts: &Fonts) -> Vec<u8> {
         out.mark(566);
         out.mark(474);
     }
+    slicers::styles(root, &mut out);
     out.mark(279);
     out.0
 }

@@ -203,7 +203,7 @@ impl GridState {
         let Some((id, chart)) = self.chart_alone() else {
             return false;
         };
-        if self.editor.is_some() || self.refuse_final() {
+        if self.editor.is_some() || !self.may_change_drawings() || self.refuse_final() {
             return false;
         }
         let mut chart = (*chart).clone();
@@ -230,17 +230,22 @@ impl GridState {
         chart.drop_part(part, from, to, size) && self.edit_chart(id, chart)
     }
 
+    /// A colour picked for a part of a chart, as this book's theme shows
+    /// it.
+    pub(super) fn ink(&self, color: &ShapeColor) -> Ink {
+        let seen = color.resolve(&self.book.theme().colors.colors, Rgba::BLACK);
+        Ink {
+            rgb: seen.rgb,
+            alpha: seen.alpha,
+            theme: matches!(color.base, ColorBase::Theme(_)).then(|| color.clone()),
+        }
+    }
+
     /// What a command on a shape's look is on a part of a chart, colours
     /// as this book's theme shows them. `None` for what a part has not
     /// got (arrow heads, effects).
     pub(super) fn part_edit(&self, edit: &ShapeEdit) -> Option<FormatEdit> {
-        let ink = |color: &ShapeColor| {
-            let theme = self.book.theme().colors.colors;
-            Ink {
-                rgb: color.resolve(&theme, Rgba::BLACK).rgb,
-                theme: matches!(color.base, ColorBase::Theme(_)).then(|| color.clone()),
-            }
-        };
+        let ink = |color: &ShapeColor| self.ink(color);
         Some(match edit {
             ShapeEdit::Fill(color) => FormatEdit::Fill(color.as_ref().map(ink)),
             ShapeEdit::Line(color) => FormatEdit::Line(color.as_ref().map(ink)),
@@ -281,7 +286,7 @@ impl GridState {
         let Some((id, chart, part)) = self.part_to_format() else {
             return false;
         };
-        if self.editor.is_some() || self.refuse_final() {
+        if self.editor.is_some() || !self.may_change_drawings() || self.refuse_final() {
             return false;
         }
         match zcel_io::chart_part_reset(&chart, part, &self.book, self.sheet) {
@@ -302,6 +307,10 @@ impl GridState {
         if part == Part::ChartArea {
             return false;
         }
+        // The key is taken, and nothing else goes by it.
+        if !self.may_change_drawings() || self.refuse_final() {
+            return true;
+        }
         let mut chart = (*chart).clone();
         if chart.delete_part(part) && self.edit_chart(id, chart) {
             self.chart_part = None;
@@ -315,6 +324,20 @@ mod tests {
     use super::*;
     use zcel_core::chart::ChartType;
     use zcel_core::{Book, CellRef, DrawingKind};
+
+    #[test]
+    fn a_part_of_a_locked_chart_is_not_changed() {
+        let mut s = charted();
+        s.select_chart_part(Some(Part::Legend));
+        let before = chart(&s);
+        s.protect_sheet(zcel_core::SheetProtection::default(), "");
+        let red = FormatEdit::Fill(Some(Ink::rgb(0xFF0000)));
+        assert!(!s.format_chart_part(&[red]));
+        assert!(!s.reset_chart_part());
+        // The key does not delete the cells under the chart instead.
+        assert!(s.delete_chart_part());
+        assert_eq!(chart(&s), before);
+    }
 
     /// Three months of two regions, charted, the chart selected.
     fn charted() -> GridState {

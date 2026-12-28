@@ -465,7 +465,7 @@ impl GridState {
     /// What `page` shows of the selected objects. Without any its controls
     /// are there, and none can be used.
     pub fn format_sections(&self, page: FormatPage, memory: &FormatMemory) -> Vec<Section> {
-        if let Some(sections) = self.part_sections(page) {
+        if let Some(sections) = self.part_sections(page, memory) {
             return sections;
         }
         let mut sections = match page {
@@ -507,7 +507,7 @@ impl GridState {
         if self.format_drawings().is_empty() {
             return false;
         }
-        if let Some(changed) = self.set_part_format(what, &value) {
+        if let Some(changed) = self.set_part_format(memory, what, &value) {
             return changed;
         }
         match what {

@@ -851,6 +851,25 @@ fn scenario_book() -> (Book, zcel_core::Scenarios) {
     (book, scenarios)
 }
 
+/// What follows the cells of a sheet is read there too, not only on a sheet
+/// without any.
+#[test]
+fn scenarios_and_consolidation_of_a_sheet_with_cells_are_read() {
+    let (mut book, scenarios) = scenario_book();
+    let sheet = book.first_sheet();
+    book.set_input(sheet, zcel_core::CellRef::new(0, 0), "1")
+        .unwrap();
+    let consolidation = zcel_core::Consolidation::default();
+    book.set_consolidation(sheet, Some(consolidation.clone()));
+    let dir = tempfile::tempdir().unwrap();
+    let made = dir.path().join("made.xlsx");
+    zcel_io::save(&book, sheet, &made).unwrap();
+    let again = zcel_io::load(&made).unwrap().book;
+    let sheet = again.first_sheet();
+    assert_eq!(again.scenarios(sheet), Some(&scenarios));
+    assert_eq!(again.consolidation(sheet), Some(&consolidation));
+}
+
 #[test]
 fn scenarios_survive_a_load_and_save() {
     use zcel_core::{Axis, LineEdit};
