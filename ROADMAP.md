@@ -9301,7 +9301,7 @@ dialog to do what Excel does in one.
 
 ### 0.5-F. Reach
 
-- **S** F1. A tool that pictures zcel. Nobody on the team sees most
+- **S** ~~F1. A tool that pictures zcel. Nobody on the team sees most
   dialogs drawn. The survey's scratch driver worked: a build with GPUI's
   `test-support`, `Window::render_to_image`, a script of actions, on the
   private desktop of `tools/excel_equation/rundesk.ps1`. Needs: a cargo
@@ -9311,7 +9311,20 @@ dialog to do what Excel does in one.
   only in a private folder: pictures show paths and the user's name and
   are not committed. Test: the tool refuses any other desktop. Files:
   `Cargo.toml`, `zcel/src/main.rs`, `tools/zcel_shots/`. Do it first:
-  every item with a dialog can then be looked at.
+  every item with a dialog can then be looked at.~~ Done
+  2026-12-27: `tools/zcel_shots/shots.ps1` with its page, over
+  `zcel/src/workbook/shots.rs` and `shots/desk.rs` behind the cargo
+  feature `shots`. A script of steps drives the window, with a zcel
+  started afresh for each part, and chooses the book, the theme, the
+  scale (100% to 400%, whatever the screen has) and the size. The build
+  refuses every desktop but one of `rundesk.ps1`'s that is not on the
+  screen, before it opens anything, and does not compile for a release.
+  It can reach neither the clipboard, which private desktops share with
+  the user's, nor another program, and Insert > Screenshot finds windows
+  drawn for it there. Pictures are refused a folder in a repository. The
+  release's dependencies are the same crates with the same features;
+  `Cargo.lock` gained two optional edges between crates it had. Held by
+  the tests of `workbook/shots.rs` and `shots/desk.rs`.
 - **S** F2. Pinch to zoom. `docs/limitations.md` says it waits on GPUI,
   but `gpui-pre-windows` 0.3.12 sends pinches from a touchpad and `on_pinch`
   exists. Test: a pinch event in a window test, by hand once. Files: the

@@ -486,6 +486,9 @@ mod sheet_look;
 mod shell_keys;
 #[cfg(test)]
 mod shortcut_docs;
+#[cfg(all(windows, any(test, feature = "shots")))]
+#[cfg_attr(not(feature = "shots"), allow(dead_code))]
+pub mod shots;
 mod signature_line;
 mod sizes;
 mod slicer_dialogs;
