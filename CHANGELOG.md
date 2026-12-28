@@ -1013,6 +1013,10 @@ ordinary code changes meet the optimised build before a tag.
   visibility of a form control is saved where its text has a `>`.
 - Excel showed the form controls and embedded objects of a copied sheet
   twice when the sheet had notes and had been saved before.
+- Copy, Cut and Duplicate with only form controls, embedded objects or
+  signature lines selected took the cells under them, and a paste then
+  moved those. They say now that these are not copied, and which were left
+  out when other objects are selected too.
 - Saving a digitally signed workbook left its signatures in the file,
   which the save had broken: Excel said they were not valid. They are
   taken out, wherever in the file they are.

@@ -113,6 +113,12 @@ impl GridState {
         ids
     }
 
+    /// Whether Copy and Cut leave out some of the drawings selected, being
+    /// of kinds that are not copied.
+    pub fn leaves_drawings_out(&self) -> bool {
+        self.editor.is_none() && self.drawings_to_copy().len() < self.selected_drawings().len()
+    }
+
     /// Whether a selected drawing was read from a file, which has what
     /// its element names.
     pub fn copies_from_file(&self) -> bool {

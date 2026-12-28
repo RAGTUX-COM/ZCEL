@@ -1760,7 +1760,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   can be signed (Sign... in their menu is disabled), and a double click
   opens the setup where Excel's opens the Sign dialog. A line without a
   suggested signer shows none, as in Excel's picture. Lines are not
-  copied or cut, as a picture either, except with their sheet; they open
+  copied or cut, as a picture either, except with their sheet, and zcel
+  says so; they open
   in front of the sheet's other drawings, whatever the order
   they were given. An `.ods` leaves them out, and saving one says so.
 - **Screenshot** lists the titles of the open windows in a dialog, where
