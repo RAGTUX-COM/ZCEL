@@ -454,18 +454,8 @@ impl Book {
                 for col in dest.start.col..=dest.end.col {
                     let names: Vec<String> = t.columns.iter().map(|c| c.name.clone()).collect();
                     let header = CellRef::new(r.start.row, col);
-                    let shown = (t.header_rows > 0)
-                        .then(|| self.display(sheet, header))
-                        .flatten()
-                        .unwrap_or_default();
-                    let name = if shown.trim().is_empty() {
-                        fresh_column_name(&names, 1)
-                    } else {
-                        unique_column_name(&shown, &names)
-                    };
-                    if t.header_rows > 0 && shown != name {
-                        inputs.push((header, text_input(&name)));
-                    }
+                    let shown = self.display(sheet, header);
+                    let name = self.heading_taken(&t, header, shown, &names, 1, &mut inputs);
                     let data = table.data_range()?;
                     t.columns.push(TableColumn {
                         name,
@@ -833,18 +823,8 @@ impl Book {
                 continue;
             }
             let at = CellRef::new(range.start.row, col);
-            let shown = (old.header_rows > 0)
-                .then(|| self.display(old.sheet, at))
-                .flatten()
-                .unwrap_or_default();
-            let name = if shown.trim().is_empty() {
-                fresh_column_name(&names, i + 1)
-            } else {
-                unique_column_name(&shown, &names)
-            };
-            if old.header_rows > 0 && shown != name {
-                inputs.push((at, text_input(&name)));
-            }
+            let shown = self.display(old.sheet, at);
+            let name = self.heading_taken(&old, at, shown, &names, i + 1, &mut inputs);
             names.push(name.clone());
             columns.push(TableColumn {
                 name,
@@ -921,18 +901,8 @@ impl Book {
             }
             let names: Vec<String> = t.columns.iter().map(|c| c.name.clone()).collect();
             let header = CellRef::new(r.start.row, at.col);
-            let shown = (t.header_rows > 0)
-                .then(|| self.display(sheet, header))
-                .flatten()
-                .unwrap_or_default();
-            let name = if shown.trim().is_empty() {
-                fresh_column_name(&names, 1)
-            } else {
-                unique_column_name(&shown, &names)
-            };
-            if t.header_rows > 0 && shown != name {
-                inputs.push((header, text_input(&name)));
-            }
+            let shown = self.heading_entered(sheet, header);
+            let name = self.heading_taken(&t, header, shown, &names, 1, &mut inputs);
             t.columns.push(TableColumn {
                 name,
                 calculated_formula: table
@@ -1326,9 +1296,50 @@ impl Book {
         out
     }
 
+    /// Whether a cell holds text, and no formula that gives it.
+    fn holds_text(&self, sheet: SheetId, at: CellRef) -> bool {
+        matches!(self.get(sheet, at), Some(CellValue::Text(_))) && !self.is_formula(sheet, at)
+    }
+
+    /// What an entry in a heading shows, as Excel reads it: a formula was
+    /// not calculated yet, and shows 0 in its cell's format.
+    fn heading_entered(&self, sheet: SheetId, at: CellRef) -> Option<String> {
+        if !self.is_formula(sheet, at) {
+            return self.display(sheet, at);
+        }
+        let format = self.format_at(sheet, at);
+        Some(format.map_or("0".to_owned(), |f| f.format_in(0., self.date_system)))
+    }
+
+    /// The name of a column that joins `t` with `at` for its heading, which
+    /// shows `shown`: that, told from the names in `names`, or a fresh one
+    /// from `place` on. A heading is text: what was a number, a date or a
+    /// formula becomes what it shows, among the `inputs` to write.
+    fn heading_taken(
+        &self,
+        t: &Table,
+        at: CellRef,
+        shown: Option<String>,
+        names: &[String],
+        place: usize,
+        inputs: &mut Vec<TableInput>,
+    ) -> String {
+        let shown = shown.filter(|_| t.header_rows > 0).unwrap_or_default();
+        let name = if shown.trim().is_empty() {
+            fresh_column_name(names, place)
+        } else {
+            unique_column_name(&shown, names)
+        };
+        if t.header_rows > 0 && (shown != name || !self.holds_text(t.sheet, at)) {
+            inputs.push((at, text_input(&name)));
+        }
+        name
+    }
+
     /// After the cells in `changed` were written: header cells among them
     /// rename their columns (a blank or repeated name is made unique and
-    /// written back), and the formulas reading the old names follow.
+    /// written back, and what is not text becomes the text it shows), and
+    /// the formulas reading the old names follow.
     /// Returns the cells this rewrote.
     pub(super) fn follow_table_headers(&mut self, changed: &[Addr]) -> Vec<Addr> {
         if self.tables.is_empty() {
@@ -1346,7 +1357,9 @@ impl Book {
                 continue;
             };
             let index = (addr.at.col - self.tables[ti].range.start.col) as usize;
-            let shown = self.display(addr.sheet, addr.at).unwrap_or_default();
+            let shown = self
+                .heading_entered(addr.sheet, addr.at)
+                .unwrap_or_default();
             let table = &self.tables[ti];
             let others: Vec<String> = table
                 .columns
@@ -1360,7 +1373,7 @@ impl Book {
             } else {
                 unique_column_name(&shown, &others)
             };
-            if wanted != shown {
+            if wanted != shown || !self.holds_text(addr.sheet, addr.at) {
                 self.write_cell_input(addr, &CellInput::text(&wanted));
                 out.push(addr);
             }

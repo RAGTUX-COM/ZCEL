@@ -38,7 +38,8 @@ told with its line and nothing is opened.
 | `type some text` | Presses a key for each letter. |
 | `click 220 300`, `doubleclick`, `rightclick` | Presses the mouse there. |
 | `move 220 300` | Puts the pointer there, for what appears under it. |
-| `drag 220 300 400 320` | Drags from the first place to the second. |
+| `drag 220 300 400 320`, `rightdrag` | Drags from the first place to the second. |
+| `shiftdrag 220 300 400 320` | The same with Shift held, and the button not let go. |
 | `select B2:D9` | Selects cells. |
 | `sheet Budget` | Shows a sheet. |
 | `set A1 =1+1` | Puts an entry into a cell, without typing it. |

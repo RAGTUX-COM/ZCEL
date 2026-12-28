@@ -11,13 +11,13 @@ use gpui::{
     Context, Div, FocusHandle, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful,
     Window, actions, div, prelude::*, px,
 };
-use zcel_core::{CellRange, CellRef, Color, IconLook, SheetId, SortKey};
+use zcel_core::{CellRange, CellRef, Color, IconLook, LookPart, SheetId, SortKey};
 
 use super::controls::Glyph;
 use super::dialog_field::{error_line, glyph_button};
 use super::sort_warning::Asking;
 use super::{Cancel, Confirm, Workbook, colors, controls, dialog, widgets};
-use crate::state::{FilterKind, GridState};
+use crate::state::{FilterKind, GridState, SortScope};
 use crate::workbook::tokens::TokenStyle;
 
 actions!(zcel, [SortDialog]);
@@ -68,7 +68,7 @@ struct Level {
     /// is Excel's "No Cell Color" or "Automatic", which zcel cannot sort
     /// on, so the level waits.
     color: Option<Color>,
-    /// The icon that goes on top or on the bottom; `None` waits too.
+    /// The icon that goes on top or on the bottom; `None` is "No Cell Icon".
     icon: Option<IconLook>,
     /// The custom list whose order the values take, by its place among
     /// the lists.
@@ -87,8 +87,8 @@ impl Level {
         }
     }
 
-    /// The level as the sort takes it, or `None` when it sorts nothing.
-    fn key(&self, case_sensitive: bool, lists: &[Vec<String>]) -> Option<SortKey> {
+    /// The level as the sort takes it.
+    fn key(&self, case_sensitive: bool, lists: &[Vec<String>]) -> SortKey {
         let key = if self.descending {
             SortKey::descending(self.col)
         } else {
@@ -96,13 +96,22 @@ impl Level {
         }
         .with_case(case_sensitive);
         match self.on {
-            On::Values => Some(match self.list.and_then(|at| lists.get(at)) {
+            On::Values => match self.list.and_then(|at| lists.get(at)) {
                 Some(list) => key.by_list(list),
                 None => key,
-            }),
-            On::Fill => self.color.map(|color| key.by_color(color)),
-            On::Font => self.color.map(|color| key.by_font_color(color)),
-            On::Icon => self.icon.map(|icon| key.by_icon(icon)),
+            },
+            On::Fill => match self.color {
+                Some(color) => key.by_color(color),
+                None => key.by_plain(LookPart::Fill),
+            },
+            On::Font => match self.color {
+                Some(color) => key.by_font_color(color),
+                None => key.by_plain(LookPart::Font),
+            },
+            On::Icon => match self.icon {
+                Some(icon) => key.by_icon(icon),
+                None => key.by_plain(LookPart::Icon),
+            },
         }
     }
 }
@@ -230,6 +239,18 @@ impl Workbook {
                 return;
             }
         };
+        let col = self.state.sort_column(scope.range);
+        self.show_sort_dialog_of(scope, col, window, cx);
+    }
+
+    /// Shows the dialog for the cells of `scope`, its level by `col`.
+    pub(super) fn show_sort_dialog_of(
+        &mut self,
+        scope: SortScope,
+        col: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.sort_ui.dialog = Some(SortDialogState {
             sheet: self.state.sheet(),
             range: scope.range,
@@ -237,7 +258,7 @@ impl Workbook {
             above: scope.above,
             case_sensitive: false,
             across: false,
-            levels: vec![Level::on(self.state.sort_column(scope.range))],
+            levels: vec![Level::on(col)],
             selected: 0,
             options: None,
             error: None,
@@ -278,7 +299,7 @@ impl Workbook {
         let keys: Vec<SortKey> = d
             .levels
             .iter()
-            .filter_map(|l| l.key(d.case_sensitive, lists))
+            .map(|l| l.key(d.case_sensitive, lists))
             .collect();
         // With no level there is nothing to sort, as in Excel.
         if keys.is_empty() {
@@ -968,7 +989,7 @@ mod tests {
                 d.levels[0].key(false, &[])
             })
         };
-        assert!(key(&wb, vcx).is_some_and(|k| k.color.is_none()));
+        assert!(key(&wb, vcx).color.is_none());
         vcx.simulate_keystrokes("escape");
         wb.update(vcx, |wb, cx| {
             wb.apply(cx, |s| {
@@ -1006,10 +1027,7 @@ mod tests {
             of(Role::ComboBox, "Sort On").value.as_deref(),
             Some("Cell Color")
         );
-        assert_eq!(
-            key(&wb, vcx).and_then(|k| k.color),
-            Some(Color::rgb(0xFFFF00))
-        );
+        assert_eq!(key(&wb, vcx).color, Some(Color::rgb(0xFFFF00)));
         vcx.simulate_keystrokes("enter");
         vcx.run_until_parked();
         assert_eq!(column(&wb, vcx, "A"), ["Item", "apple", "pear", "Apple"]);

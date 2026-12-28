@@ -1,12 +1,16 @@
 //! Find and Replace: Excel's dialog of two tabs, searching the book,
 //! stepping through matches, listing them all, and replacing.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
 use gpui::{
-    App, Context, Div, FocusHandle, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
-    div, prelude::*, px,
+    App, Context, Div, FocusHandle, MouseButton, MouseDownEvent, ScrollHandle, SharedString,
+    Stateful, Task, Window, div, point, prelude::*, px,
 };
 use zcel_core::formula::FormulaLocale;
-use zcel_core::{Found, LookIn, Search, SearchOptions, SearchOrder, TextBuffer};
+use zcel_core::{Found, LookIn, Search, SearchOptions, SearchOrder, TextBuffer, Within};
 
 use super::dialog_field::{column, row};
 use super::document::Notice;
@@ -42,14 +46,43 @@ pub(super) enum Field {
     Replacement,
 }
 
+/// What matches are looked for in: another query, another sheet or a
+/// change of the book is another search.
+#[derive(Debug, Clone, PartialEq)]
+struct Asked {
+    search: Search,
+    within: Within,
+    revision: u64,
+}
+
 /// The matches last found, and what they were found for.
 struct Matches {
-    search: Search,
-    all_sheets: bool,
-    revision: u64,
-    sheet: zcel_core::SheetId,
-    found: Vec<Found>,
+    asked: Asked,
+    found: Arc<Vec<Found>>,
 }
+
+/// The matches being looked for on another thread, for how many there are.
+/// Dropped, it is given up.
+struct Counting {
+    asked: Asked,
+    stop: Arc<AtomicBool>,
+    _task: Task<()>,
+}
+
+impl Drop for Counting {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// How many cells are searched while the window waits, for the count of
+/// matches; more are searched on another thread.
+#[cfg(not(test))]
+const FEW_CELLS: usize = 20_000;
+#[cfg(test)]
+const FEW_CELLS: usize = 200;
+/// How long typing rests before many cells are searched for their count.
+const REST: Duration = Duration::from_millis(250);
 
 pub(super) struct FindDialog {
     open: bool,
@@ -66,8 +99,10 @@ pub(super) struct FindDialog {
     all_sheets: bool,
     /// Kept between frames for the match count.
     matches: Option<Matches>,
+    counting: Option<Counting>,
     /// What Find All listed, and the row chosen in it.
-    results: Option<(Vec<Found>, usize)>,
+    results: Option<(Arc<Vec<Found>>, usize)>,
+    results_scroll: ScrollHandle,
     /// The cell Find went to last.
     went_to: Option<Found>,
 }
@@ -85,7 +120,9 @@ impl FindDialog {
             options: SearchOptions::default(),
             all_sheets: false,
             matches: None,
+            counting: None,
             results: None,
+            results_scroll: ScrollHandle::new(),
             went_to: None,
         }
     }
@@ -154,6 +191,7 @@ impl Workbook {
     fn close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.find.open = false;
         self.find.results = None;
+        self.find.counting = None;
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -199,8 +237,7 @@ impl Workbook {
         let Some(search) = self.find.search(self.state.formula_locale()) else {
             return;
         };
-        let within = self.state.search_scope(self.find.all_sheets);
-        let found = search.find_all(&self.state.book, within);
+        let found = self.matches_of(self.asked(search));
         if let Some(first) = found.first().copied() {
             self.state.go_to(first);
             self.find.went_to = Some(first);
@@ -211,6 +248,7 @@ impl Workbook {
                 self.query_text()
             )));
         }
+        self.find.results_scroll.set_offset(point(px(0.), px(0.)));
         self.find.results = Some((found, 0));
         cx.notify();
     }
@@ -222,6 +260,15 @@ impl Workbook {
         };
         if let Some(to) = found.get(at).copied() {
             *picked = at;
+            // Where a key goes to is scrolled into view.
+            let row = at as f32 * controls::LIST_ROW_H;
+            let scroll = &self.find.results_scroll;
+            let above = -f32::from(scroll.offset().y);
+            let last = row + controls::LIST_ROW_H - (RESULTS_H - 2.);
+            if above > row || above < last {
+                let above = if above > row { row } else { last };
+                scroll.set_offset(point(px(0.), px(-above)));
+            }
             self.state.go_to(to);
             self.find.went_to = Some(to);
         }
@@ -287,36 +334,99 @@ impl Workbook {
             )
     }
 
-    /// "3 of 12": where the active cell is among the matches.
-    fn match_count(&mut self) -> String {
-        let Some(search) = self.find.search(self.state.formula_locale()) else {
-            return String::new();
-        };
-        let (revision, sheet) = (self.state.revision(), self.state.sheet());
-        let all_sheets = self.find.all_sheets;
-        let stale = self.find.matches.as_ref().is_none_or(|m| {
-            m.search != search
-                || m.all_sheets != all_sheets
-                || m.revision != revision
-                || (!all_sheets && m.sheet != sheet)
-        });
-        if stale {
-            let found = search.find_all(&self.state.book, self.state.search_scope(all_sheets));
-            self.find.matches = Some(Matches {
-                search,
-                all_sheets,
-                revision,
-                sheet,
-                found,
-            });
+    fn asked(&self, search: Search) -> Asked {
+        Asked {
+            search,
+            within: self.state.search_scope(self.find.all_sheets),
+            revision: self.state.revision(),
         }
-        let Some(m) = &self.find.matches else {
+    }
+
+    /// Every match of `asked`: those found already, or found now.
+    fn matches_of(&mut self, asked: Asked) -> Arc<Vec<Found>> {
+        if let Some(m) = self.find.matches.as_ref().filter(|m| m.asked == asked) {
+            return m.found.clone();
+        }
+        self.find.counting = None;
+        let found = Arc::new(asked.search.find_all(&self.state.book, asked.within));
+        self.find.matches = Some(Matches {
+            asked,
+            found: found.clone(),
+        });
+        found
+    }
+
+    /// Looks for the matches of `asked` on another thread, once typing has
+    /// rested, unless that is under way.
+    fn count_beside(&mut self, asked: Asked, cx: &mut Context<Self>) {
+        if self
+            .find
+            .counting
+            .as_ref()
+            .is_some_and(|c| c.asked == asked)
+        {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopped, wanted) = (stop.clone(), asked.clone());
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REST).await;
+            // The task is dropped when something else is asked for, so the
+            // book is still the one it was asked of.
+            let Ok(book) = this.read_with(cx, |wb, _| wb.state.book.clone()) else {
+                return;
+            };
+            let search = wanted.clone();
+            let work = cx.background_executor().spawn(async move {
+                let goes_on = || !stopped.load(Ordering::Relaxed);
+                search.search.find_all_while(&book, search.within, goes_on)
+            });
+            let Some(found) = work.await else {
+                return;
+            };
+            let _ = this.update(cx, |wb, cx| {
+                if wb.find.counting.as_ref().is_some_and(|c| c.asked == wanted) {
+                    wb.find.matches = Some(Matches {
+                        asked: wanted,
+                        found: Arc::new(found),
+                    });
+                    cx.notify();
+                }
+            });
+        });
+        self.find.counting = Some(Counting {
+            asked,
+            stop,
+            _task: task,
+        });
+    }
+
+    /// "3 of 12": where the active cell is among the matches. Nothing yet
+    /// while many cells are searched for it.
+    fn match_count(&mut self, cx: &mut Context<Self>) -> String {
+        let Some(search) = self.find.search(self.state.formula_locale()) else {
+            self.find.counting = None;
             return String::new();
         };
+        let asked = self.asked(search);
+        let known = self.find.matches.as_ref().is_some_and(|m| m.asked == asked);
+        if !known {
+            let book = &self.state.book;
+            let cells: usize = match asked.within {
+                Within::Sheet(sheet) => book.len(sheet),
+                Within::Book => book.sheet_ids().iter().map(|s| book.len(*s)).sum(),
+            };
+            if cells > FEW_CELLS {
+                self.count_beside(asked, cx);
+                return String::new();
+            }
+        }
+        let found = self.matches_of(asked.clone());
+        self.find.counting = None;
         let here = self.state.here();
         match (
-            m.found.len(),
-            m.search.position(&self.state.book, &m.found, here),
+            found.len(),
+            asked.search.position(&self.state.book, &found, here),
         ) {
             (0, _) => "No matches".to_owned(),
             (n, Some(i)) => format!("{} of {n}", i + 1),
@@ -339,7 +449,7 @@ impl Workbook {
         if !self.find.open {
             return None;
         }
-        let count = self.match_count();
+        let count = self.match_count(cx);
         Some(dialog::scope(|| self.find_dialog(count, window, cx)))
     }
 
@@ -582,17 +692,40 @@ impl Workbook {
     }
 
     /// The list Find All fills: each match's sheet, cell and value, and
-    /// how many there are. Choosing a row goes to its cell.
+    /// how many there are. Choosing a row goes to its cell. Only the rows
+    /// in view are made, and those round the chosen one, which the arrows
+    /// go to: there may be a match in every cell.
     fn find_results(&self, found: &[Found], picked: usize, cx: &mut Context<Self>) -> Div {
         let book = &self.state.book;
-        let rows = found.iter().enumerate().map(|(i, f)| {
+        const ROW: f32 = controls::LIST_ROW_H;
+        let above = (-f32::from(self.find.results_scroll.offset().y) / ROW).max(0.) as usize;
+        let shown = above.saturating_sub(1)..above + (RESULTS_H / ROW) as usize + 2;
+        let near = picked.saturating_sub(1)..picked + 2;
+        let mut made: Vec<usize> = shown.chain(near).filter(|i| *i < found.len()).collect();
+        made.sort_unstable();
+        made.dedup();
+        let rows = made.into_iter().map(|i| {
+            let f = &found[i];
             let value = book.display(f.sheet, f.at).unwrap_or_default();
             let name = format!("{}!{}  {value}", book.sheet_name(f.sheet), f.at);
             widgets::row(i, name, i == picked, i == picked, cx, move |this, _, cx| {
                 this.pick_found(i, cx);
             })
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(px(i as f32 * ROW))
         });
-        let list = widgets::list_box("Found", RESULTS_H).children(rows);
+        let list = widgets::list_box("Found", RESULTS_H)
+            .track_scroll(&self.find.results_scroll)
+            .child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w_full()
+                    .h(px(found.len() as f32 * ROW))
+                    .children(rows),
+            );
         let count = match found.len() {
             1 => "1 cell found".to_owned(),
             n => format!("{n} cells found"),
@@ -665,6 +798,7 @@ mod tests {
     use zcel_core::{Book, CellRef};
 
     use super::*;
+    use crate::state::GridState;
     use crate::workbook::a11y_shell::{Access, seen};
     use crate::workbook::key_bindings;
 
@@ -736,6 +870,99 @@ mod tests {
         // Escape closes it and gives the grid the keyboard.
         keys(vcx, "escape");
         assert!(!has(Role::Dialog, "Find and Replace"));
+    }
+
+    /// The status line under the buttons.
+    fn count(wb: &Entity<Workbook>, vcx: &mut VisualTestContext) -> String {
+        wb.update(vcx, |wb, cx| wb.match_count(cx))
+    }
+
+    fn pass(vcx: &mut VisualTestContext, time: Duration) {
+        vcx.executor().advance_clock(time);
+        vcx.run_until_parked();
+    }
+
+    /// Types `text` in the cell, and goes back to the active one.
+    fn enter(s: &mut GridState, at: CellRef, text: &str) {
+        let active = s.active();
+        s.select(at, false);
+        s.type_text(text);
+        assert!(s.commit());
+        s.select(active, false);
+    }
+
+    #[gpui::test]
+    fn many_cells_are_counted_beside_the_window_once_typing_rests(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx, false);
+        vcx.simulate_input("pear");
+        assert_eq!(count(&wb, vcx), "1 of 2", "a few are counted at once");
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| {
+                for row in 10..400 {
+                    s.set_cell(CellRef::new(row, 1), "a pear").unwrap();
+                }
+                enter(s, CellRef::new(9, 3), "fig");
+            });
+        });
+        assert_eq!(count(&wb, vcx), "");
+        // Another letter starts the rest anew.
+        pass(vcx, REST / 2);
+        vcx.simulate_input("x");
+        pass(vcx, REST / 2);
+        assert!(
+            wb.read_with(vcx, |wb, _| wb.find.matches.as_ref().unwrap().found.len()
+                == 2)
+        );
+        vcx.simulate_keystrokes("backspace");
+        pass(vcx, REST * 2);
+        assert_eq!(count(&wb, vcx), "1 of 392");
+        // A change of the book is another count; Find Next needs none.
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| enter(s, CellRef::new(0, 0), "plum"));
+        });
+        assert_eq!(count(&wb, vcx), "");
+        keys(vcx, "enter");
+        let at = wb.read_with(vcx, |wb, _| wb.state.active());
+        assert_eq!(at, CellRef::new(2, 0));
+        assert_eq!(count(&wb, vcx), "");
+        pass(vcx, REST * 2);
+        assert_eq!(count(&wb, vcx), "1 of 391");
+        // Closed, it is given up.
+        wb.update(vcx, |wb, cx| {
+            wb.apply(cx, |s| enter(s, CellRef::new(0, 0), "pear"));
+        });
+        assert_eq!(count(&wb, vcx), "");
+        let stop = wb.read_with(vcx, |wb, _| wb.find.counting.as_ref().unwrap().stop.clone());
+        keys(vcx, "escape");
+        assert!(stop.load(Ordering::Relaxed));
+    }
+
+    #[gpui::test]
+    fn a_long_list_of_matches_has_only_the_rows_in_view(cx: &mut TestAppContext) {
+        let (wb, vcx) = open(cx, false);
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                for row in 0..1000 {
+                    s.set_cell(CellRef::new(row, 2), "pear").unwrap();
+                }
+            });
+        });
+        vcx.simulate_input("pear");
+        keys(vcx, "alt-i");
+        let rows = || {
+            let frame = seen::last_frame_but_previews().into_iter();
+            let rows = frame.filter(|a| a.role == Role::ListBoxOption);
+            rows.map(|a| (a.label.to_string(), a.selected == Some(true)))
+                .collect::<Vec<_>>()
+        };
+        assert!(rows().len() < 20, "{}", rows().len());
+        assert_eq!(rows()[0], ("Sheet1!A1  pear".to_owned(), true));
+        // One far down is scrolled to, and the arrows go on from it.
+        wb.update(vcx, |wb, cx| wb.pick_found(900, cx));
+        vcx.run_until_parked();
+        let chosen = |rows: Vec<(String, bool)>| rows.into_iter().find(|r| r.1).unwrap().0;
+        assert_eq!(chosen(rows()), "Sheet1!C899  pear");
+        assert!(rows().len() < 20 && rows().iter().any(|r| r.0.contains("C897")));
     }
 
     #[gpui::test]

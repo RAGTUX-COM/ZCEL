@@ -107,7 +107,7 @@ impl GridState {
         }
     }
 
-    /// Ctrl+; and Ctrl+Shift+;: types today's date (`2026-11-09`) or the
+    /// Ctrl+; and Ctrl+Shift+;: types today's date (`11/9/2026`) or the
     /// time of day (`2:05 PM`) at the caret, starting an entry if none is
     /// in progress. Typed, not computed: the cell holds a fixed value, as
     /// in other spreadsheets.
@@ -122,7 +122,7 @@ impl GridState {
             };
             format!("{hour}:{:02} {meridiem}", now.minute)
         } else {
-            format!("{:04}-{:02}-{:02}", now.year, now.month, now.day)
+            format!("{}/{}/{}", now.month, now.day, now.year)
         };
         self.type_text(&text);
     }
@@ -408,7 +408,7 @@ mod tests {
         let mut s = state();
         s.insert_now(false);
         let date = s.editor().unwrap().buffer.text().to_owned();
-        assert_eq!(date.len(), 10);
+        assert_eq!(date.split('/').count(), 3, "{date}");
         s.confirm(true);
         let (value, format) = CellValue::parse_input_with_format(&date).unwrap();
         assert!(matches!(value, CellValue::Number(n) if n > 40_000.));
@@ -429,7 +429,7 @@ mod tests {
         s.type_text("Due ");
         s.insert_now(false);
         let text = s.editor().unwrap().buffer.text().to_owned();
-        assert!(text.starts_with("Due 20"), "{text}");
+        assert!(text.starts_with("Due ") && text.contains("/20"), "{text}");
     }
 
     #[test]

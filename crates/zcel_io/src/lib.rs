@@ -1584,13 +1584,9 @@ fn read_package_in(
         }
         archive.check()?;
     }
-    let typed = later.len();
     later.extend(formulas);
     // A calculation that ends before its time leaves what Excel worked out.
     book.apply_stored(&later, on_file);
-    for (sheet, at, _) in &later[typed..] {
-        book.forget_implied_format(*sheet, *at);
-    }
     for (sheet, at, quoted) in marked {
         book.set_quoted(sheet, at, quoted);
     }

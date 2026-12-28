@@ -76,7 +76,7 @@ pub(super) fn renamed_input(
         let now = format!("={}", renamed_all(formula.strip_prefix('=')?, renames));
         (now != formula).then_some(now)
     };
-    match cell.to_input() {
+    match cell.unformatted_input() {
         CellInput::Typed(formula) => with(&formula).map(CellInput::Typed),
         CellInput::Array {
             formula,

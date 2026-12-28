@@ -11,10 +11,10 @@ use std::path::PathBuf;
 
 use zcel_core::{
     Axis, Book, CellRange, CellRef, CellStyle, CellValue, ColWidth, DateSystem, Direction, HAlign,
-    MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, format_general,
+    LookPart, MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, format_general,
 };
 
-use crate::state::{GridState, Picked, Reach, ScrollBar};
+use crate::state::{FillChoice, FillHow, GridState, Picked, Reach, ScrollBar};
 
 /// What a held-down mouse button is doing.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -44,6 +44,11 @@ enum Drag {
         grab: (u32, u32),
         target: CellRange,
         copy: bool,
+        /// Where they go: with Shift between other cells.
+        place: cell_helpers::Place,
+        /// The cell pressed with Shift, to which the selection reaches
+        /// when nothing is dragged.
+        pressed: Option<CellRef>,
     },
     /// Dragging a scrollbar's thumb: `bar` as it was when the drag began
     /// (so the thumb keeps still under the pointer while the sheet's extent
@@ -385,6 +390,7 @@ mod break_preview;
 mod breaks;
 mod calc;
 mod calculating;
+mod cell_helpers;
 mod cell_pictures;
 mod cell_styles;
 mod chart_design;
@@ -396,6 +402,7 @@ mod charts;
 mod checkboxes;
 mod chrome;
 mod clipboard;
+mod clipboard_text;
 mod col_fit;
 mod command_search;
 mod commands;
@@ -818,12 +825,15 @@ actions!(
         FormatAccounting,
         ClearNotes,
         FormatScientific,
-        FormatDate,
+        FormatShortDate,
         FormatTime,
         IncreaseDecimal,
         DecreaseDecimal,
         SortAscending,
         SortDescending,
+        PutCellColorOnTop,
+        PutFontColorOnTop,
+        PutIconOnTop,
         ToggleFilter,
         Undo,
         Redo,
@@ -865,6 +875,7 @@ pub struct Workbook {
     state: GridState,
     focus: FocusHandle,
     drag: Drag,
+    helpers: cell_helpers::HelpersUi,
     /// What a dragged drawing's edges go to.
     snaps: crate::state::Snaps,
     /// Select Objects is on.
@@ -1118,6 +1129,7 @@ impl Workbook {
             waiting_spelling: None,
             focus: cx.focus_handle(),
             drag: Drag::None,
+            helpers: cell_helpers::HelpersUi::new(),
             snaps: shape_tools::shared_snaps(cx),
             select_objects: false,
             asking_drop: None,
@@ -1410,6 +1422,7 @@ impl Workbook {
     fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         // Cmd/Ctrl and the wheel zoom, as in other spreadsheets.
         if event.modifiers.platform || event.modifiers.control {
+            self.helpers.ctrl(true);
             let dy = match event.delta {
                 ScrollDelta::Lines(p) => p.y,
                 ScrollDelta::Pixels(p) => f32::from(p.y) / 20.,
@@ -1465,6 +1478,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.helpers.right_drag = false;
         // The box of a dialog that asks for cells takes them.
         let reach = pick_reach(&event.modifiers);
         if self.pick_on_sheet(Picked::Cell(cell), reach, window, cx) {
@@ -1523,8 +1537,15 @@ impl Workbook {
         let extend = event.modifiers.shift;
         let was_editing = self.state.editor().is_some();
         // Picking the selection up by its edge drags it to a new place.
+        // With Shift they go in between others, or, not dragged, the
+        // selection reaches to the cell; a protected sheet takes none in.
+        let free = self
+            .state
+            .book
+            .active_protection(self.state.sheet())
+            .is_none();
         let on_edge = !was_editing
-            && !extend
+            && (!extend || free)
             && event.click_count == 1
             && !self.state.adding_to_selection()
             && self.on_selection_edge(event.position);
@@ -1565,6 +1586,8 @@ impl Workbook {
                 grab: (cell.row - s.start.row, cell.col - s.start.col),
                 target: s,
                 copy,
+                place: cell_helpers::Place::On,
+                pressed: extend.then_some(cell),
             };
             cx.notify();
             return;
@@ -1588,7 +1611,7 @@ impl Workbook {
         if event.pressed_button.is_none() {
             self.hover_cell(cell, cx);
         }
-        if event.pressed_button != Some(MouseButton::Left) {
+        if event.pressed_button != Some(self.helpers.held()) {
             return;
         }
         if let Drag::Fill { copy, .. } = self.drag {
@@ -1611,7 +1634,13 @@ impl Workbook {
             self.drag_break_to(grip, cell, event.position, cx);
             return;
         }
-        if let Drag::Move { grab, copy, .. } = self.drag {
+        if let Drag::Move {
+            grab,
+            copy,
+            pressed,
+            ..
+        } = self.drag
+        {
             let s = self.state.selection();
             let start = CellRef::new(
                 cell.row.saturating_sub(grab.0).min(MAX_ROWS - s.rows()),
@@ -1622,10 +1651,21 @@ impl Workbook {
                 start.offset(i64::from(s.rows()) - 1, i64::from(s.cols()) - 1),
             );
             self.state.fill_preview(cell);
+            let copy = copy || event.modifiers.alt;
+            let between = event.modifiers.shift && !self.helpers.right_drag;
+            let place = match between {
+                true => {
+                    self.place_between(cell, event.position, grab, copy || event.modifiers.control)
+                }
+                false => cell_helpers::Place::On,
+            };
             self.drag = Drag::Move {
                 grab,
                 target,
-                copy: copy || event.modifiers.alt,
+                copy,
+                place,
+                // Off the cell it is a drag.
+                pressed: pressed.filter(|at| *at == cell),
             };
             cx.notify();
             return;
@@ -1653,11 +1693,10 @@ impl Workbook {
             return;
         }
         // A double-click fills down as far as the data beside the selection.
-        if event.click_count >= 2 {
+        if event.click_count >= 2 && event.button == MouseButton::Left {
             self.drag = Drag::None;
             if let Some(target) = self.state.fill_to_adjacent() {
-                let series = !event.modifiers.control;
-                self.refusable_in_a_moment(cx, |s| s.try_fill_to_with(target, series));
+                self.fill_dragged(target, event.modifiers.control, cx);
             }
             return;
         }
@@ -1666,6 +1705,17 @@ impl Workbook {
             copy: event.modifiers.control,
         };
         cx.notify();
+    }
+
+    /// Fills to where the handle was let go, or with `ctrl` the other way.
+    fn fill_dragged(&mut self, target: CellRange, ctrl: bool, cx: &mut Context<Self>) {
+        self.refusable_in_a_moment(cx, |s| {
+            let how = match ctrl {
+                true => s.fill_with_ctrl(target),
+                false => FillHow::AUTO,
+            };
+            s.fill_offering(target, FillChoice::As(how))
+        });
     }
 
     /// Whether `position` (in the window) lies on the edge of the
@@ -1698,6 +1748,26 @@ impl Workbook {
         inside && near_edge
     }
 
+    /// Escape while cells, the fill handle or a line of the page is
+    /// dragged: nothing is dropped when the button is let go.
+    fn cancel_drag(&mut self, cx: &mut Context<Self>) -> bool {
+        let drops = matches!(
+            self.drag,
+            Drag::Fill { .. }
+                | Drag::Move { .. }
+                | Drag::TableResize { .. }
+                | Drag::PageBreak { .. }
+                | Drag::Margin { .. }
+        );
+        if drops {
+            self.drag = Drag::None;
+            self.helpers.right_drag = false;
+            self.scroll_repeat = None;
+            cx.notify();
+        }
+        drops
+    }
+
     /// Mouse release: a fill-handle drag fills, a move drag moves, a
     /// resize becomes one undo step; other drags just end. `control` and
     /// `alt` are the modifiers held at release, which decide copying.
@@ -1714,8 +1784,23 @@ impl Workbook {
                 self.paint_selection(cx);
             }
             Drag::Fill { target, copy } => {
-                let series = !(copy || control);
-                self.refusable_in_a_moment(cx, |s| s.try_fill_to_with(target, series));
+                self.fill_dragged(target, copy || control, cx);
+            }
+            Drag::Move {
+                pressed: Some(cell),
+                ..
+            } => self.update(cx, |s| s.click(cell, true)),
+            Drag::Move {
+                place: cell_helpers::Place::Nowhere,
+                ..
+            } => cx.notify(),
+            Drag::Move {
+                place: cell_helpers::Place::Between(to, axis),
+                copy,
+                ..
+            } => {
+                let copy = copy || control || alt;
+                self.refusable_in_a_moment(cx, |s| s.insert_dragged(to, axis, copy));
             }
             // Let go where it was picked up, a press with Ctrl was a
             // Ctrl+click on a selected cell.
@@ -1898,7 +1983,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if event.pressed_button != Some(MouseButton::Left) {
+        if event.pressed_button != Some(self.helpers.held()) {
             if matches!(
                 self.drag,
                 Drag::Fill { .. }
@@ -1920,6 +2005,7 @@ impl Workbook {
                 self.end_drag((false, false), cx);
             }
             self.drag = Drag::None;
+            self.helpers.right_drag = false;
             self.shape_tools.let_go();
             let on_edge =
                 self.on_selection_edge(event.position) || self.drawing_at(event.position).is_some();
@@ -2081,14 +2167,24 @@ impl Workbook {
             (None, (false, false)) => Axis::Rows,
             // Whole lines selected.
             (None, _) => {
-                self.refusable_in_a_moment(cx, |s| s.edit_whole_lines(insert));
+                self.refusable_in_a_moment(cx, |s| match (insert, s.whole_lines()) {
+                    (true, whole) => {
+                        let axis = if whole == (true, false) {
+                            Axis::Cols
+                        } else {
+                            Axis::Rows
+                        };
+                        s.insert_offering(axis, true, |s| s.edit_whole_lines(true))
+                    }
+                    (false, _) => s.edit_whole_lines(false),
+                });
                 return;
             }
         };
         let mut result = Ok(());
         self.update_in_a_moment(cx, |s| {
             result = if insert {
-                s.insert_lines(axis)
+                s.insert_offering(axis, true, |s| s.insert_lines(axis))
             } else {
                 s.delete_lines(axis)
             };
@@ -2407,7 +2503,7 @@ impl Workbook {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.cell_context_menu(target, event, window, cx)
+                    this.cell_right_mouse_down(target, event, window, cx)
                 }),
             )
             .on_mouse_move(cx.listener(move |this, event, window, cx| {
@@ -2980,7 +3076,11 @@ impl Workbook {
         // Dashed outlines float above the cells, clipped to the cell area.
         let fill_target = match self.drag {
             Drag::Fill { target, .. } if target != selection => Some(target),
-            Drag::Move { target, .. } if target != selection => Some(target),
+            Drag::Move {
+                target,
+                place: cell_helpers::Place::On,
+                ..
+            } if target != selection => Some(target),
             Drag::TableResize { target, .. } => Some(target),
             _ => None,
         };
@@ -3074,6 +3174,10 @@ impl Workbook {
         let fill_handle = (!several)
             .then(|| self.fill_handle(selection, (grid_w, grid_h), cx))
             .flatten();
+        let helper_button = match active {
+            true => self.helper_button((grid_w, grid_h), cx),
+            false => None,
+        };
         let outline_over = SELECTION_BORDER * styling::hairline();
         let on_scroll = cx.listener(move |this, event, window, cx| match pane {
             // The wheel scrolls the pane under the pointer.
@@ -3176,7 +3280,9 @@ impl Workbook {
                     .children(self.note_marks((grid_w, grid_h), cx))
                     .children(self.trace_layer((grid_w, grid_h)))
                     .children(self.totals_button((grid_w, grid_h), cx))
-                    .children(self.error_button((grid_w, grid_h), cx)),
+                    .children(self.error_button((grid_w, grid_h), cx))
+                    .children(self.insertion_line().filter(|_| active))
+                    .children(helper_button),
             );
 
         div()
@@ -3553,6 +3659,13 @@ impl Workbook {
                     cx.listener(|this, event, window, cx| {
                         this.fill_handle_mouse_down(event, window, cx)
                     }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, event, window, cx| {
+                        this.fill_handle_mouse_down(event, window, cx);
+                        this.helpers.right_drag = matches!(this.drag, Drag::Fill { .. });
+                    }),
                 ),
         )
     }
@@ -3655,6 +3768,23 @@ impl Workbook {
         )
     }
 
+    /// The right button pressed on `cell`: on the selection's edge it picks
+    /// the cells up, and elsewhere it opens the cells' menu.
+    fn cell_right_mouse_down(
+        &mut self,
+        cell: CellRef,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.begin_right_drag(cell, event, cx) {
+            cx.stop_propagation();
+            window.focus(&self.focus, cx);
+        } else {
+            self.cell_context_menu(cell, event, window, cx);
+        }
+    }
+
     /// A right-click on `cell`: selects it unless it is in the selection,
     /// then opens the cell menu there.
     fn cell_context_menu(
@@ -3674,6 +3804,7 @@ impl Workbook {
             self.update(cx, |s| s.click(cell, false));
         }
         let has_link = self.state.hyperlink_at(self.state.active()).is_some();
+        let [filter, sort, pick, name] = self.by_cell_items();
         let mut items = vec![
             MenuItem::action("Cut", Cut),
             MenuItem::action("Copy", Copy),
@@ -3710,6 +3841,9 @@ impl Workbook {
                 ],
             }),
             MenuItem::separator(),
+            filter,
+            sort,
+            MenuItem::separator(),
             MenuItem::submenu(Menu {
                 disabled: false,
                 name: "Number Format".into(),
@@ -3718,7 +3852,8 @@ impl Workbook {
                     MenuItem::action("Number", FormatNumber),
                     MenuItem::action("Currency", FormatCurrency),
                     MenuItem::action("Percent", FormatPercent),
-                    MenuItem::action("Date", FormatDate),
+                    MenuItem::action("Short Date", FormatShortDate),
+                    MenuItem::action("Date", excel_keys::DayMonthYearFormat),
                     MenuItem::action("Time", FormatTime),
                 ],
             }),
@@ -3729,7 +3864,9 @@ impl Workbook {
             }),
             MenuItem::separator(),
             format_cells::menu_item(),
+            pick,
             MenuItem::separator(),
+            name,
             MenuItem::action("Hyperlink…", links::InsertHyperlink),
         ];
         if has_link {
@@ -4005,7 +4142,10 @@ impl Workbook {
             .font_family(tokens::interface_font(cx))
             .type_body()
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                if event.modifiers.control {
+                    this.helpers.ctrl(true);
+                }
                 this.release_menu_bar(cx);
                 this.release_shell(cx);
             }))
@@ -4016,6 +4156,32 @@ impl Workbook {
                 MouseButton::Left,
                 cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
                     this.end_drag((event.modifiers.control, event.modifiers.alt), cx);
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Right,
+                cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
+                    this.end_right_drag(event.position, window, cx);
+                }),
+            )
+            // Ctrl alone opens Paste Options, not Ctrl with a click, a drag
+            // or the wheel.
+            .capture_any_mouse_up(cx.listener(|this, event: &gpui::MouseUpEvent, _, _| {
+                if event.modifiers.control {
+                    this.helpers.ctrl(true);
+                }
+            }))
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, _| {
+                if event.modifiers.control {
+                    this.helpers.ctrl(true);
+                }
+            }))
+            .on_modifiers_changed(
+                cx.listener(|this, event: &gpui::ModifiersChangedEvent, _, _| {
+                    if event.modifiers.control {
+                        let dragging = this.drag != Drag::None;
+                        this.helpers.ctrl(dragging);
+                    }
                 }),
             )
             // The Format Painter's cursor: the system has no brush.
@@ -4115,7 +4281,7 @@ impl Workbook {
                 let _ = s.clear_notes();
             },
             FormatScientific => |s| s.set_number_format(NumberFormat::new("0.00E+00")),
-            FormatDate => |s| s.set_number_format(NumberFormat::new("yyyy-mm-dd")),
+            FormatShortDate => |s| s.set_number_format(NumberFormat::new("m/d/yyyy")),
             FormatTime => |s| s.set_number_format(NumberFormat::new("h:mm:ss")),
             IncreaseDecimal => |s| s.change_decimals(1),
             DecreaseDecimal => |s| s.change_decimals(-1),
@@ -4165,8 +4331,9 @@ impl Workbook {
             this.edit_active(GridState::insert_newline, window, cx);
         }))
         .on_action(cx.listener(|this, _: &Cancel, _, cx| {
-            if this.cancel_resize(cx) {
-                // The edge let go is where it was. A calculation goes on.
+            if this.cancel_resize(cx) || this.cancel_drag(cx) {
+                // The edge or cells let go are where they were. A
+                // calculation goes on.
             } else if this.menu_open() {
                 this.close_menu(cx);
             } else if this.state.editor().is_some() || !this.end_calculation(cx) {
@@ -4333,10 +4500,14 @@ impl Workbook {
             this.edit_lines(false, Some(Axis::Cols), cx);
         }))
         .on_action(cx.listener(|this, _: &InsertCellsDown, _, cx| {
-            this.refusable_in_a_moment(cx, |s| s.shift_cells(true, Axis::Rows));
+            this.refusable_in_a_moment(cx, |s| {
+                s.insert_offering(Axis::Rows, false, |s| s.shift_cells(true, Axis::Rows))
+            });
         }))
         .on_action(cx.listener(|this, _: &InsertCellsRight, _, cx| {
-            this.refusable_in_a_moment(cx, |s| s.shift_cells(true, Axis::Cols));
+            this.refusable_in_a_moment(cx, |s| {
+                s.insert_offering(Axis::Cols, false, |s| s.shift_cells(true, Axis::Cols))
+            });
         }))
         .on_action(cx.listener(|this, _: &DeleteCellsUp, _, cx| {
             this.refusable_in_a_moment(cx, |s| s.shift_cells(false, Axis::Rows));
@@ -4360,6 +4531,15 @@ impl Workbook {
         }))
         .on_action(cx.listener(|this, _: &SortAscending, window, cx| this.sort(false, window, cx)))
         .on_action(cx.listener(|this, _: &SortDescending, window, cx| this.sort(true, window, cx)))
+        .on_action(cx.listener(|this, _: &PutCellColorOnTop, window, cx| {
+            this.put_on_top(LookPart::Fill, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &PutFontColorOnTop, window, cx| {
+            this.put_on_top(LookPart::Font, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &PutIconOnTop, window, cx| {
+            this.put_on_top(LookPart::Icon, window, cx);
+        }))
         .on_action(cx.listener(|this, _: &ToggleFilter, _, cx| this.toggle_filter(cx)))
     }
 
@@ -4394,6 +4574,7 @@ impl Workbook {
         let root = Self::on_toolpak_actions(root, cx);
         let root = Self::on_evaluate_actions(root, cx);
         let root = Self::on_tracing_actions(root, cx);
+        let root = Self::on_helper_actions(root, cx);
         let root = Self::on_error_actions(root, cx);
         let root = Self::on_excel_key_actions(root, cx);
         let root = self.find_actions(root, cx);
@@ -4790,7 +4971,7 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         ]);
         format_keys!(
             "2", "@" => FormatTime,
-            "3", "#" => FormatDate,
+            "3", "#" => excel_keys::DayMonthYearFormat,
             "4", "$" => FormatCurrency,
         );
     }
@@ -4837,6 +5018,15 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
         drawings::SelectFirstObject,
         ctx,
     ));
+    // Ctrl pressed and let go on its own, as in Excel for Windows.
+    if cfg!(not(target_os = "macos")) {
+        let grid = Some(GRID_CONTEXT);
+        bindings.push(KeyBinding::new(
+            "control",
+            cell_helpers::PasteOptionsMenu,
+            grid,
+        ));
+    }
     if menu::wants_menu_bar() {
         // Alt pressed and let go on its own, as Windows menus take it.
         bindings.push(KeyBinding::new("alt", menu::FocusMenuBar, ctx));
@@ -4987,7 +5177,8 @@ fn menus_with(recent: &[std::path::PathBuf]) -> Vec<gpui::Menu> {
                 MenuItem::action("Currency", FormatCurrency),
                 MenuItem::action("Percent", FormatPercent),
                 MenuItem::action("Scientific", FormatScientific),
-                MenuItem::action("Date", FormatDate),
+                MenuItem::action("Short Date", FormatShortDate),
+                MenuItem::action("Date", excel_keys::DayMonthYearFormat),
                 MenuItem::action("Time", FormatTime),
                 MenuItem::separator(),
                 MenuItem::action("Increase Decimal", IncreaseDecimal),

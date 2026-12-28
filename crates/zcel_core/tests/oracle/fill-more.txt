@@ -1,0 +1,3244 @@
+# More of what Excel 365 for Windows fills in, written by tools/oracle/windows/fill-more.ps1:
+# down or up, the choice, the cells filled from, and the cells filled, those next to them
+# first. Lanes beside each other are parted by semicolons. A cell d46023 is a date
+# (yyyy-mm-dd), D46023.5 one with its time, t.5 a time (hh:mm) and T1.5 one in [h]:mm.
+down|default|5,|6,,7,,8,
+down|copy|5,|5,,5,,5,
+down|series|5,|6,,7,,8,
+down|days|5,|5,,5,,5,
+down|weekdays|5,|5,,5,,5,
+down|months|5,|5,,5,,5,
+down|years|5,|5,,5,,5,
+down|linear|5,|6,,7,,8,
+down|growth|5,|5,,5,,5,
+down|default|,5|,6,,7,,8
+down|copy|,5|,5,,5,,5
+down|series|,5|,6,,7,,8
+down|days|,5|,5,,5,,5
+down|weekdays|,5|,5,,5,,5
+down|months|,5|,5,,5,,5
+down|years|,5|,5,,5,,5
+down|linear|,5|,6,,7,,8
+down|growth|,5|,5,,5,,5
+down|default|1,,3|5,,7,9,,11
+down|copy|1,,3|1,,3,1,,3
+down|series|1,,3|5,,7,9,,11
+down|days|1,,3|1,,3,1,,3
+down|weekdays|1,,3|1,,3,1,,3
+down|months|1,,3|1,,3,1,,3
+down|years|1,,3|1,,3,1,,3
+down|linear|1,,3|4,5,6,7,8,9
+down|growth|1,,3|5.19615242270664,9.00000000000001,15.5884572681199,27,46.7653718043598,81.0000000000001
+down|default|5,,|6,,,7,,
+down|copy|5,,|5,,,5,,
+down|series|5,,|6,,,7,,
+down|days|5,,|5,,,5,,
+down|weekdays|5,,|5,,,5,,
+down|months|5,,|5,,,5,,
+down|years|5,,|5,,,5,,
+down|linear|5,,|6,,,7,,
+down|growth|5,,|5,,,5,,
+down|default|1,2,,|3,4,,,5,6
+down|copy|1,2,,|1,2,,,1,2
+down|series|1,2,,|3,4,,,5,6
+down|days|1,2,,|1,2,,,1,2
+down|weekdays|1,2,,|1,2,,,1,2
+down|months|1,2,,|1,2,,,1,2
+down|years|1,2,,|1,2,,,1,2
+down|linear|1,2,,|5,6,7,8,9,10
+down|growth|1,2,,|16,32,64,128,256,512
+down|default|a,1,2|a,3,4,a,5,6
+down|copy|a,1,2|a,1,2,a,1,2
+down|series|a,1,2|a,3,4,a,5,6
+down|days|a,1,2|a,1,2,a,1,2
+down|weekdays|a,1,2|a,1,2,a,1,2
+down|months|a,1,2|a,1,2,a,1,2
+down|years|a,1,2|a,1,2,a,1,2
+down|linear|a,1,2|a,3,4,a,5,6
+down|growth|a,1,2|a,4,8,a,16,32
+down|default|a,1,b,2|a,2,b,3,a,3
+down|copy|a,1,b,2|a,1,b,2,a,1
+down|series|a,1,b,2|a,2,b,3,a,3
+down|days|a,1,b,2|a,1,b,2,a,1
+down|weekdays|a,1,b,2|a,1,b,2,a,1
+down|months|a,1,b,2|a,1,b,2,a,1
+down|years|a,1,b,2|a,1,b,2,a,1
+down|linear|a,1,b,2|a,2,b,3,a,3
+down|growth|a,1,b,2|a,1,b,2,a,1
+down|default|1,a,3,b|2,a,4,b,3,a
+down|copy|1,a,3,b|1,a,3,b,1,a
+down|series|1,a,3,b|2,a,4,b,3,a
+down|days|1,a,3,b|1,a,3,b,1,a
+down|weekdays|1,a,3,b|1,a,3,b,1,a
+down|months|1,a,3,b|1,a,3,b,1,a
+down|years|1,a,3,b|1,a,3,b,1,a
+down|linear|1,a,3,b|2,a,4,b,3,a
+down|growth|1,a,3,b|1,a,3,b,1,a
+down|default|1,2,a,5,9|3,4,a,13,17,5
+down|copy|1,2,a,5,9|1,2,a,5,9,1
+down|series|1,2,a,5,9|3,4,a,13,17,5
+down|days|1,2,a,5,9|1,2,a,5,9,1
+down|weekdays|1,2,a,5,9|1,2,a,5,9,1
+down|months|1,2,a,5,9|1,2,a,5,9,1
+down|years|1,2,a,5,9|1,2,a,5,9,1
+down|linear|1,2,a,5,9|3,4,a,13,17,5
+down|growth|1,2,a,5,9|4,8,a,16.2,29.16,16
+down|default|a,d46000|a,46001,a,46002,a,46003
+down|copy|a,d46000|a,46000,a,46000,a,46000
+down|series|a,d46000|a,46001,a,46002,a,46003
+down|days|a,d46000|a,46001,a,46002,a,46003
+down|weekdays|a,d46000|a,46001,a,46002,a,46003
+down|months|a,d46000|a,46031,a,46062,a,46090
+down|years|a,d46000|a,46365,a,46730,a,47096
+down|linear|a,d46000|a,46000,a,46000,a,46000
+down|growth|a,d46000|a,46000,a,46000,a,46000
+down|default|d46000,1|46001,2,46002,3,46003,4
+down|copy|d46000,1|46000,1,46000,1,46000,1
+down|series|d46000,1|46001,2,46002,3,46003,4
+down|days|d46000,1|46001,1,46002,1,46003,1
+down|weekdays|d46000,1|46001,1,46002,1,46003,1
+down|months|d46000,1|46031,1,46062,1,46090,1
+down|years|d46000,1|46365,1,46730,1,47096,1
+down|linear|d46000,1|46000,2,46000,3,46000,4
+down|growth|d46000,1|46000,1,46000,1,46000,1
+down|default|1,d46000|2,46001,3,46002,4,46003
+down|copy|1,d46000|1,46000,1,46000,1,46000
+down|series|1,d46000|2,46001,3,46002,4,46003
+down|days|1,d46000|1,46001,1,46002,1,46003
+down|weekdays|1,d46000|1,46001,1,46002,1,46003
+down|months|1,d46000|1,46031,1,46062,1,46090
+down|years|1,d46000|1,46365,1,46730,1,47096
+down|linear|1,d46000|2,46000,3,46000,4,46000
+down|growth|1,d46000|1,46000,1,46000,1,46000
+down|default|a,,1|a,,2,a,,3
+down|copy|a,,1|a,,1,a,,1
+down|series|a,,1|a,,2,a,,3
+down|days|a,,1|a,,1,a,,1
+down|weekdays|a,,1|a,,1,a,,1
+down|months|a,,1|a,,1,a,,1
+down|years|a,,1|a,,1,a,,1
+down|linear|a,,1|a,,2,a,,3
+down|growth|a,,1|a,,1,a,,1
+down|default|x,5,|x,6,,x,7,
+down|copy|x,5,|x,5,,x,5,
+down|series|x,5,|x,6,,x,7,
+down|days|x,5,|x,5,,x,5,
+down|weekdays|x,5,|x,5,,x,5,
+down|months|x,5,|x,5,,x,5,
+down|years|x,5,|x,5,,x,5,
+down|linear|x,5,|x,6,,x,7,
+down|growth|x,5,|x,5,,x,5,
+down|default|TRUE,1|TRUE,2,TRUE,3,TRUE,4
+down|copy|TRUE,1|TRUE,1,TRUE,1,TRUE,1
+down|series|TRUE,1|TRUE,2,TRUE,3,TRUE,4
+down|days|TRUE,1|TRUE,1,TRUE,1,TRUE,1
+down|weekdays|TRUE,1|TRUE,1,TRUE,1,TRUE,1
+down|months|TRUE,1|TRUE,1,TRUE,1,TRUE,1
+down|years|TRUE,1|TRUE,1,TRUE,1,TRUE,1
+down|linear|TRUE,1|TRUE,2,TRUE,3,TRUE,4
+down|growth|TRUE,1|TRUE,1,TRUE,1,TRUE,1
+down|default|=1+1,5|=1+1,6,=1+1,7,=1+1,8
+down|copy|=1+1,5|=1+1,5,=1+1,5,=1+1,5
+down|series|=1+1,5|=1+1,6,=1+1,7,=1+1,8
+down|days|=1+1,5|=1+1,5,=1+1,5,=1+1,5
+down|weekdays|=1+1,5|=1+1,5,=1+1,5,=1+1,5
+down|months|=1+1,5|=1+1,5,=1+1,5,=1+1,5
+down|years|=1+1,5|=1+1,5,=1+1,5,=1+1,5
+down|linear|=1+1,5|=1+1,6,=1+1,7,=1+1,8
+down|growth|=1+1,5|=1+1,5,=1+1,5,=1+1,5
+down|default|5,=1+1|6,=1+1,7,=1+1,8,=1+1
+down|copy|5,=1+1|5,=1+1,5,=1+1,5,=1+1
+down|series|5,=1+1|6,=1+1,7,=1+1,8,=1+1
+down|days|5,=1+1|5,=1+1,5,=1+1,5,=1+1
+down|weekdays|5,=1+1|5,=1+1,5,=1+1,5,=1+1
+down|months|5,=1+1|5,=1+1,5,=1+1,5,=1+1
+down|years|5,=1+1|5,=1+1,5,=1+1,5,=1+1
+down|linear|5,=1+1|6,=1+1,7,=1+1,8,=1+1
+down|growth|5,=1+1|5,=1+1,5,=1+1,5,=1+1
+down|default|d46053,d46022|45991,45961,45930,45900,45869,45838
+down|copy|d46053,d46022|46053,46022,46053,46022,46053,46022
+down|series|d46053,d46022|45991,45961,45930,45900,45869,45838
+down|days|d46053,d46022|45991,45960,45929,45898,45867,45836
+down|weekdays|d46053,d46022|45989,45961,45930,45898,45869,45838
+down|months|d46053,d46022|45991,45961,45930,45900,45869,45838
+down|years|d46053,d46022|46418,46387,46783,46752,47149,47118
+down|linear|d46053,d46022|46053,46022,46053,46022,46053,46022
+down|growth|d46053,d46022|46053,46022,46053,46022,46053,46022
+down|default|d46022,d45991,d45961|45930,45900,45869,45838,45808,45777
+down|copy|d46022,d45991,d45961|46022,45991,45961,46022,45991,45961
+down|series|d46022,d45991,d45961|45930,45900,45869,45838,45808,45777
+down|days|d46022,d45991,d45961|45930,45900,45869,45838,45808,45777
+down|weekdays|d46022,d45991,d45961|45930,45898,45869,45838,45807,45777
+down|months|d46022,d45991,d45961|45930,45900,45869,45838,45808,45777
+down|years|d46022,d45991,d45961|46387,46356,46326,46752,46721,46691
+down|linear|d46022,d45991,d45961|46022,45991,45961,46022,45991,45961
+down|growth|d46022,d45991,d45961|46022,45991,45961,46022,45991,45961
+down|default|d46001,d46000|45999,45998,45997,45996,45995,45994
+down|copy|d46001,d46000|46001,46000,46001,46000,46001,46000
+down|series|d46001,d46000|45999,45998,45997,45996,45995,45994
+down|days|d46001,d46000|45999,45998,45997,45996,45995,45994
+down|weekdays|d46001,d46000|45999,45996,45995,45994,45993,45992
+down|months|d46001,d46000|46032,46031,46063,46062,46091,46090
+down|years|d46001,d46000|46366,46365,46731,46730,47097,47096
+down|linear|d46001,d46000|46001,46000,46001,46000,46001,46000
+down|growth|d46001,d46000|46001,46000,46001,46000,46001,46000
+down|default|d46010,d46003|45996,45989,45982,45975,45968,45961
+down|copy|d46010,d46003|46010,46003,46010,46003,46010,46003
+down|series|d46010,d46003|45996,45989,45982,45975,45968,45961
+down|days|d46010,d46003|45996,45989,45982,45975,45968,45961
+down|weekdays|d46010,d46003|46017,46010,46024,46017,46031,46024
+down|months|d46010,d46003|46041,46034,46072,46065,46100,46093
+down|years|d46010,d46003|46375,46368,46740,46733,47106,47099
+down|linear|d46010,d46003|46010,46003,46010,46003,46010,46003
+down|growth|d46010,d46003|46010,46003,46010,46003,46010,46003
+down|default|d46081,d46053|46022,45991,45961,45930,45900,45869
+down|copy|d46081,d46053|46081,46053,46081,46053,46081,46053
+down|series|d46081,d46053|46022,45991,45961,45930,45900,45869
+down|days|d46081,d46053|46025,45997,45969,45941,45913,45885
+down|weekdays|d46081,d46053|46022,45989,45961,45930,45898,45869
+down|months|d46081,d46053|46022,45991,45961,45930,45900,45869
+down|years|d46081,d46053|46446,46418,46812,46783,47177,47149
+down|linear|d46081,d46053|46081,46053,46081,46053,46081,46053
+down|growth|d46081,d46053|46081,46053,46081,46053,46081,46053
+down|default|d45688,d45716|45747,45777,45808,45838,45869,45900
+down|copy|d45688,d45716|45688,45716,45688,45716,45688,45716
+down|series|d45688,d45716|45747,45777,45808,45838,45869,45900
+down|days|d45688,d45716|45744,45772,45800,45828,45856,45884
+down|weekdays|d45688,d45716|45747,45777,45807,45838,45869,45898
+down|months|d45688,d45716|45747,45777,45808,45838,45869,45900
+down|years|d45688,d45716|46053,46081,46418,46446,46783,46812
+down|linear|d45688,d45716|45688,45716,45688,45716,45688,45716
+down|growth|d45688,d45716|45688,45716,45688,45716,45688,45716
+down|default|d45350,d45716|46081,46446,46811,47177,47542,47907
+down|copy|d45350,d45716|45350,45716,45350,45716,45350,45716
+down|series|d45350,d45716|46081,46446,46811,47177,47542,47907
+down|days|d45350,d45716|46082,46448,46814,47180,47546,47912
+down|weekdays|d45350,d45716|46080,46444,46811,47177,47542,47907
+down|months|d45350,d45716|46081,46446,46811,47177,47542,47907
+down|years|d45350,d45716|46081,46446,46811,47177,47542,47907
+down|linear|d45350,d45716|45350,45716,45350,45716,45350,45716
+down|growth|d45350,d45716|45350,45716,45350,45716,45350,45716
+down|default|d46023,d46054,d46082|46113,46143,46174,46204,46235,46266
+down|copy|d46023,d46054,d46082|46023,46054,46082,46023,46054,46082
+down|series|d46023,d46054,d46082|46113,46143,46174,46204,46235,46266
+down|days|d46023,d46054,d46082|46113,46143,46174,46204,46235,46266
+down|weekdays|d46023,d46054,d46082|46113,46143,46174,46204,46234,46266
+down|months|d46023,d46054,d46082|46113,46143,46174,46204,46235,46266
+down|years|d46023,d46054,d46082|46388,46419,46447,46753,46784,46813
+down|linear|d46023,d46054,d46082|46023,46054,46082,46023,46054,46082
+down|growth|d46023,d46054,d46082|46023,46054,46082,46023,46054,46082
+down|default|d46023.5|46024,46025,46026,46027,46028,46029
+down|copy|d46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+down|series|d46023.5|46024,46025,46026,46027,46028,46029
+down|days|d46023.5|46024,46025,46026,46027,46028,46029
+down|weekdays|d46023.5|46024,46027,46028,46029,46030,46031
+down|months|d46023.5|46054,46082,46113,46143,46174,46204
+down|years|d46023.5|46388,46753,47119,47484,47849,48214
+down|linear|d46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+down|growth|d46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+down|default|d46023.5,d46024.5|46025,46026,46027,46028,46029,46030
+down|copy|d46023.5,d46024.5|46023.5,46024.5,46023.5,46024.5,46023.5,46024.5
+down|series|d46023.5,d46024.5|46025,46026,46027,46028,46029,46030
+down|days|d46023.5,d46024.5|46025,46026,46027,46028,46029,46030
+down|weekdays|d46023.5,d46024.5|46027,46028,46029,46030,46031,46034
+down|months|d46023.5,d46024.5|46054,46055,46082,46083,46113,46114
+down|years|d46023.5,d46024.5|46388,46389,46753,46754,47119,47120
+down|linear|d46023.5,d46024.5|46023.5,46024.5,46023.5,46024.5,46023.5,46024.5
+down|growth|d46023.5,d46024.5|46023.5,46024.5,46023.5,46024.5,46023.5,46024.5
+down|default|t.5,t.75|1,1.25,1.5,1.75,2,2.25
+down|series|t.5,t.75|1,1.25,1.5,1.75,2,2.25
+down|default|t.9|0.941666666666667,0.983333333333333,1.025,1.06666666666667,1.10833333333333,1.15
+down|series|t.9|0.941666666666667,0.983333333333333,1.025,1.06666666666667,1.10833333333333,1.15
+down|default|t.25,a|0.291666666666667,a,0.333333333333333,a,0.375,a
+down|series|t.25,a|0.291666666666667,a,0.333333333333333,a,0.375,a
+down|default|d46023,d46023|46023,46023,46023,46023,46023,46023
+down|copy|d46023,d46023|46023,46023,46023,46023,46023,46023
+down|series|d46023,d46023|46023,46023,46023,46023,46023,46023
+down|days|d46023,d46023|46023,46023,46023,46023,46023,46023
+down|weekdays|d46023,d46023|46023,46023,46023,46023,46023,46023
+down|months|d46023,d46023|46054,46054,46082,46082,46113,46113
+down|years|d46023,d46023|46388,46388,46753,46753,47119,47119
+down|linear|d46023,d46023|46023,46023,46023,46023,46023,46023
+down|growth|d46023,d46023|46023,46023,46023,46023,46023,46023
+down|default|d46023,d46113|46204,46296,46388,46478,46569,46661
+down|copy|d46023,d46113|46023,46113,46023,46113,46023,46113
+down|series|d46023,d46113|46204,46296,46388,46478,46569,46661
+down|days|d46023,d46113|46203,46293,46383,46473,46563,46653
+down|weekdays|d46023,d46113|46204,46296,46388,46478,46569,46661
+down|months|d46023,d46113|46204,46296,46388,46478,46569,46661
+down|years|d46023,d46113|46388,46478,46753,46844,47119,47209
+down|linear|d46023,d46113|46023,46113,46023,46113,46023,46113
+down|growth|d46023,d46113|46023,46113,46023,46113,46023,46113
+down|default|d46053,d46142|46234,46326,46418,46507,46599,46691
+down|copy|d46053,d46142|46053,46142,46053,46142,46053,46142
+down|series|d46053,d46142|46234,46326,46418,46507,46599,46691
+down|days|d46053,d46142|46231,46320,46409,46498,46587,46676
+down|weekdays|d46053,d46142|46234,46325,46416,46507,46598,46689
+down|months|d46053,d46142|46234,46326,46418,46507,46599,46691
+down|years|d46053,d46142|46418,46507,46783,46873,47149,47238
+down|linear|d46053,d46142|46053,46142,46053,46142,46053,46142
+down|growth|d46053,d46142|46053,46142,46053,46142,46053,46142
+down|default|d46022,d46387|46752,47118,47483,47848,48213,48579
+down|copy|d46022,d46387|46022,46387,46022,46387,46022,46387
+down|series|d46022,d46387|46752,47118,47483,47848,48213,48579
+down|days|d46022,d46387|46752,47117,47482,47847,48212,48577
+down|weekdays|d46022,d46387|46752,47116,47483,47848,48213,48579
+down|months|d46022,d46387|46752,47118,47483,47848,48213,48579
+down|years|d46022,d46387|46752,47118,47483,47848,48213,48579
+down|linear|d46022,d46387|46022,46387,46022,46387,46022,46387
+down|growth|d46022,d46387|46022,46387,46022,46387,46022,46387
+down|default|Mon,Tue|Wed,Thu,Fri,Sat,Sun,Mon
+down|copy|Mon,Tue|Mon,Tue,Mon,Tue,Mon,Tue
+down|series|Mon,Tue|Wed,Thu,Fri,Sat,Sun,Mon
+down|days|Mon,Tue|Wed,Thu,Fri,Sat,Sun,Mon
+down|weekdays|Mon,Tue|Wed,Thu,Fri,Mon,Tue,Wed
+down|months|Mon,Tue|Mon,Tue,Mon,Tue,Mon,Tue
+down|years|Mon,Tue|Mon,Tue,Mon,Tue,Mon,Tue
+down|linear|Mon,Tue|Mon,Tue,Mon,Tue,Mon,Tue
+down|growth|Mon,Tue|Mon,Tue,Mon,Tue,Mon,Tue
+down|default|Fri|Sat,Sun,Mon,Tue,Wed,Thu
+down|copy|Fri|Fri,Fri,Fri,Fri,Fri,Fri
+down|series|Fri|Sat,Sun,Mon,Tue,Wed,Thu
+down|days|Fri|Sat,Sun,Mon,Tue,Wed,Thu
+down|weekdays|Fri|Mon,Tue,Wed,Thu,Fri,Mon
+down|months|Fri|Fri,Fri,Fri,Fri,Fri,Fri
+down|years|Fri|Fri,Fri,Fri,Fri,Fri,Fri
+down|linear|Fri|Fri,Fri,Fri,Fri,Fri,Fri
+down|growth|Fri|Fri,Fri,Fri,Fri,Fri,Fri
+down|default|Mon,Fri|Tue,Sat,Wed,Sun,Thu,Mon
+down|copy|Mon,Fri|Mon,Fri,Mon,Fri,Mon,Fri
+down|series|Mon,Fri|Tue,Sat,Wed,Sun,Thu,Mon
+down|days|Mon,Fri|Tue,Sat,Wed,Sun,Thu,Mon
+down|weekdays|Mon,Fri|Thu,Wed,Tue,Mon,Fri,Thu
+down|months|Mon,Fri|Mon,Fri,Mon,Fri,Mon,Fri
+down|years|Mon,Fri|Mon,Fri,Mon,Fri,Mon,Fri
+down|linear|Mon,Fri|Mon,Fri,Mon,Fri,Mon,Fri
+down|growth|Mon,Fri|Mon,Fri,Mon,Fri,Mon,Fri
+down|default|Fri,Thu|Wed,Tue,Mon,Sun,Sat,Fri
+down|copy|Fri,Thu|Fri,Thu,Fri,Thu,Fri,Thu
+down|series|Fri,Thu|Wed,Tue,Mon,Sun,Sat,Fri
+down|days|Fri,Thu|Wed,Tue,Mon,Sun,Sat,Fri
+down|months|Fri,Thu|Fri,Thu,Fri,Thu,Fri,Thu
+down|years|Fri,Thu|Fri,Thu,Fri,Thu,Fri,Thu
+down|linear|Fri,Thu|Fri,Thu,Fri,Thu,Fri,Thu
+down|growth|Fri,Thu|Fri,Thu,Fri,Thu,Fri,Thu
+down|default|Sun,Sat|Fri,Thu,Wed,Tue,Mon,Sun
+down|copy|Sun,Sat|Sun,Sat,Sun,Sat,Sun,Sat
+down|series|Sun,Sat|Fri,Thu,Wed,Tue,Mon,Sun
+down|days|Sun,Sat|Fri,Thu,Wed,Tue,Mon,Sun
+down|weekdays|Sun,Sat|Tue,Wed,Thu,Fri,Mon,Tue
+down|months|Sun,Sat|Sun,Sat,Sun,Sat,Sun,Sat
+down|years|Sun,Sat|Sun,Sat,Sun,Sat,Sun,Sat
+down|linear|Sun,Sat|Sun,Sat,Sun,Sat,Sun,Sat
+down|growth|Sun,Sat|Sun,Sat,Sun,Sat,Sun,Sat
+down|default|MON|TUE,WED,THU,FRI,SAT,SUN
+down|series|MON|TUE,WED,THU,FRI,SAT,SUN
+down|default|monday|tuesday,wednesday,thursday,friday,saturday,sunday
+down|series|monday|tuesday,wednesday,thursday,friday,saturday,sunday
+down|default|Jan,Mar|May,Jul,Sep,Nov,Jan,Mar
+down|copy|Jan,Mar|Jan,Mar,Jan,Mar,Jan,Mar
+down|series|Jan,Mar|May,Jul,Sep,Nov,Jan,Mar
+down|days|Jan,Mar|Jan,Mar,Jan,Mar,Jan,Mar
+down|weekdays|Jan,Mar|Jan,Mar,Jan,Mar,Jan,Mar
+down|months|Jan,Mar|May,Jul,Sep,Nov,Jan,Mar
+down|years|Jan,Mar|Jan,Mar,Jan,Mar,Jan,Mar
+down|linear|Jan,Mar|Jan,Mar,Jan,Mar,Jan,Mar
+down|growth|Jan,Mar|Jan,Mar,Jan,Mar,Jan,Mar
+down|default|Dec,Nov|Oct,Sep,Aug,Jul,Jun,May
+down|copy|Dec,Nov|Dec,Nov,Dec,Nov,Dec,Nov
+down|series|Dec,Nov|Oct,Sep,Aug,Jul,Jun,May
+down|days|Dec,Nov|Dec,Nov,Dec,Nov,Dec,Nov
+down|weekdays|Dec,Nov|Dec,Nov,Dec,Nov,Dec,Nov
+down|months|Dec,Nov|Oct,Sep,Aug,Jul,Jun,May
+down|years|Dec,Nov|Dec,Nov,Dec,Nov,Dec,Nov
+down|linear|Dec,Nov|Dec,Nov,Dec,Nov,Dec,Nov
+down|growth|Dec,Nov|Dec,Nov,Dec,Nov,Dec,Nov
+down|default|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+down|copy|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+down|series|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+down|days|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+down|weekdays|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+down|months|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+down|years|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+down|linear|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+down|growth|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+down|default|Sept|Sept,Sept,Sept,Sept,Sept,Sept
+down|series|Sept|Sept,Sept,Sept,Sept,Sept,Sept
+down|default|May|June,July,August,September,October,November
+down|copy|May|May,May,May,May,May,May
+down|series|May|June,July,August,September,October,November
+down|days|May|May,May,May,May,May,May
+down|weekdays|May|May,May,May,May,May,May
+down|months|May|June,July,August,September,October,November
+down|years|May|May,May,May,May,May,May
+down|linear|May|May,May,May,May,May,May
+down|growth|May|May,May,May,May,May,May
+down|default|June,July|August,September,October,November,December,January
+down|series|June,July|August,September,October,November,December,January
+down|default|Mon,Jan|Tue,Feb,Wed,Mar,Thu,Apr
+down|copy|Mon,Jan|Mon,Jan,Mon,Jan,Mon,Jan
+down|series|Mon,Jan|Tue,Feb,Wed,Mar,Thu,Apr
+down|days|Mon,Jan|Tue,Jan,Wed,Jan,Thu,Jan
+down|weekdays|Mon,Jan|Tue,Jan,Wed,Jan,Thu,Jan
+down|months|Mon,Jan|Mon,Feb,Mon,Mar,Mon,Apr
+down|years|Mon,Jan|Mon,Jan,Mon,Jan,Mon,Jan
+down|linear|Mon,Jan|Mon,Jan,Mon,Jan,Mon,Jan
+down|growth|Mon,Jan|Mon,Jan,Mon,Jan,Mon,Jan
+down|default|Mon,1|Tue,2,Wed,3,Thu,4
+down|copy|Mon,1|Mon,1,Mon,1,Mon,1
+down|series|Mon,1|Tue,2,Wed,3,Thu,4
+down|days|Mon,1|Tue,1,Wed,1,Thu,1
+down|weekdays|Mon,1|Tue,1,Wed,1,Thu,1
+down|months|Mon,1|Mon,1,Mon,1,Mon,1
+down|years|Mon,1|Mon,1,Mon,1,Mon,1
+down|linear|Mon,1|Mon,2,Mon,3,Mon,4
+down|growth|Mon,1|Mon,1,Mon,1,Mon,1
+down|default|Jan,5|Feb,6,Mar,7,Apr,8
+down|copy|Jan,5|Jan,5,Jan,5,Jan,5
+down|series|Jan,5|Feb,6,Mar,7,Apr,8
+down|days|Jan,5|Jan,5,Jan,5,Jan,5
+down|weekdays|Jan,5|Jan,5,Jan,5,Jan,5
+down|months|Jan,5|Feb,5,Mar,5,Apr,5
+down|years|Jan,5|Jan,5,Jan,5,Jan,5
+down|linear|Jan,5|Jan,6,Jan,7,Jan,8
+down|growth|Jan,5|Jan,5,Jan,5,Jan,5
+down|default|Mon,x|Tue,x,Wed,x,Thu,x
+down|copy|Mon,x|Mon,x,Mon,x,Mon,x
+down|series|Mon,x|Tue,x,Wed,x,Thu,x
+down|days|Mon,x|Tue,x,Wed,x,Thu,x
+down|weekdays|Mon,x|Tue,x,Wed,x,Thu,x
+down|months|Mon,x|Mon,x,Mon,x,Mon,x
+down|years|Mon,x|Mon,x,Mon,x,Mon,x
+down|linear|Mon,x|Mon,x,Mon,x,Mon,x
+down|growth|Mon,x|Mon,x,Mon,x,Mon,x
+down|default|Q1|Q2,Q3,Q4,Q1,Q2,Q3
+down|copy|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+down|series|Q1|Q2,Q3,Q4,Q1,Q2,Q3
+down|days|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+down|weekdays|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+down|months|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+down|years|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+down|linear|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+down|growth|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+down|default|Q3,Q4|Q1,Q2,Q3,Q4,Q1,Q2
+down|series|Q3,Q4|Q1,Q2,Q3,Q4,Q1,Q2
+down|default|Q4|Q1,Q2,Q3,Q4,Q1,Q2
+down|series|Q4|Q1,Q2,Q3,Q4,Q1,Q2
+down|default|Qtr 1|Qtr 2,Qtr 3,Qtr 4,Qtr 1,Qtr 2,Qtr 3
+down|series|Qtr 1|Qtr 2,Qtr 3,Qtr 4,Qtr 1,Qtr 2,Qtr 3
+down|default|Quarter 4|Quarter 1,Quarter 2,Quarter 3,Quarter 4,Quarter 1,Quarter 2
+down|series|Quarter 4|Quarter 1,Quarter 2,Quarter 3,Quarter 4,Quarter 1,Quarter 2
+down|default|Q5|Q6,Q7,Q8,Q9,Q10,Q11
+down|series|Q5|Q6,Q7,Q8,Q9,Q10,Q11
+down|default|q2|q3,q4,q1,q2,q3,q4
+down|series|q2|q3,q4,q1,q2,q3,q4
+down|default|Q1 2026|Q1 2027,Q1 2028,Q1 2029,Q1 2030,Q1 2031,Q1 2032
+down|series|Q1 2026|Q1 2027,Q1 2028,Q1 2029,Q1 2030,Q1 2031,Q1 2032
+down|default|1st|2nd,3rd,4th,5th,6th,7th
+down|copy|1st|1st,1st,1st,1st,1st,1st
+down|series|1st|2nd,3rd,4th,5th,6th,7th
+down|days|1st|1st,1st,1st,1st,1st,1st
+down|weekdays|1st|1st,1st,1st,1st,1st,1st
+down|months|1st|1st,1st,1st,1st,1st,1st
+down|years|1st|1st,1st,1st,1st,1st,1st
+down|linear|1st|1st,1st,1st,1st,1st,1st
+down|growth|1st|1st,1st,1st,1st,1st,1st
+down|default|2nd|3rd,4th,5th,6th,7th,8th
+down|series|2nd|3rd,4th,5th,6th,7th,8th
+down|default|3rd|4th,5th,6th,7th,8th,9th
+down|series|3rd|4th,5th,6th,7th,8th,9th
+down|default|11th|12th,13th,14th,15th,16th,17th
+down|series|11th|12th,13th,14th,15th,16th,17th
+down|default|1st,3rd|5th,7th,9th,11th,13th,15th
+down|series|1st,3rd|5th,7th,9th,11th,13th,15th
+down|default|5 apples|6 apples,7 apples,8 apples,9 apples,10 apples,11 apples
+down|series|5 apples|6 apples,7 apples,8 apples,9 apples,10 apples,11 apples
+down|default|Item 9|Item 10,Item 11,Item 12,Item 13,Item 14,Item 15
+down|series|Item 9|Item 10,Item 11,Item 12,Item 13,Item 14,Item 15
+down|default|Item 09|Item 10,Item 11,Item 12,Item 13,Item 14,Item 15
+down|series|Item 09|Item 10,Item 11,Item 12,Item 13,Item 14,Item 15
+down|default|Item 1,Item 2,Item 4|Item 1,Item 2,Item 4,Item 1,Item 2,Item 4
+down|series|Item 1,Item 2,Item 4|Item 1,Item 2,Item 4,Item 1,Item 2,Item 4
+down|default|Item 3,Item 1|Item 1,Item 3,Item 5,Item 7,Item 9,Item 11
+down|series|Item 3,Item 1|Item 1,Item 3,Item 5,Item 7,Item 9,Item 11
+down|default|Item 1,Other 5|Item 2,Other 6,Item 3,Other 7,Item 4,Other 8
+down|series|Item 1,Other 5|Item 2,Other 6,Item 3,Other 7,Item 4,Other 8
+down|default|a1b2|a1b3,a1b4,a1b5,a1b6,a1b7,a1b8
+down|series|a1b2|a1b3,a1b4,a1b5,a1b6,a1b7,a1b8
+down|default|2026-Q1|2026-Q2,2026-Q3,2026-Q4,2026-Q5,2026-Q6,2026-Q7
+down|series|2026-Q1|2026-Q2,2026-Q3,2026-Q4,2026-Q5,2026-Q6,2026-Q7
+down|default|Item 1,,Item 3|Item 5,,Item 7,Item 9,,Item 11
+down|series|Item 1,,Item 3|Item 5,,Item 7,Item 9,,Item 11
+down|default|v1.9|v1.10,v1.11,v1.12,v1.13,v1.14,v1.15
+down|series|v1.9|v1.10,v1.11,v1.12,v1.13,v1.14,v1.15
+down|default|Week 52|Week 53,Week 54,Week 55,Week 56,Week 57,Week 58
+down|series|Week 52|Week 53,Week 54,Week 55,Week 56,Week 57,Week 58
+down|default|A-1|A-2,A-3,A-4,A-5,A-6,A-7
+down|series|A-1|A-2,A-3,A-4,A-5,A-6,A-7
+down|default|10%x|10%x,10%x,10%x,10%x,10%x,10%x
+down|series|10%x|10%x,10%x,10%x,10%x,10%x,10%x
+down|default|1,1|1,1,1,1,1,1
+down|copy|1,1|1,1,1,1,1,1
+down|series|1,1|1,1,1,1,1,1
+down|days|1,1|1,1,1,1,1,1
+down|weekdays|1,1|1,1,1,1,1,1
+down|months|1,1|1,1,1,1,1,1
+down|years|1,1|1,1,1,1,1,1
+down|linear|1,1|1,1,1,1,1,1
+down|growth|1,1|1,1,1,1,1,1
+down|default|3,2,1|0,-1,-2,-3,-4,-5
+down|copy|3,2,1|3,2,1,3,2,1
+down|series|3,2,1|0,-1,-2,-3,-4,-5
+down|days|3,2,1|3,2,1,3,2,1
+down|weekdays|3,2,1|3,2,1,3,2,1
+down|months|3,2,1|3,2,1,3,2,1
+down|years|3,2,1|3,2,1,3,2,1
+down|linear|3,2,1|0,-1,-2,-3,-4,-5
+down|growth|3,2,1|0.605706864277379,0.349705021140549,0.20190228809246,0.116568340380183,0.0673007626974867,0.0388561134600611
+down|default|0.1,0.2|0.3,0.4,0.5,0.6,0.7,0.8
+down|copy|0.1,0.2|0.1,0.2,0.1,0.2,0.1,0.2
+down|series|0.1,0.2|0.3,0.4,0.5,0.6,0.7,0.8
+down|days|0.1,0.2|0.1,0.2,0.1,0.2,0.1,0.2
+down|weekdays|0.1,0.2|0.1,0.2,0.1,0.2,0.1,0.2
+down|months|0.1,0.2|0.1,0.2,0.1,0.2,0.1,0.2
+down|years|0.1,0.2|0.1,0.2,0.1,0.2,0.1,0.2
+down|linear|0.1,0.2|0.3,0.4,0.5,0.6,0.7,0.8
+down|growth|0.1,0.2|0.4,0.799999999999999,1.6,3.2,6.39999999999999,12.8
+down|default|-1|-1,-1,-1,-1,-1,-1
+down|copy|-1|-1,-1,-1,-1,-1,-1
+down|series|-1|0,1,2,3,4,5
+down|days|-1|-1,-1,-1,-1,-1,-1
+down|weekdays|-1|-1,-1,-1,-1,-1,-1
+down|months|-1|-1,-1,-1,-1,-1,-1
+down|years|-1|-1,-1,-1,-1,-1,-1
+down|linear|-1|0,1,2,3,4,5
+down|growth|-1|-1,-1,-1,-1,-1,-1
+down|default|1,2,3,5|6,7.3,8.6,9.9,11.2,12.5
+down|copy|1,2,3,5|1,2,3,5,1,2
+down|series|1,2,3,5|6,7.3,8.6,9.9,11.2,12.5
+down|days|1,2,3,5|1,2,3,5,1,2
+down|weekdays|1,2,3,5|1,2,3,5,1,2
+down|months|1,2,3,5|1,2,3,5,1,2
+down|years|1,2,3,5|1,2,3,5,1,2
+down|linear|1,2,3,5|6,7.3,8.6,9.9,11.2,12.5
+down|growth|1,2,3,5|8.66025403784438,14.6160748667566,24.6678265530194,41.6323583723463,70.2637202316196,118.585412256314
+down|default|2,4,8|10.6666666666667,13.6666666666667,16.6666666666667,19.6666666666667,22.6666666666667,25.6666666666667
+down|copy|2,4,8|2,4,8,2,4,8
+down|series|2,4,8|10.6666666666667,13.6666666666667,16.6666666666667,19.6666666666667,22.6666666666667,25.6666666666667
+down|days|2,4,8|2,4,8,2,4,8
+down|weekdays|2,4,8|2,4,8,2,4,8
+down|months|2,4,8|2,4,8,2,4,8
+down|years|2,4,8|2,4,8,2,4,8
+down|linear|2,4,8|10.6666666666667,13.6666666666667,16.6666666666667,19.6666666666667,22.6666666666667,25.6666666666667
+down|growth|2,4,8|16,32,64,128,256,512
+down|default|10,5|0,-5,-10,-15,-20,-25
+down|copy|10,5|10,5,10,5,10,5
+down|series|10,5|0,-5,-10,-15,-20,-25
+down|days|10,5|10,5,10,5,10,5
+down|weekdays|10,5|10,5,10,5,10,5
+down|months|10,5|10,5,10,5,10,5
+down|years|10,5|10,5,10,5,10,5
+down|linear|10,5|0,-5,-10,-15,-20,-25
+down|growth|10,5|2.5,1.25,0.624999999999999,0.312499999999999,0.15625,0.0781249999999998
+down|default|0,5|10,15,20,25,30,35
+down|copy|0,5|0,5,0,5,0,5
+down|series|0,5|10,15,20,25,30,35
+down|days|0,5|0,5,0,5,0,5
+down|weekdays|0,5|0,5,0,5,0,5
+down|months|0,5|0,5,0,5,0,5
+down|years|0,5|0,5,0,5,0,5
+down|linear|0,5|10,15,20,25,30,35
+down|growth|0,5|0,0,0,0,0,0
+down|default|word,other|word,other,word,other,word,other
+down|series|word,other|word,other,word,other,word,other
+down|default|Item 1,x|Item 2,x,Item 3,x,Item 4,x
+down|series|Item 1,x|Item 2,x,Item 3,x,Item 4,x
+down|default|Mon,Wed|Fri,Sun,Tue,Thu,Sat,Mon
+down|copy|Mon,Wed|Mon,Wed,Mon,Wed,Mon,Wed
+down|series|Mon,Wed|Fri,Sun,Tue,Thu,Sat,Mon
+down|days|Mon,Wed|Fri,Sun,Tue,Thu,Sat,Mon
+down|weekdays|Mon,Wed|Fri,Tue,Thu,Mon,Wed,Fri
+down|months|Mon,Wed|Mon,Wed,Mon,Wed,Mon,Wed
+down|years|Mon,Wed|Mon,Wed,Mon,Wed,Mon,Wed
+down|linear|Mon,Wed|Mon,Wed,Mon,Wed,Mon,Wed
+down|growth|Mon,Wed|Mon,Wed,Mon,Wed,Mon,Wed
+down|default|Mon,Thu|Sun,Wed,Sat,Tue,Fri,Mon
+down|copy|Mon,Thu|Mon,Thu,Mon,Thu,Mon,Thu
+down|series|Mon,Thu|Sun,Wed,Sat,Tue,Fri,Mon
+down|days|Mon,Thu|Sun,Wed,Sat,Tue,Fri,Mon
+down|weekdays|Mon,Thu|Tue,Fri,Wed,Mon,Thu,Tue
+down|months|Mon,Thu|Mon,Thu,Mon,Thu,Mon,Thu
+down|years|Mon,Thu|Mon,Thu,Mon,Thu,Mon,Thu
+down|linear|Mon,Thu|Mon,Thu,Mon,Thu,Mon,Thu
+down|growth|Mon,Thu|Mon,Thu,Mon,Thu,Mon,Thu
+down|default|Mon,Sat|Thu,Tue,Sun,Fri,Wed,Mon
+down|copy|Mon,Sat|Mon,Sat,Mon,Sat,Mon,Sat
+down|series|Mon,Sat|Thu,Tue,Sun,Fri,Wed,Mon
+down|days|Mon,Sat|Thu,Tue,Sun,Fri,Wed,Mon
+down|months|Mon,Sat|Mon,Sat,Mon,Sat,Mon,Sat
+down|years|Mon,Sat|Mon,Sat,Mon,Sat,Mon,Sat
+down|linear|Mon,Sat|Mon,Sat,Mon,Sat,Mon,Sat
+down|growth|Mon,Sat|Mon,Sat,Mon,Sat,Mon,Sat
+down|default|Mon,Sun|Sat,Fri,Thu,Wed,Tue,Mon
+down|copy|Mon,Sun|Mon,Sun,Mon,Sun,Mon,Sun
+down|series|Mon,Sun|Sat,Fri,Thu,Wed,Tue,Mon
+down|days|Mon,Sun|Sat,Fri,Thu,Wed,Tue,Mon
+down|weekdays|Mon,Sun|Wed,Thu,Fri,Mon,Tue,Wed
+down|months|Mon,Sun|Mon,Sun,Mon,Sun,Mon,Sun
+down|years|Mon,Sun|Mon,Sun,Mon,Sun,Mon,Sun
+down|linear|Mon,Sun|Mon,Sun,Mon,Sun,Mon,Sun
+down|growth|Mon,Sun|Mon,Sun,Mon,Sun,Mon,Sun
+down|default|Jan,Apr|Jul,Oct,Jan,Apr,Jul,Oct
+down|copy|Jan,Apr|Jan,Apr,Jan,Apr,Jan,Apr
+down|series|Jan,Apr|Jul,Oct,Jan,Apr,Jul,Oct
+down|days|Jan,Apr|Jan,Apr,Jan,Apr,Jan,Apr
+down|weekdays|Jan,Apr|Jan,Apr,Jan,Apr,Jan,Apr
+down|months|Jan,Apr|Jul,Oct,Jan,Apr,Jul,Oct
+down|years|Jan,Apr|Jan,Apr,Jan,Apr,Jan,Apr
+down|linear|Jan,Apr|Jan,Apr,Jan,Apr,Jan,Apr
+down|growth|Jan,Apr|Jan,Apr,Jan,Apr,Jan,Apr
+down|default|Jan,May|Sep,Jan,May,Sep,Jan,May
+down|copy|Jan,May|Jan,May,Jan,May,Jan,May
+down|series|Jan,May|Sep,Jan,May,Sep,Jan,May
+down|days|Jan,May|Jan,May,Jan,May,Jan,May
+down|weekdays|Jan,May|Jan,May,Jan,May,Jan,May
+down|months|Jan,May|Sep,Jan,May,Sep,Jan,May
+down|years|Jan,May|Jan,May,Jan,May,Jan,May
+down|linear|Jan,May|Jan,May,Jan,May,Jan,May
+down|growth|Jan,May|Jan,May,Jan,May,Jan,May
+down|default|Jan,Jun|Nov,Apr,Sep,Feb,Jul,Dec
+down|copy|Jan,Jun|Jan,Jun,Jan,Jun,Jan,Jun
+down|series|Jan,Jun|Nov,Apr,Sep,Feb,Jul,Dec
+down|days|Jan,Jun|Jan,Jun,Jan,Jun,Jan,Jun
+down|weekdays|Jan,Jun|Jan,Jun,Jan,Jun,Jan,Jun
+down|months|Jan,Jun|Nov,Apr,Sep,Feb,Jul,Dec
+down|years|Jan,Jun|Jan,Jun,Jan,Jun,Jan,Jun
+down|linear|Jan,Jun|Jan,Jun,Jan,Jun,Jan,Jun
+down|growth|Jan,Jun|Jan,Jun,Jan,Jun,Jan,Jun
+down|default|Jan,Jul|Jan,Jul,Jan,Jul,Jan,Jul
+down|copy|Jan,Jul|Jan,Jul,Jan,Jul,Jan,Jul
+down|series|Jan,Jul|Jan,Jul,Jan,Jul,Jan,Jul
+down|days|Jan,Jul|Jan,Jul,Jan,Jul,Jan,Jul
+down|weekdays|Jan,Jul|Jan,Jul,Jan,Jul,Jan,Jul
+down|months|Jan,Jul|Jan,Jul,Jan,Jul,Jan,Jul
+down|years|Jan,Jul|Jan,Jul,Jan,Jul,Jan,Jul
+down|linear|Jan,Jul|Jan,Jul,Jan,Jul,Jan,Jul
+down|growth|Jan,Jul|Jan,Jul,Jan,Jul,Jan,Jul
+down|default|Jan,Aug|Mar,Oct,May,Dec,Jul,Feb
+down|copy|Jan,Aug|Jan,Aug,Jan,Aug,Jan,Aug
+down|series|Jan,Aug|Mar,Oct,May,Dec,Jul,Feb
+down|days|Jan,Aug|Jan,Aug,Jan,Aug,Jan,Aug
+down|weekdays|Jan,Aug|Jan,Aug,Jan,Aug,Jan,Aug
+down|months|Jan,Aug|Mar,Oct,May,Dec,Jul,Feb
+down|years|Jan,Aug|Jan,Aug,Jan,Aug,Jan,Aug
+down|linear|Jan,Aug|Jan,Aug,Jan,Aug,Jan,Aug
+down|growth|Jan,Aug|Jan,Aug,Jan,Aug,Jan,Aug
+down|default|Jan,Sep|May,Jan,Sep,May,Jan,Sep
+down|copy|Jan,Sep|Jan,Sep,Jan,Sep,Jan,Sep
+down|series|Jan,Sep|May,Jan,Sep,May,Jan,Sep
+down|days|Jan,Sep|Jan,Sep,Jan,Sep,Jan,Sep
+down|weekdays|Jan,Sep|Jan,Sep,Jan,Sep,Jan,Sep
+down|months|Jan,Sep|May,Jan,Sep,May,Jan,Sep
+down|years|Jan,Sep|Jan,Sep,Jan,Sep,Jan,Sep
+down|linear|Jan,Sep|Jan,Sep,Jan,Sep,Jan,Sep
+down|growth|Jan,Sep|Jan,Sep,Jan,Sep,Jan,Sep
+down|default|Jan,Oct|Jul,Apr,Jan,Oct,Jul,Apr
+down|copy|Jan,Oct|Jan,Oct,Jan,Oct,Jan,Oct
+down|series|Jan,Oct|Jul,Apr,Jan,Oct,Jul,Apr
+down|days|Jan,Oct|Jan,Oct,Jan,Oct,Jan,Oct
+down|weekdays|Jan,Oct|Jan,Oct,Jan,Oct,Jan,Oct
+down|months|Jan,Oct|Jul,Apr,Jan,Oct,Jul,Apr
+down|years|Jan,Oct|Jan,Oct,Jan,Oct,Jan,Oct
+down|linear|Jan,Oct|Jan,Oct,Jan,Oct,Jan,Oct
+down|growth|Jan,Oct|Jan,Oct,Jan,Oct,Jan,Oct
+down|default|Jan,Nov|Sep,Jul,May,Mar,Jan,Nov
+down|copy|Jan,Nov|Jan,Nov,Jan,Nov,Jan,Nov
+down|series|Jan,Nov|Sep,Jul,May,Mar,Jan,Nov
+down|days|Jan,Nov|Jan,Nov,Jan,Nov,Jan,Nov
+down|weekdays|Jan,Nov|Jan,Nov,Jan,Nov,Jan,Nov
+down|months|Jan,Nov|Sep,Jul,May,Mar,Jan,Nov
+down|years|Jan,Nov|Jan,Nov,Jan,Nov,Jan,Nov
+down|linear|Jan,Nov|Jan,Nov,Jan,Nov,Jan,Nov
+down|growth|Jan,Nov|Jan,Nov,Jan,Nov,Jan,Nov
+down|default|Jan,Dec|Nov,Oct,Sep,Aug,Jul,Jun
+down|copy|Jan,Dec|Jan,Dec,Jan,Dec,Jan,Dec
+down|series|Jan,Dec|Nov,Oct,Sep,Aug,Jul,Jun
+down|days|Jan,Dec|Jan,Dec,Jan,Dec,Jan,Dec
+down|weekdays|Jan,Dec|Jan,Dec,Jan,Dec,Jan,Dec
+down|months|Jan,Dec|Nov,Oct,Sep,Aug,Jul,Jun
+down|years|Jan,Dec|Jan,Dec,Jan,Dec,Jan,Dec
+down|linear|Jan,Dec|Jan,Dec,Jan,Dec,Jan,Dec
+down|growth|Jan,Dec|Jan,Dec,Jan,Dec,Jan,Dec
+down|default|Mon,Tue,Thu|Mon,Tue,Thu,Mon,Tue,Thu
+down|copy|Mon,Tue,Thu|Mon,Tue,Thu,Mon,Tue,Thu
+down|series|Mon,Tue,Thu|Mon,Tue,Thu,Mon,Tue,Thu
+down|days|Mon,Tue,Thu|Mon,Tue,Thu,Mon,Tue,Thu
+down|weekdays|Mon,Tue,Thu|Mon,Tue,Thu,Mon,Tue,Thu
+down|months|Mon,Tue,Thu|Mon,Tue,Thu,Mon,Tue,Thu
+down|years|Mon,Tue,Thu|Mon,Tue,Thu,Mon,Tue,Thu
+down|linear|Mon,Tue,Thu|Mon,Tue,Thu,Mon,Tue,Thu
+down|growth|Mon,Tue,Thu|Mon,Tue,Thu,Mon,Tue,Thu
+down|default|Mon,Wed,Fri|Sun,Tue,Thu,Sat,Mon,Wed
+down|copy|Mon,Wed,Fri|Mon,Wed,Fri,Mon,Wed,Fri
+down|series|Mon,Wed,Fri|Sun,Tue,Thu,Sat,Mon,Wed
+down|days|Mon,Wed,Fri|Sun,Tue,Thu,Sat,Mon,Wed
+down|weekdays|Mon,Wed,Fri|Tue,Thu,Mon,Wed,Fri,Tue
+down|months|Mon,Wed,Fri|Mon,Wed,Fri,Mon,Wed,Fri
+down|years|Mon,Wed,Fri|Mon,Wed,Fri,Mon,Wed,Fri
+down|linear|Mon,Wed,Fri|Mon,Wed,Fri,Mon,Wed,Fri
+down|growth|Mon,Wed,Fri|Mon,Wed,Fri,Mon,Wed,Fri
+down|default|Jan,Apr,Jul|Oct,Jan,Apr,Jul,Oct,Jan
+down|copy|Jan,Apr,Jul|Jan,Apr,Jul,Jan,Apr,Jul
+down|series|Jan,Apr,Jul|Oct,Jan,Apr,Jul,Oct,Jan
+down|days|Jan,Apr,Jul|Jan,Apr,Jul,Jan,Apr,Jul
+down|weekdays|Jan,Apr,Jul|Jan,Apr,Jul,Jan,Apr,Jul
+down|months|Jan,Apr,Jul|Oct,Jan,Apr,Jul,Oct,Jan
+down|years|Jan,Apr,Jul|Jan,Apr,Jul,Jan,Apr,Jul
+down|linear|Jan,Apr,Jul|Jan,Apr,Jul,Jan,Apr,Jul
+down|growth|Jan,Apr,Jul|Jan,Apr,Jul,Jan,Apr,Jul
+down|default|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+down|copy|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+down|series|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+down|days|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+down|weekdays|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+down|months|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+down|years|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+down|linear|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+down|growth|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+down|default|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+down|copy|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+down|series|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+down|days|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+down|weekdays|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+down|months|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+down|years|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+down|linear|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+down|growth|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+down|default|Mon,Tuesday|Tue,Wednesday,Wed,Thursday,Thu,Friday
+down|copy|Mon,Tuesday|Mon,Tuesday,Mon,Tuesday,Mon,Tuesday
+down|series|Mon,Tuesday|Tue,Wednesday,Wed,Thursday,Thu,Friday
+down|days|Mon,Tuesday|Tue,Wednesday,Wed,Thursday,Thu,Friday
+down|weekdays|Mon,Tuesday|Tue,Wednesday,Wed,Thursday,Thu,Friday
+down|months|Mon,Tuesday|Mon,Tuesday,Mon,Tuesday,Mon,Tuesday
+down|years|Mon,Tuesday|Mon,Tuesday,Mon,Tuesday,Mon,Tuesday
+down|linear|Mon,Tuesday|Mon,Tuesday,Mon,Tuesday,Mon,Tuesday
+down|growth|Mon,Tuesday|Mon,Tuesday,Mon,Tuesday,Mon,Tuesday
+down|default|Mon,TUE|Wed,Thu,Fri,Sat,Sun,Mon
+down|copy|Mon,TUE|Mon,TUE,Mon,TUE,Mon,TUE
+down|series|Mon,TUE|Wed,Thu,Fri,Sat,Sun,Mon
+down|days|Mon,TUE|Wed,Thu,Fri,Sat,Sun,Mon
+down|weekdays|Mon,TUE|Wed,Thu,Fri,Mon,Tue,Wed
+down|months|Mon,TUE|Mon,TUE,Mon,TUE,Mon,TUE
+down|years|Mon,TUE|Mon,TUE,Mon,TUE,Mon,TUE
+down|linear|Mon,TUE|Mon,TUE,Mon,TUE,Mon,TUE
+down|growth|Mon,TUE|Mon,TUE,Mon,TUE,Mon,TUE
+down|default|Q1,Q3|Q1,Q3,Q1,Q3,Q1,Q3
+down|series|Q1,Q3|Q1,Q3,Q1,Q3,Q1,Q3
+down|default|Q2,Q1|Q4,Q3,Q2,Q1,Q4,Q3
+down|series|Q2,Q1|Q4,Q3,Q2,Q1,Q4,Q3
+down|default|Q1,Q2,Q4|Q1,Q2,Q4,Q1,Q2,Q4
+down|series|Q1,Q2,Q4|Q1,Q2,Q4,Q1,Q2,Q4
+down|default|Q1,Q1|Q1,Q1,Q1,Q1,Q1,Q1
+down|series|Q1,Q1|Q1,Q1,Q1,Q1,Q1,Q1
+down|default|Q0|Q1,Q2,Q3,Q4,Q5,Q6
+down|series|Q0|Q1,Q2,Q3,Q4,Q5,Q6
+down|default|Q9|Q10,Q11,Q12,Q13,Q14,Q15
+down|series|Q9|Q10,Q11,Q12,Q13,Q14,Q15
+down|default|Quarter1|Quarter2,Quarter3,Quarter4,Quarter1,Quarter2,Quarter3
+down|series|Quarter1|Quarter2,Quarter3,Quarter4,Quarter1,Quarter2,Quarter3
+down|default|Qtr4|Qtr1,Qtr2,Qtr3,Qtr4,Qtr1,Qtr2
+down|series|Qtr4|Qtr1,Qtr2,Qtr3,Qtr4,Qtr1,Qtr2
+down|default|QTR 2|QTR 3,QTR 4,QTR 1,QTR 2,QTR 3,QTR 4
+down|series|QTR 2|QTR 3,QTR 4,QTR 1,QTR 2,QTR 3,QTR 4
+down|default|quarter 3|quarter 4,quarter 1,quarter 2,quarter 3,quarter 4,quarter 1
+down|series|quarter 3|quarter 4,quarter 1,quarter 2,quarter 3,quarter 4,quarter 1
+down|default|1Q|1Q,1Q,1Q,1Q,1Q,1Q
+down|series|1Q|1Q,1Q,1Q,1Q,1Q,1Q
+down|default|1Q26|2Q26,3Q26,4Q26,1Q27,2Q27,3Q27
+down|series|1Q26|2Q26,3Q26,4Q26,1Q27,2Q27,3Q27
+down|default|Q1-2026|Q1-2027,Q1-2028,Q1-2029,Q1-2030,Q1-2031,Q1-2032
+down|series|Q1-2026|Q1-2027,Q1-2028,Q1-2029,Q1-2030,Q1-2031,Q1-2032
+down|default|Q1/26|Q1/27,Q1/28,Q1/29,Q1/30,Q1/31,Q1/32
+down|series|Q1/26|Q1/27,Q1/28,Q1/29,Q1/30,Q1/31,Q1/32
+down|default|Q01|Q02,Q03,Q04,Q05,Q06,Q07
+down|series|Q01|Q02,Q03,Q04,Q05,Q06,Q07
+down|default|Q4 x|Q4 x,Q4 x,Q4 x,Q4 x,Q4 x,Q4 x
+down|series|Q4 x|Q4 x,Q4 x,Q4 x,Q4 x,Q4 x,Q4 x
+down|default|FQ1|FQ2,FQ3,FQ4,FQ5,FQ6,FQ7
+down|series|FQ1|FQ2,FQ3,FQ4,FQ5,FQ6,FQ7
+down|default|xQ1|xQ2,xQ3,xQ4,xQ5,xQ6,xQ7
+down|series|xQ1|xQ2,xQ3,xQ4,xQ5,xQ6,xQ7
+down|default|Trimester 1|Trimester 2,Trimester 3,Trimester 4,Trimester 5,Trimester 6,Trimester 7
+down|series|Trimester 1|Trimester 2,Trimester 3,Trimester 4,Trimester 5,Trimester 6,Trimester 7
+down|default|T4|T5,T6,T7,T8,T9,T10
+down|copy|T4|T4,T4,T4,T4,T4,T4
+down|series|T4|T5,T6,T7,T8,T9,T10
+down|days|T4|T4,T4,T4,T4,T4,T4
+down|weekdays|T4|T4,T4,T4,T4,T4,T4
+down|months|T4|T4,T4,T4,T4,T4,T4
+down|years|T4|T4,T4,T4,T4,T4,T4
+down|linear|T4|T4,T4,T4,T4,T4,T4
+down|growth|T4|T4,T4,T4,T4,T4,T4
+down|default|Q 4|Q 1,Q 2,Q 3,Q 4,Q 1,Q 2
+down|series|Q 4|Q 1,Q 2,Q 3,Q 4,Q 1,Q 2
+down|default|Qtr. 4|Qtr. 1,Qtr. 2,Qtr. 3,Qtr. 4,Qtr. 1,Qtr. 2
+down|series|Qtr. 4|Qtr. 1,Qtr. 2,Qtr. 3,Qtr. 4,Qtr. 1,Qtr. 2
+down|default|1st,2nd,4th|1st,2nd,4th,1st,2nd,4th
+down|series|1st,2nd,4th|1st,2nd,4th,1st,2nd,4th
+down|default|4th,3rd|2nd,1st,0th,1st,2nd,3rd
+down|series|4th,3rd|2nd,1st,0th,1st,2nd,3rd
+down|default|21st|22nd,23rd,24th,25th,26th,27th
+down|series|21st|22nd,23rd,24th,25th,26th,27th
+down|default|111th|112th,113th,114th,115th,116th,117th
+down|series|111th|112th,113th,114th,115th,116th,117th
+down|default|1ST|2nd,3rd,4th,5th,6th,7th
+down|series|1ST|2nd,3rd,4th,5th,6th,7th
+down|default|1th|1th,1th,1th,1th,1th,1th
+down|series|1th|1th,1th,1th,1th,1th,1th
+down|default|2st|2st,2st,2st,2st,2st,2st
+down|series|2st|2st,2st,2st,2st,2st,2st
+down|default|1st place|2nd place,3rd place,4th place,5th place,6th place,7th place
+down|series|1st place|2nd place,3rd place,4th place,5th place,6th place,7th place
+down|default|x 1st|x 1st,x 1st,x 1st,x 1st,x 1st,x 1st
+down|series|x 1st|x 1st,x 1st,x 1st,x 1st,x 1st,x 1st
+down|default|1st Quarter|2nd Quarter,3rd Quarter,4th Quarter,1st Quarter,2nd Quarter,3rd Quarter
+down|series|1st Quarter|2nd Quarter,3rd Quarter,4th Quarter,1st Quarter,2nd Quarter,3rd Quarter
+down|default|4th Quarter|1st Quarter,2nd Quarter,3rd Quarter,4th Quarter,1st Quarter,2nd Quarter
+down|series|4th Quarter|1st Quarter,2nd Quarter,3rd Quarter,4th Quarter,1st Quarter,2nd Quarter
+down|default|20 th|21 th,22 th,23 th,24 th,25 th,26 th
+down|series|20 th|21 th,22 th,23 th,24 th,25 th,26 th
+down|default|100th|101st,102nd,103rd,104th,105th,106th
+down|series|100th|101st,102nd,103rd,104th,105th,106th
+down|default|0th|1st,2nd,3rd,4th,5th,6th
+down|series|0th|1st,2nd,3rd,4th,5th,6th
+down|default|1.5 kg|1.5 kg,1.5 kg,1.5 kg,1.5 kg,1.5 kg,1.5 kg
+down|series|1.5 kg|1.5 kg,1.5 kg,1.5 kg,1.5 kg,1.5 kg,1.5 kg
+down|default|12abc|12abc,12abc,12abc,12abc,12abc,12abc
+down|series|12abc|12abc,12abc,12abc,12abc,12abc,12abc
+down|default|5 apples 3|6 apples 3,7 apples 3,8 apples 3,9 apples 3,10 apples 3,11 apples 3
+down|series|5 apples 3|6 apples 3,7 apples 3,8 apples 3,9 apples 3,10 apples 3,11 apples 3
+down|default|007 agent|8 agent,9 agent,10 agent,11 agent,12 agent,13 agent
+down|series|007 agent|8 agent,9 agent,10 agent,11 agent,12 agent,13 agent
+down|default|5  apples|6  apples,7  apples,8  apples,9  apples,10  apples,11  apples
+down|series|5  apples|6  apples,7  apples,8  apples,9  apples,10  apples,11  apples
+down|default|5 apples,7 apples|9 apples,11 apples,13 apples,15 apples,17 apples,19 apples
+down|series|5 apples,7 apples|9 apples,11 apples,13 apples,15 apples,17 apples,19 apples
+down|default|5 apples,7 pears|6 apples,8 pears,7 apples,9 pears,8 apples,10 pears
+down|series|5 apples,7 pears|6 apples,8 pears,7 apples,9 pears,8 apples,10 pears
+down|default|5 apples,6|6 apples,7,7 apples,8,8 apples,9
+down|copy|5 apples,6|5 apples,6,5 apples,6,5 apples,6
+down|series|5 apples,6|6 apples,7,7 apples,8,8 apples,9
+down|days|5 apples,6|5 apples,6,5 apples,6,5 apples,6
+down|weekdays|5 apples,6|5 apples,6,5 apples,6,5 apples,6
+down|months|5 apples,6|5 apples,6,5 apples,6,5 apples,6
+down|years|5 apples,6|5 apples,6,5 apples,6,5 apples,6
+down|linear|5 apples,6|5 apples,7,5 apples,8,5 apples,9
+down|growth|5 apples,6|5 apples,6,5 apples,6,5 apples,6
+down|default|1-2 x|1-2 x,1-2 x,1-2 x,1-2 x,1-2 x,1-2 x
+down|series|1-2 x|1-2 x,1-2 x,1-2 x,1-2 x,1-2 x,1-2 x
+down|default|-5 apples|-5 apples,-5 apples,-5 apples,-5 apples,-5 apples,-5 apples
+down|series|-5 apples|-5 apples,-5 apples,-5 apples,-5 apples,-5 apples,-5 apples
+down|default|$5 x|$5 x,$5 x,$5 x,$5 x,$5 x,$5 x
+down|series|$5 x|$5 x,$5 x,$5 x,$5 x,$5 x,$5 x
+down|default|1,5|9,13,17,21,25,29
+down|copy|1,5|1,5,1,5,1,5
+down|series|1,5|9,13,17,21,25,29
+down|days|1,5|1,5,1,5,1,5
+down|weekdays|1,5|1,5,1,5,1,5
+down|months|1,5|1,5,1,5,1,5
+down|years|1,5|1,5,1,5,1,5
+down|linear|1,5|9,13,17,21,25,29
+down|growth|1,5|25,125,625,3125,15625,78124.9999999999
+down|default|5apples|5apples,5apples,5apples,5apples,5apples,5apples
+down|series|5apples|5apples,5apples,5apples,5apples,5apples,5apples
+down|default|(5)x|(5)x,(5)x,(5)x,(5)x,(5)x,(5)x
+down|series|(5)x|(5)x,(5)x,(5)x,(5)x,(5)x,(5)x
+down|default|5: x|5: x,5: x,5: x,5: x,5: x,5: x
+down|series|5: x|5: x,5: x,5: x,5: x,5: x,5: x
+down|default|5) x|5) x,5) x,5) x,5) x,5) x,5) x
+down|series|5) x|5) x,5) x,5) x,5) x,5) x,5) x
+down|default|9 a1|10 a1,11 a1,12 a1,13 a1,14 a1,15 a1
+down|series|9 a1|10 a1,11 a1,12 a1,13 a1,14 a1,15 a1
+down|default|1/2 x|1/2 x,1/2 x,1/2 x,1/2 x,1/2 x,1/2 x
+down|series|1/2 x|1/2 x,1/2 x,1/2 x,1/2 x,1/2 x,1/2 x
+down|default|2026 plan|2027 plan,2028 plan,2029 plan,2030 plan,2031 plan,2032 plan
+down|series|2026 plan|2027 plan,2028 plan,2029 plan,2030 plan,2031 plan,2032 plan
+down|default|999 x|1000 x,1001 x,1002 x,1003 x,1004 x,1005 x
+down|series|999 x|1000 x,1001 x,1002 x,1003 x,1004 x,1005 x
+down|default|0 x|1 x,2 x,3 x,4 x,5 x,6 x
+down|series|0 x|1 x,2 x,3 x,4 x,5 x,6 x
+down|default|Item 1,Item 2,Item 3|Item 4,Item 5,Item 6,Item 7,Item 8,Item 9
+down|series|Item 1,Item 2,Item 3|Item 4,Item 5,Item 6,Item 7,Item 8,Item 9
+down|default|Item 1,Item 3,Item 6|Item 1,Item 3,Item 6,Item 1,Item 3,Item 6
+down|series|Item 1,Item 3,Item 6|Item 1,Item 3,Item 6,Item 1,Item 3,Item 6
+down|default|Item 5,Item 5|Item 5,Item 5,Item 5,Item 5,Item 5,Item 5
+down|series|Item 5,Item 5|Item 5,Item 5,Item 5,Item 5,Item 5,Item 5
+down|default|Item 0|Item 1,Item 2,Item 3,Item 4,Item 5,Item 6
+down|series|Item 0|Item 1,Item 2,Item 3,Item 4,Item 5,Item 6
+down|default|Item 1.5|Item 1.6,Item 1.7,Item 1.8,Item 1.9,Item 1.10,Item 1.11
+down|series|Item 1.5|Item 1.6,Item 1.7,Item 1.8,Item 1.9,Item 1.10,Item 1.11
+down|default|Item 010,Item 012|Item 014,Item 016,Item 018,Item 020,Item 022,Item 024
+down|series|Item 010,Item 012|Item 014,Item 016,Item 018,Item 020,Item 022,Item 024
+down|default|Item 99|Item 100,Item 101,Item 102,Item 103,Item 104,Item 105
+down|series|Item 99|Item 100,Item 101,Item 102,Item 103,Item 104,Item 105
+down|default|Item 099|Item 100,Item 101,Item 102,Item 103,Item 104,Item 105
+down|series|Item 099|Item 100,Item 101,Item 102,Item 103,Item 104,Item 105
+down|default|item 1,Item 2|item 3,item 4,item 5,item 6,item 7,item 8
+down|series|item 1,Item 2|item 3,item 4,item 5,item 6,item 7,item 8
+down|default|Item 1,Item  2|Item 3,Item 4,Item 5,Item 6,Item 7,Item 8
+down|series|Item 1,Item  2|Item 3,Item 4,Item 5,Item 6,Item 7,Item 8
+down|default|x 123456789012|x 123456789012,x 123456789012,x 123456789012,x 123456789012,x 123456789012,x 123456789012
+down|series|x 123456789012|x 123456789012,x 123456789012,x 123456789012,x 123456789012,x 123456789012,x 123456789012
+down|default|x 1234567890123456|x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456
+down|series|x 1234567890123456|x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456
+down|default|Item 1 |Item 2,Item 3,Item 4,Item 5,Item 6,Item 7
+down|series|Item 1 |Item 2,Item 3,Item 4,Item 5,Item 6,Item 7
+down|default|Item1a|Item1a,Item1a,Item1a,Item1a,Item1a,Item1a
+down|series|Item1a|Item1a,Item1a,Item1a,Item1a,Item1a,Item1a
+down|default|Item 4294967295|Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+down|series|Item 4294967295|Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+down|default|Item 65535|Item 65536,Item 65537,Item 65538,Item 65539,Item 65540,Item 65541
+down|series|Item 65535|Item 65536,Item 65537,Item 65538,Item 65539,Item 65540,Item 65541
+down|default|'7|'8,'9,'10,'11,'12,'13
+down|series|'7|'8,'9,'10,'11,'12,'13
+down|default|'007|'008,'009,'010,'011,'012,'013
+down|series|'007|'008,'009,'010,'011,'012,'013
+down|default|'7 x|'8 x,'9 x,'10 x,'11 x,'12 x,'13 x
+down|series|'7 x|'8 x,'9 x,'10 x,'11 x,'12 x,'13 x
+down|default|1E3|1000,1000,1000,1000,1000,1000
+down|series|1E3|1001,1002,1003,1004,1005,1006
+down|default|d46023.25,d46030.75|46037,46044,46051,46058,46065,46072
+down|copy|d46023.25,d46030.75|46023.25,46030.75,46023.25,46030.75,46023.25,46030.75
+down|series|d46023.25,d46030.75|46037,46044,46051,46058,46065,46072
+down|days|d46023.25,d46030.75|46037,46044,46051,46058,46065,46072
+down|weekdays|d46023.25,d46030.75|46030,46037,46037,46044,46044,46051
+down|months|d46023.25,d46030.75|46054,46061,46082,46089,46113,46120
+down|years|d46023.25,d46030.75|46388,46395,46753,46760,47119,47126
+down|linear|d46023.25,d46030.75|46023.25,46030.75,46023.25,46030.75,46023.25,46030.75
+down|growth|d46023.25,d46030.75|46023.25,46030.75,46023.25,46030.75,46023.25,46030.75
+down|default|d46023.25,d46023.75|46023,46023,46023,46023,46023,46023
+down|copy|d46023.25,d46023.75|46023.25,46023.75,46023.25,46023.75,46023.25,46023.75
+down|series|d46023.25,d46023.75|46023,46023,46023,46023,46023,46023
+down|days|d46023.25,d46023.75|46023,46023,46023,46023,46023,46023
+down|weekdays|d46023.25,d46023.75|46023,46023,46023,46023,46023,46023
+down|months|d46023.25,d46023.75|46054,46054,46082,46082,46113,46113
+down|years|d46023.25,d46023.75|46388,46388,46753,46753,47119,47119
+down|linear|d46023.25,d46023.75|46023.25,46023.75,46023.25,46023.75,46023.25,46023.75
+down|growth|d46023.25,d46023.75|46023.25,46023.75,46023.25,46023.75,46023.25,46023.75
+down|default|t.5,t.5|0.5,0.5,0.5,0.5,0.5,0.5
+down|series|t.5,t.5|0.5,0.5,0.5,0.5,0.5,0.5
+down|default|t0.25,t0.2|0.15,0.1,0.05,0,0.95,0.9
+down|copy|t0.25,t0.2|0.25,0.2,0.25,0.2,0.25,0.2
+down|series|t0.25,t0.2|0.15,0.1,0.05,0,0.95,0.9
+down|days|t0.25,t0.2|0.25,0.2,0.25,0.2,0.25,0.2
+down|weekdays|t0.25,t0.2|0.25,0.2,0.25,0.2,0.25,0.2
+down|months|t0.25,t0.2|0.25,0.2,0.25,0.2,0.25,0.2
+down|years|t0.25,t0.2|0.25,0.2,0.25,0.2,0.25,0.2
+down|linear|t0.25,t0.2|0.25,0.2,0.25,0.2,0.25,0.2
+down|growth|t0.25,t0.2|0.25,0.2,0.25,0.2,0.25,0.2
+down|default|d46023,t.5|46024,0.541666666666667,46025,0.583333333333333,46026,0.625
+down|copy|d46023,t.5|46023,0.5,46023,0.5,46023,0.5
+down|series|d46023,t.5|46024,0.541666666666667,46025,0.583333333333333,46026,0.625
+down|days|d46023,t.5|46024,0.5,46025,0.5,46026,0.5
+down|weekdays|d46023,t.5|46024,0.5,46027,0.5,46028,0.5
+down|months|d46023,t.5|46054,0.5,46082,0.5,46113,0.5
+down|years|d46023,t.5|46388,0.5,46753,0.5,47119,0.5
+down|linear|d46023,t.5|46023,0.5,46023,0.5,46023,0.5
+down|growth|d46023,t.5|46023,0.5,46023,0.5,46023,0.5
+down|default|d46052|46053,46054,46055,46056,46057,46058
+down|copy|d46052|46052,46052,46052,46052,46052,46052
+down|series|d46052|46053,46054,46055,46056,46057,46058
+down|days|d46052|46053,46054,46055,46056,46057,46058
+down|weekdays|d46052|46055,46056,46057,46058,46059,46062
+down|months|d46052|46081,46111,46142,46172,46203,46233
+down|years|d46052|46417,46782,47148,47513,47878,48243
+down|linear|d46052|46052,46052,46052,46052,46052,46052
+down|growth|d46052|46052,46052,46052,46052,46052,46052
+down|default|d46052,d46081|46110,46139,46168,46197,46226,46255
+down|copy|d46052,d46081|46052,46081,46052,46081,46052,46081
+down|series|d46052,d46081|46110,46139,46168,46197,46226,46255
+down|days|d46052,d46081|46110,46139,46168,46197,46226,46255
+down|months|d46052,d46081|46081,46112,46111,46140,46142,46171
+down|years|d46052,d46081|46417,46446,46782,46811,47148,47177
+down|linear|d46052,d46081|46052,46081,46052,46081,46052,46081
+down|growth|d46052,d46081|46052,46081,46052,46081,46052,46081
+down|default|d46052,d46080|46108,46136,46164,46192,46220,46248
+down|copy|d46052,d46080|46052,46080,46052,46080,46052,46080
+down|series|d46052,d46080|46108,46136,46164,46192,46220,46248
+down|days|d46052,d46080|46108,46136,46164,46192,46220,46248
+down|months|d46052,d46080|46081,46111,46111,46139,46142,46170
+down|years|d46052,d46080|46417,46445,46782,46810,47148,47176
+down|linear|d46052,d46080|46052,46080,46052,46080,46052,46080
+down|growth|d46052,d46080|46052,46080,46052,46080,46052,46080
+down|default|d46053,d46081|46112,46142,46173,46203,46234,46265
+down|copy|d46053,d46081|46053,46081,46053,46081,46053,46081
+down|series|d46053,d46081|46112,46142,46173,46203,46234,46265
+down|days|d46053,d46081|46109,46137,46165,46193,46221,46249
+down|weekdays|d46053,d46081|46112,46142,46171,46203,46234,46265
+down|months|d46053,d46081|46112,46142,46173,46203,46234,46265
+down|years|d46053,d46081|46418,46446,46783,46812,47149,47177
+down|linear|d46053,d46081|46053,46081,46053,46081,46053,46081
+down|growth|d46053,d46081|46053,46081,46053,46081,46053,46081
+down|default|d46051,d46081|46111,46141,46171,46201,46231,46261
+down|copy|d46051,d46081|46051,46081,46051,46081,46051,46081
+down|series|d46051,d46081|46111,46141,46171,46201,46231,46261
+down|days|d46051,d46081|46111,46141,46171,46201,46231,46261
+down|months|d46051,d46081|46081,46112,46110,46140,46141,46171
+down|years|d46051,d46081|46416,46446,46781,46811,47147,47177
+down|linear|d46051,d46081|46051,46081,46051,46081,46051,46081
+down|growth|d46051,d46081|46051,46081,46051,46081,46051,46081
+down|default|d46081,d46112|46142,46173,46203,46234,46265,46295
+down|copy|d46081,d46112|46081,46112,46081,46112,46081,46112
+down|series|d46081,d46112|46142,46173,46203,46234,46265,46295
+down|days|d46081,d46112|46143,46174,46205,46236,46267,46298
+down|weekdays|d46081,d46112|46142,46171,46203,46234,46265,46295
+down|months|d46081,d46112|46142,46173,46203,46234,46265,46295
+down|years|d46081,d46112|46446,46477,46812,46843,47177,47208
+down|linear|d46081,d46112|46081,46112,46081,46112,46081,46112
+down|growth|d46081,d46112|46081,46112,46081,46112,46081,46112
+down|default|d46142,d46173,d46203|46234,46265,46295,46326,46356,46387
+down|copy|d46142,d46173,d46203|46142,46173,46203,46142,46173,46203
+down|series|d46142,d46173,d46203|46234,46265,46295,46326,46356,46387
+down|days|d46142,d46173,d46203|46234,46265,46295,46326,46356,46387
+down|weekdays|d46142,d46173,d46203|46234,46265,46295,46325,46356,46387
+down|months|d46142,d46173,d46203|46234,46265,46295,46326,46356,46387
+down|years|d46142,d46173,d46203|46507,46538,46568,46873,46904,46934
+down|linear|d46142,d46173,d46203|46142,46173,46203,46142,46173,46203
+down|growth|d46142,d46173,d46203|46142,46173,46203,46142,46173,46203
+down|default|5,;x,|6,,7,,8,;x,,x,,x,
+down|copy|5,;x,|5,,5,,5,;x,,x,,x,
+down|series|5,;x,|6,,7,,8,;x,,x,,x,
+down|days|5,;x,|5,,5,,5,;x,,x,,x,
+down|weekdays|5,;x,|5,,5,,5,;x,,x,,x,
+down|months|5,;x,|5,,5,,5,;x,,x,,x,
+down|years|5,;x,|5,,5,,5,;x,,x,,x,
+down|linear|5,;x,|6,,7,,8,;x,,x,,x,
+down|growth|5,;x,|5,,5,,5,;x,,x,,x,
+down|default|5,;3,|5,,5,,5,;3,,3,,3,
+down|copy|5,;3,|5,,5,,5,;3,,3,,3,
+down|series|5,;3,|6,,7,,8,;4,,5,,6,
+down|days|5,;3,|5,,5,,5,;3,,3,,3,
+down|weekdays|5,;3,|5,,5,,5,;3,,3,,3,
+down|months|5,;3,|5,,5,,5,;3,,3,,3,
+down|years|5,;3,|5,,5,,5,;3,,3,,3,
+down|linear|5,;3,|6,,7,,8,;4,,5,,6,
+down|growth|5,;3,|5,,5,,5,;3,,3,,3,
+down|default|1;|2,3,4,5,6,7;,,,,,
+down|copy|1;|1,1,1,1,1,1;,,,,,
+down|series|1;|2,3,4,5,6,7;,,,,,
+down|days|1;|1,1,1,1,1,1;,,,,,
+down|weekdays|1;|1,1,1,1,1,1;,,,,,
+down|months|1;|1,1,1,1,1,1;,,,,,
+down|years|1;|1,1,1,1,1,1;,,,,,
+down|linear|1;|2,3,4,5,6,7;,,,,,
+down|growth|1;|1,1,1,1,1,1;,,,,,
+down|default|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+down|copy|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+down|series|1;7;a|2,3,4,5,6,7;8,9,10,11,12,13;a,a,a,a,a,a
+down|days|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+down|weekdays|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+down|months|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+down|years|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+down|linear|1;7;a|2,3,4,5,6,7;8,9,10,11,12,13;a,a,a,a,a,a
+down|growth|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+down|default|1,2;7,a|3,4,5,6,7,8;7,a,7,a,7,a
+down|copy|1,2;7,a|1,2,1,2,1,2;7,a,7,a,7,a
+down|series|1,2;7,a|3,4,5,6,7,8;8,a,9,a,10,a
+down|days|1,2;7,a|1,2,1,2,1,2;7,a,7,a,7,a
+down|weekdays|1,2;7,a|1,2,1,2,1,2;7,a,7,a,7,a
+down|months|1,2;7,a|1,2,1,2,1,2;7,a,7,a,7,a
+down|years|1,2;7,a|1,2,1,2,1,2;7,a,7,a,7,a
+down|linear|1,2;7,a|3,4,5,6,7,8;8,a,9,a,10,a
+down|growth|1,2;7,a|4,8,16,32,64,128;7,a,7,a,7,a
+down|default|5,;6,|5,,5,,5,;6,,6,,6,
+down|copy|5,;6,|5,,5,,5,;6,,6,,6,
+down|series|5,;6,|6,,7,,8,;7,,8,,9,
+down|days|5,;6,|5,,5,,5,;6,,6,,6,
+down|weekdays|5,;6,|5,,5,,5,;6,,6,,6,
+down|months|5,;6,|5,,5,,5,;6,,6,,6,
+down|years|5,;6,|5,,5,,5,;6,,6,,6,
+down|linear|5,;6,|6,,7,,8,;7,,8,,9,
+down|growth|5,;6,|5,,5,,5,;6,,6,,6,
+down|default|1;d46000|2,3,4,5,6,7;46001,46002,46003,46004,46005,46006
+down|copy|1;d46000|1,1,1,1,1,1;46000,46000,46000,46000,46000,46000
+down|series|1;d46000|2,3,4,5,6,7;46001,46002,46003,46004,46005,46006
+down|days|1;d46000|1,1,1,1,1,1;46001,46002,46003,46004,46005,46006
+down|weekdays|1;d46000|1,1,1,1,1,1;46001,46002,46003,46006,46007,46008
+down|months|1;d46000|1,1,1,1,1,1;46031,46062,46090,46121,46151,46182
+down|years|1;d46000|1,1,1,1,1,1;46365,46730,47096,47461,47826,48191
+down|linear|1;d46000|2,3,4,5,6,7;46000,46000,46000,46000,46000,46000
+down|growth|1;d46000|1,1,1,1,1,1;46000,46000,46000,46000,46000,46000
+down|default|5,;,|6,,7,,8,;,,,,,
+down|copy|5,;,|5,,5,,5,;,,,,,
+down|series|5,;,|6,,7,,8,;,,,,,
+down|days|5,;,|5,,5,,5,;,,,,,
+down|weekdays|5,;,|5,,5,,5,;,,,,,
+down|months|5,;,|5,,5,,5,;,,,,,
+down|years|5,;,|5,,5,,5,;,,,,,
+down|linear|5,;,|6,,7,,8,;,,,,,
+down|growth|5,;,|5,,5,,5,;,,,,,
+down|default|5;,|6,,7,,8,;,,,,,
+down|copy|5;,|5,,5,,5,;,,,,,
+down|series|5;,|6,,7,,8,;,,,,,
+down|days|5;,|5,,5,,5,;,,,,,
+down|weekdays|5;,|5,,5,,5,;,,,,,
+down|months|5;,|5,,5,,5,;,,,,,
+down|years|5;,|5,,5,,5,;,,,,,
+down|linear|5;,|6,,7,,8,;,,,,,
+down|growth|5;,|5,,5,,5,;,,,,,
+down|default|1;a|2,3,4,5,6,7;a,a,a,a,a,a
+down|copy|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+down|series|1;a|2,3,4,5,6,7;a,a,a,a,a,a
+down|days|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+down|weekdays|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+down|months|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+down|years|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+down|linear|1;a|2,3,4,5,6,7;a,a,a,a,a,a
+down|growth|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+down|default|1;Mon|2,3,4,5,6,7;Tue,Wed,Thu,Fri,Sat,Sun
+down|copy|1;Mon|1,1,1,1,1,1;Mon,Mon,Mon,Mon,Mon,Mon
+down|series|1;Mon|2,3,4,5,6,7;Tue,Wed,Thu,Fri,Sat,Sun
+down|days|1;Mon|1,1,1,1,1,1;Tue,Wed,Thu,Fri,Sat,Sun
+down|weekdays|1;Mon|1,1,1,1,1,1;Tue,Wed,Thu,Fri,Mon,Tue
+down|months|1;Mon|1,1,1,1,1,1;Mon,Mon,Mon,Mon,Mon,Mon
+down|years|1;Mon|1,1,1,1,1,1;Mon,Mon,Mon,Mon,Mon,Mon
+down|linear|1;Mon|2,3,4,5,6,7;Mon,Mon,Mon,Mon,Mon,Mon
+down|growth|1;Mon|1,1,1,1,1,1;Mon,Mon,Mon,Mon,Mon,Mon
+down|default|1;=1+1|2,3,4,5,6,7;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+down|copy|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+down|series|1;=1+1|2,3,4,5,6,7;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+down|days|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+down|weekdays|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+down|months|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+down|years|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+down|linear|1;=1+1|2,3,4,5,6,7;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+down|growth|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+down|default|1;TRUE|2,3,4,5,6,7;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+down|copy|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+down|series|1;TRUE|2,3,4,5,6,7;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+down|days|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+down|weekdays|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+down|months|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+down|years|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+down|linear|1;TRUE|2,3,4,5,6,7;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+down|growth|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+down|default|1,2;7,|3,4,5,6,7,8;7,,7,,7,
+down|copy|1,2;7,|1,2,1,2,1,2;7,,7,,7,
+down|series|1,2;7,|3,4,5,6,7,8;8,,9,,10,
+down|days|1,2;7,|1,2,1,2,1,2;7,,7,,7,
+down|weekdays|1,2;7,|1,2,1,2,1,2;7,,7,,7,
+down|months|1,2;7,|1,2,1,2,1,2;7,,7,,7,
+down|years|1,2;7,|1,2,1,2,1,2;7,,7,,7,
+down|linear|1,2;7,|3,4,5,6,7,8;8,,9,,10,
+down|growth|1,2;7,|4,8,16,32,64,128;7,,7,,7,
+down|default|1,2;7,8|3,4,5,6,7,8;9,10,11,12,13,14
+down|copy|1,2;7,8|1,2,1,2,1,2;7,8,7,8,7,8
+down|series|1,2;7,8|3,4,5,6,7,8;9,10,11,12,13,14
+down|days|1,2;7,8|1,2,1,2,1,2;7,8,7,8,7,8
+down|weekdays|1,2;7,8|1,2,1,2,1,2;7,8,7,8,7,8
+down|months|1,2;7,8|1,2,1,2,1,2;7,8,7,8,7,8
+down|years|1,2;7,8|1,2,1,2,1,2;7,8,7,8,7,8
+down|linear|1,2;7,8|3,4,5,6,7,8;9,10,11,12,13,14
+down|growth|1,2;7,8|4,8,16,32,64,128;9.14285714285713,10.4489795918367,11.9416909620991,13.6476468138276,15.5973106443743,17.825497879285
+down|default|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+down|copy|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+down|series|1;2;3|2,3,4,5,6,7;3,4,5,6,7,8;4,5,6,7,8,9
+down|days|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+down|weekdays|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+down|months|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+down|years|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+down|linear|1;2;3|2,3,4,5,6,7;3,4,5,6,7,8;4,5,6,7,8,9
+down|growth|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+down|default|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+down|copy|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+down|series|a;1;2|a,a,a,a,a,a;2,3,4,5,6,7;3,4,5,6,7,8
+down|days|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+down|weekdays|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+down|months|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+down|years|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+down|linear|a;1;2|a,a,a,a,a,a;2,3,4,5,6,7;3,4,5,6,7,8
+down|growth|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+down|default|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+down|copy|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+down|series|a;1;2;b|a,a,a,a,a,a;2,3,4,5,6,7;3,4,5,6,7,8;b,b,b,b,b,b
+down|days|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+down|weekdays|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+down|months|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+down|years|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+down|linear|a;1;2;b|a,a,a,a,a,a;2,3,4,5,6,7;3,4,5,6,7,8;b,b,b,b,b,b
+down|growth|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+down|default|1,3;a,5|5,7,9,11,13,15;a,5,a,5,a,5
+down|copy|1,3;a,5|1,3,1,3,1,3;a,5,a,5,a,5
+down|series|1,3;a,5|5,7,9,11,13,15;a,6,a,7,a,8
+down|days|1,3;a,5|1,3,1,3,1,3;a,5,a,5,a,5
+down|weekdays|1,3;a,5|1,3,1,3,1,3;a,5,a,5,a,5
+down|months|1,3;a,5|1,3,1,3,1,3;a,5,a,5,a,5
+down|years|1,3;a,5|1,3,1,3,1,3;a,5,a,5,a,5
+down|linear|1,3;a,5|5,7,9,11,13,15;a,6,a,7,a,8
+down|growth|1,3;a,5|9.00000000000001,27,81.0000000000001,243,729.000000000001,2187;a,5,a,5,a,5
+down|default|1,3;5,|5,7,9,11,13,15;5,,5,,5,
+down|copy|1,3;5,|1,3,1,3,1,3;5,,5,,5,
+down|series|1,3;5,|5,7,9,11,13,15;6,,7,,8,
+down|days|1,3;5,|1,3,1,3,1,3;5,,5,,5,
+down|weekdays|1,3;5,|1,3,1,3,1,3;5,,5,,5,
+down|months|1,3;5,|1,3,1,3,1,3;5,,5,,5,
+down|years|1,3;5,|1,3,1,3,1,3;5,,5,,5,
+down|linear|1,3;5,|5,7,9,11,13,15;6,,7,,8,
+down|growth|1,3;5,|9.00000000000001,27,81.0000000000001,243,729.000000000001,2187;5,,5,,5,
+down|default|5,;1,2|5,,5,,5,;3,4,5,6,7,8
+down|copy|5,;1,2|5,,5,,5,;1,2,1,2,1,2
+down|series|5,;1,2|6,,7,,8,;3,4,5,6,7,8
+down|days|5,;1,2|5,,5,,5,;1,2,1,2,1,2
+down|weekdays|5,;1,2|5,,5,,5,;1,2,1,2,1,2
+down|months|5,;1,2|5,,5,,5,;1,2,1,2,1,2
+down|years|5,;1,2|5,,5,,5,;1,2,1,2,1,2
+down|linear|5,;1,2|6,,7,,8,;3,4,5,6,7,8
+down|growth|5,;1,2|5,,5,,5,;4,8,16,32,64,128
+down|default|5,,;1,2,3|5,,,5,,;4,5,6,7,8,9
+down|copy|5,,;1,2,3|5,,,5,,;1,2,3,1,2,3
+down|series|5,,;1,2,3|6,,,7,,;4,5,6,7,8,9
+down|days|5,,;1,2,3|5,,,5,,;1,2,3,1,2,3
+down|weekdays|5,,;1,2,3|5,,,5,,;1,2,3,1,2,3
+down|months|5,,;1,2,3|5,,,5,,;1,2,3,1,2,3
+down|years|5,,;1,2,3|5,,,5,,;1,2,3,1,2,3
+down|linear|5,,;1,2,3|6,,,7,,;4,5,6,7,8,9
+down|growth|5,,;1,2,3|5,,,5,,;5.45136177849642,9.44203557079483,16.3540853354893,28.3261067123845,49.0622560064678,84.9783201371536
+down|default|a,1;2,3|a,1,a,1,a,1;4,5,6,7,8,9
+down|copy|a,1;2,3|a,1,a,1,a,1;2,3,2,3,2,3
+down|series|a,1;2,3|a,2,a,3,a,4;4,5,6,7,8,9
+down|days|a,1;2,3|a,1,a,1,a,1;2,3,2,3,2,3
+down|weekdays|a,1;2,3|a,1,a,1,a,1;2,3,2,3,2,3
+down|months|a,1;2,3|a,1,a,1,a,1;2,3,2,3,2,3
+down|years|a,1;2,3|a,1,a,1,a,1;2,3,2,3,2,3
+down|linear|a,1;2,3|a,2,a,3,a,4;4,5,6,7,8,9
+down|growth|a,1;2,3|a,1,a,1,a,1;4.5,6.75,10.125,15.1875,22.78125,34.171875
+down|default|1;Item 1|2,3,4,5,6,7;Item 2,Item 3,Item 4,Item 5,Item 6,Item 7
+down|copy|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|series|1;Item 1|2,3,4,5,6,7;Item 2,Item 3,Item 4,Item 5,Item 6,Item 7
+down|days|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|weekdays|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|months|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|years|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|linear|1;Item 1|2,3,4,5,6,7;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|growth|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|default|1;t.5|2,3,4,5,6,7;0.541666666666667,0.583333333333333,0.625,0.666666666666667,0.708333333333333,0.75
+down|copy|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+down|series|1;t.5|2,3,4,5,6,7;0.541666666666667,0.583333333333333,0.625,0.666666666666667,0.708333333333333,0.75
+down|days|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+down|weekdays|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+down|months|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+down|years|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+down|linear|1;t.5|2,3,4,5,6,7;0.5,0.5,0.5,0.5,0.5,0.5
+down|growth|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+down|default|5,;d46000,|6,,7,,8,;46001,,46002,,46003,
+down|copy|5,;d46000,|5,,5,,5,;46000,,46000,,46000,
+down|series|5,;d46000,|6,,7,,8,;46001,,46002,,46003,
+down|days|5,;d46000,|5,,5,,5,;46001,,46002,,46003,
+down|weekdays|5,;d46000,|5,,5,,5,;46001,,46002,,46003,
+down|months|5,;d46000,|5,,5,,5,;46031,,46062,,46090,
+down|years|5,;d46000,|5,,5,,5,;46365,,46730,,47096,
+down|linear|5,;d46000,|6,,7,,8,;46000,,46000,,46000,
+down|growth|5,;d46000,|5,,5,,5,;46000,,46000,,46000,
+down|default|1,;a,|2,,3,,4,;a,,a,,a,
+down|copy|1,;a,|1,,1,,1,;a,,a,,a,
+down|series|1,;a,|2,,3,,4,;a,,a,,a,
+down|days|1,;a,|1,,1,,1,;a,,a,,a,
+down|weekdays|1,;a,|1,,1,,1,;a,,a,,a,
+down|months|1,;a,|1,,1,,1,;a,,a,,a,
+down|years|1,;a,|1,,1,,1,;a,,a,,a,
+down|linear|1,;a,|2,,3,,4,;a,,a,,a,
+down|growth|1,;a,|1,,1,,1,;a,,a,,a,
+down|default|1Q2026|2Q2026,3Q2026,4Q2026,1Q2027,2Q2027,3Q2027
+down|series|1Q2026|2Q2026,3Q2026,4Q2026,1Q2027,2Q2027,3Q2027
+down|default|4Q26|1Q27,2Q27,3Q27,4Q27,1Q28,2Q28
+down|series|4Q26|1Q27,2Q27,3Q27,4Q27,1Q28,2Q28
+down|default|3Q 26|4Q 26,1Q 27,2Q 27,3Q 27,4Q 27,1Q 28
+down|series|3Q 26|4Q 26,1Q 27,2Q 27,3Q 27,4Q 27,1Q 28
+down|default|1Q26,2Q26|3Q26,4Q26,1Q27,2Q27,3Q27,4Q27
+down|series|1Q26,2Q26|3Q26,4Q26,1Q27,2Q27,3Q27,4Q27
+down|default|1Q26,3Q26|1Q27,3Q27,1Q28,3Q28,1Q29,3Q29
+down|series|1Q26,3Q26|1Q27,3Q27,1Q28,3Q28,1Q29,3Q29
+down|default|5Q26|5Q27,5Q28,5Q29,5Q30,5Q31,5Q32
+down|series|5Q26|5Q27,5Q28,5Q29,5Q30,5Q31,5Q32
+down|default|1H26|1H27,1H28,1H29,1H30,1H31,1H32
+down|series|1H26|1H27,1H28,1H29,1H30,1H31,1H32
+down|default|2H26|2H27,2H28,2H29,2H30,2H31,2H32
+down|series|2H26|2H27,2H28,2H29,2H30,2H31,2H32
+down|default|D46023.5|46024.5,46025.5,46026.5,46027.5,46028.5,46029.5
+down|copy|D46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+down|series|D46023.5|46024.5,46025.5,46026.5,46027.5,46028.5,46029.5
+down|days|D46023.5|46024,46025,46026,46027,46028,46029
+down|weekdays|D46023.5|46024,46027,46028,46029,46030,46031
+down|months|D46023.5|46054,46082,46113,46143,46174,46204
+down|years|D46023.5|46388,46753,47119,47484,47849,48214
+down|linear|D46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+down|growth|D46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+down|default|D46023.5,D46024.5|46025.5,46026.5,46027.5,46028.5,46029.5,46030.5
+down|copy|D46023.5,D46024.5|46023.5,46024.5,46023.5,46024.5,46023.5,46024.5
+down|series|D46023.5,D46024.5|46025.5,46026.5,46027.5,46028.5,46029.5,46030.5
+down|days|D46023.5,D46024.5|46025,46026,46027,46028,46029,46030
+down|weekdays|D46023.5,D46024.5|46027,46028,46029,46030,46031,46034
+down|months|D46023.5,D46024.5|46054,46055,46082,46083,46113,46114
+down|years|D46023.5,D46024.5|46388,46389,46753,46754,47119,47120
+down|linear|D46023.5,D46024.5|46023.5,46024.5,46023.5,46024.5,46023.5,46024.5
+down|growth|D46023.5,D46024.5|46023.5,46024.5,46023.5,46024.5,46023.5,46024.5
+down|default|D46023.25,D46023.75|46024.25,46024.75,46025.25,46025.75,46026.25,46026.75
+down|copy|D46023.25,D46023.75|46023.25,46023.75,46023.25,46023.75,46023.25,46023.75
+down|series|D46023.25,D46023.75|46024.25,46024.75,46025.25,46025.75,46026.25,46026.75
+down|days|D46023.25,D46023.75|46023,46023,46023,46023,46023,46023
+down|weekdays|D46023.25,D46023.75|46023,46023,46023,46023,46023,46023
+down|months|D46023.25,D46023.75|46054,46054,46082,46082,46113,46113
+down|years|D46023.25,D46023.75|46388,46388,46753,46753,47119,47119
+down|linear|D46023.25,D46023.75|46023.25,46023.75,46023.25,46023.75,46023.25,46023.75
+down|growth|D46023.25,D46023.75|46023.25,46023.75,46023.25,46023.75,46023.25,46023.75
+down|default|D46053.5,D46081.5|46112.5,46142.5,46173.5,46203.5,46234.5,46265.5
+down|copy|D46053.5,D46081.5|46053.5,46081.5,46053.5,46081.5,46053.5,46081.5
+down|series|D46053.5,D46081.5|46112.5,46142.5,46173.5,46203.5,46234.5,46265.5
+down|days|D46053.5,D46081.5|46109,46137,46165,46193,46221,46249
+down|weekdays|D46053.5,D46081.5|46112,46142,46171,46203,46234,46265
+down|months|D46053.5,D46081.5|46112,46142,46173,46203,46234,46265
+down|years|D46053.5,D46081.5|46418,46446,46783,46812,47149,47177
+down|linear|D46053.5,D46081.5|46053.5,46081.5,46053.5,46081.5,46053.5,46081.5
+down|growth|D46053.5,D46081.5|46053.5,46081.5,46053.5,46081.5,46053.5,46081.5
+down|default|D46053.5|46054.5,46055.5,46056.5,46057.5,46058.5,46059.5
+down|copy|D46053.5|46053.5,46053.5,46053.5,46053.5,46053.5,46053.5
+down|series|D46053.5|46054.5,46055.5,46056.5,46057.5,46058.5,46059.5
+down|days|D46053.5|46054,46055,46056,46057,46058,46059
+down|weekdays|D46053.5|46055,46056,46057,46058,46059,46062
+down|months|D46053.5|46081,46112,46142,46173,46203,46234
+down|years|D46053.5|46418,46783,47149,47514,47879,48244
+down|linear|D46053.5|46053.5,46053.5,46053.5,46053.5,46053.5,46053.5
+down|growth|D46053.5|46053.5,46053.5,46053.5,46053.5,46053.5,46053.5
+down|default|T.5|0.541666666666667,0.583333333333333,0.625,0.666666666666667,0.708333333333333,0.75
+down|series|T.5|0.541666666666667,0.583333333333333,0.625,0.666666666666667,0.708333333333333,0.75
+down|default|T1.5|1.54166666666667,1.58333333333333,1.625,1.66666666666667,1.70833333333333,1.75
+down|copy|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+down|series|T1.5|1.54166666666667,1.58333333333333,1.625,1.66666666666667,1.70833333333333,1.75
+down|days|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+down|weekdays|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+down|months|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+down|years|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+down|linear|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+down|growth|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+down|default|T1.5,T2|2.5,3,3.5,4,4.5,5
+down|copy|T1.5,T2|1.5,2,1.5,2,1.5,2
+down|series|T1.5,T2|2.5,3,3.5,4,4.5,5
+down|days|T1.5,T2|1.5,2,1.5,2,1.5,2
+down|weekdays|T1.5,T2|1.5,2,1.5,2,1.5,2
+down|months|T1.5,T2|1.5,2,1.5,2,1.5,2
+down|years|T1.5,T2|1.5,2,1.5,2,1.5,2
+down|linear|T1.5,T2|1.5,2,1.5,2,1.5,2
+down|growth|T1.5,T2|1.5,2,1.5,2,1.5,2
+down|default|May,Jun|Jul,Aug,Sep,Oct,Nov,Dec
+down|copy|May,Jun|May,Jun,May,Jun,May,Jun
+down|series|May,Jun|Jul,Aug,Sep,Oct,Nov,Dec
+down|days|May,Jun|May,Jun,May,Jun,May,Jun
+down|weekdays|May,Jun|May,Jun,May,Jun,May,Jun
+down|months|May,Jun|Jul,Aug,Sep,Oct,Nov,Dec
+down|years|May,Jun|May,Jun,May,Jun,May,Jun
+down|linear|May,Jun|May,Jun,May,Jun,May,Jun
+down|growth|May,Jun|May,Jun,May,Jun,May,Jun
+down|default|May,June|July,August,September,October,November,December
+down|copy|May,June|May,June,May,June,May,June
+down|series|May,June|July,August,September,October,November,December
+down|days|May,June|May,June,May,June,May,June
+down|weekdays|May,June|May,June,May,June,May,June
+down|months|May,June|July,August,September,October,November,December
+down|years|May,June|May,June,May,June,May,June
+down|linear|May,June|May,June,May,June,May,June
+down|growth|May,June|May,June,May,June,May,June
+down|default|Apr,May|Jun,Jul,Aug,Sep,Oct,Nov
+down|copy|Apr,May|Apr,May,Apr,May,Apr,May
+down|series|Apr,May|Jun,Jul,Aug,Sep,Oct,Nov
+down|days|Apr,May|Apr,May,Apr,May,Apr,May
+down|weekdays|Apr,May|Apr,May,Apr,May,Apr,May
+down|months|Apr,May|Jun,Jul,Aug,Sep,Oct,Nov
+down|years|Apr,May|Apr,May,Apr,May,Apr,May
+down|linear|Apr,May|Apr,May,Apr,May,Apr,May
+down|growth|Apr,May|Apr,May,Apr,May,Apr,May
+down|default|April,May|June,July,August,September,October,November
+down|copy|April,May|April,May,April,May,April,May
+down|series|April,May|June,July,August,September,October,November
+down|days|April,May|April,May,April,May,April,May
+down|weekdays|April,May|April,May,April,May,April,May
+down|months|April,May|June,July,August,September,October,November
+down|years|April,May|April,May,April,May,April,May
+down|linear|April,May|April,May,April,May,April,May
+down|growth|April,May|April,May,April,May,April,May
+down|default|may|june,july,august,september,october,november
+down|series|may|june,july,august,september,october,november
+down|default|MAY|JUNE,JULY,AUGUST,SEPTEMBER,OCTOBER,NOVEMBER
+down|series|MAY|JUNE,JULY,AUGUST,SEPTEMBER,OCTOBER,NOVEMBER
+down|default|d46053.5,d46081.5|46112,46142,46173,46203,46234,46265
+down|copy|d46053.5,d46081.5|46053.5,46081.5,46053.5,46081.5,46053.5,46081.5
+down|series|d46053.5,d46081.5|46112,46142,46173,46203,46234,46265
+down|days|d46053.5,d46081.5|46109,46137,46165,46193,46221,46249
+down|weekdays|d46053.5,d46081.5|46112,46142,46171,46203,46234,46265
+down|months|d46053.5,d46081.5|46112,46142,46173,46203,46234,46265
+down|years|d46053.5,d46081.5|46418,46446,46783,46812,47149,47177
+down|linear|d46053.5,d46081.5|46053.5,46081.5,46053.5,46081.5,46053.5,46081.5
+down|growth|d46053.5,d46081.5|46053.5,46081.5,46053.5,46081.5,46053.5,46081.5
+down|default|x 4294967296|x 4294967296,x 4294967296,x 4294967296,x 4294967296,x 4294967296,x 4294967296
+down|series|x 4294967296|x 4294967296,x 4294967296,x 4294967296,x 4294967296,x 4294967296,x 4294967296
+down|default|x 4294967294|x 4294967295,x 0,x 1,x 2,x 3,x 4
+down|series|x 4294967294|x 4294967295,x 0,x 1,x 2,x 3,x 4
+down|default|1st,1st|1st,1st,1st,1st,1st,1st
+down|series|1st,1st|1st,1st,1st,1st,1st,1st
+down|default|2nd,1st|0th,1st,2nd,3rd,4th,5th
+down|series|2nd,1st|0th,1st,2nd,3rd,4th,5th
+down|default|1st a,2nd b|2nd a,3rd b,3rd a,4th b,4th a,5th b
+down|series|1st a,2nd b|2nd a,3rd b,3rd a,4th b,4th a,5th b
+down|default|5 Apples,7 apples|9 Apples,11 Apples,13 Apples,15 Apples,17 Apples,19 Apples
+down|series|5 Apples,7 apples|9 Apples,11 Apples,13 Apples,15 Apples,17 Apples,19 Apples
+down|default|100 x,90 x|80 x,70 x,60 x,50 x,40 x,30 x
+down|series|100 x,90 x|80 x,70 x,60 x,50 x,40 x,30 x
+down|default|Q1 |Q2,Q3,Q4,Q1,Q2,Q3
+down|series|Q1 |Q2,Q3,Q4,Q1,Q2,Q3
+down|default| Q1| Q2, Q3, Q4, Q1, Q2, Q3
+down|series| Q1| Q2, Q3, Q4, Q1, Q2, Q3
+down|default|Q1,Q2 |Q3,Q4,Q1,Q2,Q3,Q4
+down|series|Q1,Q2 |Q3,Q4,Q1,Q2,Q3,Q4
+down|default|Quarter 1,Q2|Quarter 2,Q3,Quarter 3,Q4,Quarter 4,Q1
+down|series|Quarter 1,Q2|Quarter 2,Q3,Quarter 3,Q4,Quarter 4,Q1
+down|default|Q1,q2|Q3,Q4,Q1,Q2,Q3,Q4
+down|series|Q1,q2|Q3,Q4,Q1,Q2,Q3,Q4
+down|default|Q3,Q2|Q1,Q4,Q3,Q2,Q1,Q4
+down|series|Q3,Q2|Q1,Q4,Q3,Q2,Q1,Q4
+down|default|1st quarter|2nd quarter,3rd quarter,4th quarter,1st quarter,2nd quarter,3rd quarter
+down|series|1st quarter|2nd quarter,3rd quarter,4th quarter,1st quarter,2nd quarter,3rd quarter
+down|default|1ST QUARTER|2nd QUARTER,3rd QUARTER,4th QUARTER,1st QUARTER,2nd QUARTER,3rd QUARTER
+down|series|1ST QUARTER|2nd QUARTER,3rd QUARTER,4th QUARTER,1st QUARTER,2nd QUARTER,3rd QUARTER
+down|default|1st Qtr|2nd Qtr,3rd Qtr,4th Qtr,1st Qtr,2nd Qtr,3rd Qtr
+down|series|1st Qtr|2nd Qtr,3rd Qtr,4th Qtr,1st Qtr,2nd Qtr,3rd Qtr
+down|default|1st Q|2nd Q,3rd Q,4th Q,1st Q,2nd Q,3rd Q
+down|series|1st Q|2nd Q,3rd Q,4th Q,1st Q,2nd Q,3rd Q
+down|default|first|first,first,first,first,first,first
+down|series|first|first,first,first,first,first,first
+down|default|Mon ,Tue|Wed,Thu,Fri,Sat,Sun,Mon
+down|copy|Mon ,Tue|Mon ,Tue,Mon ,Tue,Mon ,Tue
+down|series|Mon ,Tue|Wed,Thu,Fri,Sat,Sun,Mon
+down|days|Mon ,Tue|Wed,Thu,Fri,Sat,Sun,Mon
+down|weekdays|Mon ,Tue|Wed,Thu,Fri,Mon,Tue,Wed
+down|months|Mon ,Tue|Mon ,Tue,Mon ,Tue,Mon ,Tue
+down|years|Mon ,Tue|Mon ,Tue,Mon ,Tue,Mon ,Tue
+down|linear|Mon ,Tue|Mon ,Tue,Mon ,Tue,Mon ,Tue
+down|growth|Mon ,Tue|Mon ,Tue,Mon ,Tue,Mon ,Tue
+down|default|Item1,Item2|Item3,Item4,Item5,Item6,Item7,Item8
+down|series|Item1,Item2|Item3,Item4,Item5,Item6,Item7,Item8
+down|default|Mon,,|Tue,,,Wed,,
+down|copy|Mon,,|Mon,,,Mon,,
+down|series|Mon,,|Tue,,,Wed,,
+down|days|Mon,,|Tue,,,Wed,,
+down|weekdays|Mon,,|Tue,,,Wed,,
+down|months|Mon,,|Mon,,,Mon,,
+down|years|Mon,,|Mon,,,Mon,,
+down|linear|Mon,,|Mon,,,Mon,,
+down|growth|Mon,,|Mon,,,Mon,,
+down|default|Item 1,,|Item 2,,,Item 3,,
+down|series|Item 1,,|Item 2,,,Item 3,,
+down|default|x,|x,,x,,x,
+down|series|x,|x,,x,,x,
+down|default|a,,,1|a,,,2,a,
+down|copy|a,,,1|a,,,1,a,
+down|series|a,,,1|a,,,2,a,
+down|days|a,,,1|a,,,1,a,
+down|weekdays|a,,,1|a,,,1,a,
+down|months|a,,,1|a,,,1,a,
+down|years|a,,,1|a,,,1,a,
+down|linear|a,,,1|a,,,2,a,
+down|growth|a,,,1|a,,,1,a,
+down|default|Item 1|Item 2,Item 3,Item 4,Item 5,Item 6,Item 7
+down|copy|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|series|Item 1|Item 2,Item 3,Item 4,Item 5,Item 6,Item 7
+down|days|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|weekdays|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|months|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|years|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|linear|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|growth|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+down|default|t.5|0.541666666666667,0.583333333333333,0.625,0.666666666666667,0.708333333333333,0.75
+down|series|t.5|0.541666666666667,0.583333333333333,0.625,0.666666666666667,0.708333333333333,0.75
+down|default|d46023,d46030|46037,46044,46051,46058,46065,46072
+down|copy|d46023,d46030|46023,46030,46023,46030,46023,46030
+down|series|d46023,d46030|46037,46044,46051,46058,46065,46072
+down|days|d46023,d46030|46037,46044,46051,46058,46065,46072
+down|weekdays|d46023,d46030|46030,46037,46037,46044,46044,46051
+down|months|d46023,d46030|46054,46061,46082,46089,46113,46120
+down|years|d46023,d46030|46388,46395,46753,46760,47119,47126
+down|linear|d46023,d46030|46023,46030,46023,46030,46023,46030
+down|growth|d46023,d46030|46023,46030,46023,46030,46023,46030
+down|default|d46023,d46031|46039,46047,46055,46063,46071,46079
+down|copy|d46023,d46031|46023,46031,46023,46031,46023,46031
+down|series|d46023,d46031|46039,46047,46055,46063,46071,46079
+down|days|d46023,d46031|46039,46047,46055,46063,46071,46079
+down|weekdays|d46023,d46031|46052,46062,46080,46090,46113,46121
+down|months|d46023,d46031|46054,46062,46082,46090,46113,46121
+down|years|d46023,d46031|46388,46396,46753,46761,47119,47127
+down|linear|d46023,d46031|46023,46031,46023,46031,46023,46031
+down|growth|d46023,d46031|46023,46031,46023,46031,46023,46031
+down|default|d46023,d46037|46051,46065,46079,46093,46107,46121
+down|copy|d46023,d46037|46023,46037,46023,46037,46023,46037
+down|series|d46023,d46037|46051,46065,46079,46093,46107,46121
+down|days|d46023,d46037|46051,46065,46079,46093,46107,46121
+down|weekdays|d46023,d46037|46052,46066,46080,46094,46113,46127
+down|months|d46023,d46037|46054,46068,46082,46096,46113,46127
+down|years|d46023,d46037|46388,46402,46753,46767,47119,47133
+down|linear|d46023,d46037|46023,46037,46023,46037,46023,46037
+down|growth|d46023,d46037|46023,46037,46023,46037,46023,46037
+down|default|d46023,d46033|46043,46053,46063,46073,46083,46093
+down|copy|d46023,d46033|46023,46033,46023,46033,46023,46033
+down|series|d46023,d46033|46043,46053,46063,46073,46083,46093
+down|days|d46023,d46033|46043,46053,46063,46073,46083,46093
+down|weekdays|d46023,d46033|46052,46064,46080,46092,46113,46122
+down|months|d46023,d46033|46054,46064,46082,46092,46113,46123
+down|years|d46023,d46033|46388,46398,46753,46763,47119,47129
+down|linear|d46023,d46033|46023,46033,46023,46033,46023,46033
+down|growth|d46023,d46033|46023,46033,46023,46033,46023,46033
+down|default|d46037,d46023|46009,45995,45981,45967,45953,45939
+down|copy|d46037,d46023|46037,46023,46037,46023,46037,46023
+down|series|d46037,d46023|46009,45995,45981,45967,45953,45939
+down|days|d46037,d46023|46009,45995,45981,45967,45953,45939
+down|weekdays|d46037,d46023|46066,46052,46094,46080,46127,46113
+down|months|d46037,d46023|46068,46054,46096,46082,46127,46113
+down|years|d46037,d46023|46402,46388,46767,46753,47133,47119
+down|linear|d46037,d46023|46037,46023,46037,46023,46037,46023
+down|growth|d46037,d46023|46037,46023,46037,46023,46037,46023
+down|default|d46031,d46023|46015,46007,45999,45991,45983,45975
+down|copy|d46031,d46023|46031,46023,46031,46023,46031,46023
+down|series|d46031,d46023|46015,46007,45999,45991,45983,45975
+down|days|d46031,d46023|46015,46007,45999,45991,45983,45975
+down|weekdays|d46031,d46023|46062,46052,46090,46080,46121,46113
+down|months|d46031,d46023|46062,46054,46090,46082,46121,46113
+down|years|d46031,d46023|46396,46388,46761,46753,47127,47119
+down|linear|d46031,d46023|46031,46023,46031,46023,46031,46023
+down|growth|d46031,d46023|46031,46023,46031,46023,46031,46023
+down|default|d46023,d46024,d46026|46023,46024,46026,46023,46024,46026
+down|copy|d46023,d46024,d46026|46023,46024,46026,46023,46024,46026
+down|series|d46023,d46024,d46026|46023,46024,46026,46023,46024,46026
+down|days|d46023,d46024,d46026|46023,46024,46026,46023,46024,46026
+down|weekdays|d46023,d46024,d46026|46023,46024,46026,46023,46024,46026
+down|months|d46023,d46024,d46026|46023,46024,46026,46023,46024,46026
+down|years|d46023,d46024,d46026|46023,46024,46026,46023,46024,46026
+down|linear|d46023,d46024,d46026|46023,46024,46026,46023,46024,46026
+down|growth|d46023,d46024,d46026|46023,46024,46026,46023,46024,46026
+down|default|d46023,d46026,d46030|46023,46026,46030,46023,46026,46030
+down|copy|d46023,d46026,d46030|46023,46026,46030,46023,46026,46030
+down|series|d46023,d46026,d46030|46023,46026,46030,46023,46026,46030
+down|days|d46023,d46026,d46030|46023,46026,46030,46023,46026,46030
+down|weekdays|d46023,d46026,d46030|46023,46026,46030,46023,46026,46030
+down|months|d46023,d46026,d46030|46023,46026,46030,46023,46026,46030
+down|years|d46023,d46026,d46030|46023,46026,46030,46023,46026,46030
+down|linear|d46023,d46026,d46030|46023,46026,46030,46023,46026,46030
+down|growth|d46023,d46026,d46030|46023,46026,46030,46023,46026,46030
+down|default|1,,a,3|2,,a,4,3,
+down|copy|1,,a,3|1,,a,3,1,
+down|series|1,,a,3|2,,a,4,3,
+down|days|1,,a,3|1,,a,3,1,
+down|weekdays|1,,a,3|1,,a,3,1,
+down|months|1,,a,3|1,,a,3,1,
+down|years|1,,a,3|1,,a,3,1,
+down|linear|1,,a,3|2,,a,4,3,
+down|growth|1,,a,3|1,,a,3,1,
+down|default|a,1,,3|a,5,,7,a,9
+down|copy|a,1,,3|a,1,,3,a,1
+down|series|a,1,,3|a,5,,7,a,9
+down|days|a,1,,3|a,1,,3,a,1
+down|weekdays|a,1,,3|a,1,,3,a,1
+down|months|a,1,,3|a,1,,3,a,1
+down|years|a,1,,3|a,1,,3,a,1
+down|linear|a,1,,3|a,4,5,6,a,7
+down|growth|a,1,,3|a,5.19615242270664,9.00000000000001,15.5884572681199,a,27
+down|default|1,,3,,9|10.3333333333333,12.3333333333333,14.3333333333333,16.3333333333333,18.3333333333333,20.3333333333333
+down|copy|1,,3,,9|1,,3,,9,1
+down|series|1,,3,,9|10.3333333333333,12.3333333333333,14.3333333333333,16.3333333333333,18.3333333333333,20.3333333333333
+down|days|1,,3,,9|1,,3,,9,1
+down|weekdays|1,,3,,9|1,,3,,9,1
+down|months|1,,3,,9|1,,3,,9,1
+down|years|1,,3,,9|1,,3,,9,1
+down|linear|1,,3,,9|10.3333333333333,12.3333333333333,14.3333333333333,16.3333333333333,18.3333333333333,20.3333333333333
+down|growth|1,,3,,9|15.5884572681199,27,46.7653718043597,81.0000000000001,140.296115413079,243
+down|default|Mon,,Wed|Fri,,Sun,Tue,,Thu
+down|copy|Mon,,Wed|Mon,,Wed,Mon,,Wed
+down|series|Mon,,Wed|Fri,,Sun,Tue,,Thu
+down|days|Mon,,Wed|Fri,,Sun,Tue,,Thu
+down|weekdays|Mon,,Wed|Fri,,Tue,Thu,,Mon
+down|months|Mon,,Wed|Mon,,Wed,Mon,,Wed
+down|years|Mon,,Wed|Mon,,Wed,Mon,,Wed
+down|linear|Mon,,Wed|Mon,,Wed,Mon,,Wed
+down|growth|Mon,,Wed|Mon,,Wed,Mon,,Wed
+down|default|d46023,,d46025|46027,,46029,46031,,46033
+down|copy|d46023,,d46025|46023,,46025,46023,,46025
+down|series|d46023,,d46025|46027,,46029,46031,,46033
+down|days|d46023,,d46025|46027,,46029,46031,,46033
+down|weekdays|d46023,,d46025|46030,,46031,46037,,46038
+down|months|d46023,,d46025|46054,,46056,46082,,46084
+down|years|d46023,,d46025|46388,,46390,46753,,46755
+down|linear|d46023,,d46025|46023,,46025,46023,,46025
+down|growth|d46023,,d46025|46023,,46025,46023,,46025
+down|default|t.25,,t.5|0.75,,1,1.25,,1.5
+down|series|t.25,,t.5|0.75,,1,1.25,,1.5
+down|default|1,,3,a|5,,7,a,9,
+down|copy|1,,3,a|1,,3,a,1,
+down|series|1,,3,a|5,,7,a,9,
+down|days|1,,3,a|1,,3,a,1,
+down|weekdays|1,,3,a|1,,3,a,1,
+down|months|1,,3,a|1,,3,a,1,
+down|years|1,,3,a|1,,3,a,1,
+down|linear|1,,3,a|4,5,6,a,7,8
+down|growth|1,,3,a|5.19615242270664,9.00000000000001,15.5884572681199,a,27,46.7653718043598
+down|default|8,,2|-4,,-10,-16,,-22
+down|copy|8,,2|8,,2,8,,2
+down|series|8,,2|-4,,-10,-16,,-22
+down|days|8,,2|8,,2,8,,2
+down|weekdays|8,,2|8,,2,8,,2
+down|months|8,,2|8,,2,8,,2
+down|years|8,,2|8,,2,8,,2
+down|linear|8,,2|-1,-4,-7,-10,-13,-16
+down|growth|8,,2|1,0.5,0.25,0.125,0.0625,0.03125
+down|default|1,,3;a,b,c|5,,7,9,,11;a,b,c,a,b,c
+down|copy|1,,3;a,b,c|1,,3,1,,3;a,b,c,a,b,c
+down|series|1,,3;a,b,c|5,,7,9,,11;a,b,c,a,b,c
+down|days|1,,3;a,b,c|1,,3,1,,3;a,b,c,a,b,c
+down|weekdays|1,,3;a,b,c|1,,3,1,,3;a,b,c,a,b,c
+down|months|1,,3;a,b,c|1,,3,1,,3;a,b,c,a,b,c
+down|years|1,,3;a,b,c|1,,3,1,,3;a,b,c,a,b,c
+down|linear|1,,3;a,b,c|4,5,6,7,8,9;a,b,c,a,b,c
+down|growth|1,,3;a,b,c|5.19615242270664,9.00000000000001,15.5884572681199,27,46.7653718043598,81.0000000000001;a,b,c,a,b,c
+down|default|1,2,;x,y,z|3,4,,5,6,;x,y,z,x,y,z
+down|copy|1,2,;x,y,z|1,2,,1,2,;x,y,z,x,y,z
+down|series|1,2,;x,y,z|3,4,,5,6,;x,y,z,x,y,z
+down|days|1,2,;x,y,z|1,2,,1,2,;x,y,z,x,y,z
+down|weekdays|1,2,;x,y,z|1,2,,1,2,;x,y,z,x,y,z
+down|months|1,2,;x,y,z|1,2,,1,2,;x,y,z,x,y,z
+down|years|1,2,;x,y,z|1,2,,1,2,;x,y,z,x,y,z
+down|linear|1,2,;x,y,z|4,5,6,7,8,9;x,y,z,x,y,z
+down|growth|1,2,;x,y,z|8,16,32,64,128,256;x,y,z,x,y,z
+down|default|1,,3;4,,8|5,,7,9,,11;12,,16,20,,24
+down|copy|1,,3;4,,8|1,,3,1,,3;4,,8,4,,8
+down|series|1,,3;4,,8|5,,7,9,,11;12,,16,20,,24
+down|days|1,,3;4,,8|1,,3,1,,3;4,,8,4,,8
+down|weekdays|1,,3;4,,8|1,,3,1,,3;4,,8,4,,8
+down|months|1,,3;4,,8|1,,3,1,,3;4,,8,4,,8
+down|years|1,,3;4,,8|1,,3,1,,3;4,,8,4,,8
+down|linear|1,,3;4,,8|4,5,6,7,8,9;10,12,14,16,18,20
+down|growth|1,,3;4,,8|5.19615242270664,9.00000000000001,15.5884572681199,27,46.7653718043598,81.0000000000001;11.3137084989848,16,22.6274169979695,32,45.2548339959392,64
+up|default|5,|,4,,3,,2
+up|copy|5,|,5,,5,,5
+up|series|5,|,4,,3,,2
+up|days|5,|,5,,5,,5
+up|weekdays|5,|,5,,5,,5
+up|months|5,|,5,,5,,5
+up|years|5,|,5,,5,,5
+up|linear|5,|,4,,3,,2
+up|growth|5,|,5,,5,,5
+up|default|,5|4,,3,,2,
+up|copy|,5|5,,5,,5,
+up|series|,5|4,,3,,2,
+up|days|,5|5,,5,,5,
+up|weekdays|,5|5,,5,,5,
+up|months|,5|5,,5,,5,
+up|years|,5|5,,5,,5,
+up|linear|,5|4,,3,,2,
+up|growth|,5|5,,5,,5,
+up|default|1,,3|-1,,-3,-5,,-7
+up|copy|1,,3|3,,1,3,,1
+up|series|1,,3|-1,,-3,-5,,-7
+up|days|1,,3|3,,1,3,,1
+up|weekdays|1,,3|3,,1,3,,1
+up|months|1,,3|3,,1,3,,1
+up|years|1,,3|3,,1,3,,1
+up|linear|1,,3|0,-1,-2,-3,-4,-5
+up|growth|1,,3|0.577350269189626,0.333333333333333,0.192450089729875,0.111111111111111,0.0641500299099584,0.037037037037037
+up|default|5,,|,,4,,,3
+up|copy|5,,|,,5,,,5
+up|series|5,,|,,4,,,3
+up|days|5,,|,,5,,,5
+up|weekdays|5,,|,,5,,,5
+up|months|5,,|,,5,,,5
+up|years|5,,|,,5,,,5
+up|linear|5,,|,,4,,,3
+up|growth|5,,|,,5,,,5
+up|default|1,2,,|,,0,-1,,
+up|copy|1,2,,|,,2,1,,
+up|series|1,2,,|,,0,-1,,
+up|days|1,2,,|,,2,1,,
+up|weekdays|1,2,,|,,2,1,,
+up|months|1,2,,|,,2,1,,
+up|years|1,2,,|,,2,1,,
+up|linear|1,2,,|0,-1,-2,-3,-4,-5
+up|growth|1,2,,|0.5,0.25,0.125,0.0625,0.03125,0.015625
+up|default|a,1,2|0,-1,a,-2,-3,a
+up|copy|a,1,2|2,1,a,2,1,a
+up|series|a,1,2|0,-1,a,-2,-3,a
+up|days|a,1,2|2,1,a,2,1,a
+up|weekdays|a,1,2|2,1,a,2,1,a
+up|months|a,1,2|2,1,a,2,1,a
+up|years|a,1,2|2,1,a,2,1,a
+up|linear|a,1,2|0,-1,a,-2,-3,a
+up|growth|a,1,2|0.5,0.25,a,0.125,0.0625,a
+up|default|a,1,b,2|1,b,0,a,0,b
+up|copy|a,1,b,2|2,b,1,a,2,b
+up|series|a,1,b,2|1,b,0,a,0,b
+up|days|a,1,b,2|2,b,1,a,2,b
+up|weekdays|a,1,b,2|2,b,1,a,2,b
+up|months|a,1,b,2|2,b,1,a,2,b
+up|years|a,1,b,2|2,b,1,a,2,b
+up|linear|a,1,b,2|1,b,0,a,0,b
+up|growth|a,1,b,2|2,b,1,a,2,b
+up|default|1,a,3,b|b,2,a,0,b,1
+up|copy|1,a,3,b|b,3,a,1,b,3
+up|series|1,a,3,b|b,2,a,0,b,1
+up|days|1,a,3,b|b,3,a,1,b,3
+up|weekdays|1,a,3,b|b,3,a,1,b,3
+up|months|1,a,3,b|b,3,a,1,b,3
+up|years|1,a,3,b|b,3,a,1,b,3
+up|linear|1,a,3,b|b,2,a,0,b,1
+up|growth|1,a,3,b|b,3,a,1,b,3
+up|default|1,2,a,5,9|1,-3,a,0,-1,-7
+up|copy|1,2,a,5,9|9,5,a,2,1,9
+up|series|1,2,a,5,9|1,-3,a,0,-1,-7
+up|days|1,2,a,5,9|9,5,a,2,1,9
+up|weekdays|1,2,a,5,9|9,5,a,2,1,9
+up|months|1,2,a,5,9|9,5,a,2,1,9
+up|years|1,2,a,5,9|9,5,a,2,1,9
+up|linear|1,2,a,5,9|1,-3,a,0,-1,-7
+up|growth|1,2,a,5,9|2.77777777777778,1.54320987654321,a,0.5,0.25,0.857338820301785
+up|default|a,d46000|45999,a,45998,a,45997,a
+up|copy|a,d46000|46000,a,46000,a,46000,a
+up|series|a,d46000|45999,a,45998,a,45997,a
+up|days|a,d46000|45999,a,45998,a,45997,a
+up|weekdays|a,d46000|45999,a,45996,a,45995,a
+up|months|a,d46000|45970,a,45939,a,45909,a
+up|years|a,d46000|45635,a,45269,a,44904,a
+up|linear|a,d46000|46000,a,46000,a,46000,a
+up|growth|a,d46000|46000,a,46000,a,46000,a
+up|default|d46000,1|0,45999,-1,45998,-2,45997
+up|copy|d46000,1|1,46000,1,46000,1,46000
+up|series|d46000,1|0,45999,-1,45998,-2,45997
+up|days|d46000,1|1,45999,1,45998,1,45997
+up|weekdays|d46000,1|1,45999,1,45996,1,45995
+up|months|d46000,1|1,45970,1,45939,1,45909
+up|years|d46000,1|1,45635,1,45269,1,44904
+up|linear|d46000,1|0,46000,-1,46000,-2,46000
+up|growth|d46000,1|1,46000,1,46000,1,46000
+up|default|1,d46000|45999,0,45998,-1,45997,-2
+up|copy|1,d46000|46000,1,46000,1,46000,1
+up|series|1,d46000|45999,0,45998,-1,45997,-2
+up|days|1,d46000|45999,1,45998,1,45997,1
+up|weekdays|1,d46000|45999,1,45996,1,45995,1
+up|months|1,d46000|45970,1,45939,1,45909,1
+up|years|1,d46000|45635,1,45269,1,44904,1
+up|linear|1,d46000|46000,0,46000,-1,46000,-2
+up|growth|1,d46000|46000,1,46000,1,46000,1
+up|default|a,,1|0,,a,-1,,a
+up|copy|a,,1|1,,a,1,,a
+up|series|a,,1|0,,a,-1,,a
+up|days|a,,1|1,,a,1,,a
+up|weekdays|a,,1|1,,a,1,,a
+up|months|a,,1|1,,a,1,,a
+up|years|a,,1|1,,a,1,,a
+up|linear|a,,1|0,,a,-1,,a
+up|growth|a,,1|1,,a,1,,a
+up|default|x,5,|,4,x,,3,x
+up|copy|x,5,|,5,x,,5,x
+up|series|x,5,|,4,x,,3,x
+up|days|x,5,|,5,x,,5,x
+up|weekdays|x,5,|,5,x,,5,x
+up|months|x,5,|,5,x,,5,x
+up|years|x,5,|,5,x,,5,x
+up|linear|x,5,|,4,x,,3,x
+up|growth|x,5,|,5,x,,5,x
+up|default|TRUE,1|0,TRUE,-1,TRUE,-2,TRUE
+up|copy|TRUE,1|1,TRUE,1,TRUE,1,TRUE
+up|series|TRUE,1|0,TRUE,-1,TRUE,-2,TRUE
+up|days|TRUE,1|1,TRUE,1,TRUE,1,TRUE
+up|weekdays|TRUE,1|1,TRUE,1,TRUE,1,TRUE
+up|months|TRUE,1|1,TRUE,1,TRUE,1,TRUE
+up|years|TRUE,1|1,TRUE,1,TRUE,1,TRUE
+up|linear|TRUE,1|0,TRUE,-1,TRUE,-2,TRUE
+up|growth|TRUE,1|1,TRUE,1,TRUE,1,TRUE
+up|default|=1+1,5|4,=1+1,3,=1+1,2,=1+1
+up|copy|=1+1,5|5,=1+1,5,=1+1,5,=1+1
+up|series|=1+1,5|4,=1+1,3,=1+1,2,=1+1
+up|days|=1+1,5|5,=1+1,5,=1+1,5,=1+1
+up|weekdays|=1+1,5|5,=1+1,5,=1+1,5,=1+1
+up|months|=1+1,5|5,=1+1,5,=1+1,5,=1+1
+up|years|=1+1,5|5,=1+1,5,=1+1,5,=1+1
+up|linear|=1+1,5|4,=1+1,3,=1+1,2,=1+1
+up|growth|=1+1,5|5,=1+1,5,=1+1,5,=1+1
+up|default|5,=1+1|=1+1,4,=1+1,3,=1+1,2
+up|copy|5,=1+1|=1+1,5,=1+1,5,=1+1,5
+up|series|5,=1+1|=1+1,4,=1+1,3,=1+1,2
+up|days|5,=1+1|=1+1,5,=1+1,5,=1+1,5
+up|weekdays|5,=1+1|=1+1,5,=1+1,5,=1+1,5
+up|months|5,=1+1|=1+1,5,=1+1,5,=1+1,5
+up|years|5,=1+1|=1+1,5,=1+1,5,=1+1,5
+up|linear|5,=1+1|=1+1,4,=1+1,3,=1+1,2
+up|growth|5,=1+1|=1+1,5,=1+1,5,=1+1,5
+up|default|d46053,d46022|46081,46112,46142,46173,46203,46234
+up|copy|d46053,d46022|46022,46053,46022,46053,46022,46053
+up|series|d46053,d46022|46081,46112,46142,46173,46203,46234
+up|days|d46053,d46022|46084,46115,46146,46177,46208,46239
+up|weekdays|d46053,d46022|46080,46112,46142,46171,46203,46234
+up|months|d46053,d46022|46081,46112,46142,46173,46203,46234
+up|years|d46053,d46022|45657,45688,45291,45322,44926,44957
+up|linear|d46053,d46022|46022,46053,46022,46053,46022,46053
+up|growth|d46053,d46022|46022,46053,46022,46053,46022,46053
+up|default|d46022,d45991,d45961|46053,46081,46112,46142,46173,46203
+up|copy|d46022,d45991,d45961|45961,45991,46022,45961,45991,46022
+up|series|d46022,d45991,d45961|46053,46081,46112,46142,46173,46203
+up|days|d46022,d45991,d45961|46053,46081,46112,46142,46173,46203
+up|weekdays|d46022,d45991,d45961|46052,46080,46112,46142,46171,46203
+up|months|d46022,d45991,d45961|46053,46081,46112,46142,46173,46203
+up|years|d46022,d45991,d45961|45596,45626,45657,45230,45260,45291
+up|linear|d46022,d45991,d45961|45961,45991,46022,45961,45991,46022
+up|growth|d46022,d45991,d45961|45961,45991,46022,45961,45991,46022
+up|default|d46001,d46000|46002,46003,46004,46005,46006,46007
+up|copy|d46001,d46000|46000,46001,46000,46001,46000,46001
+up|series|d46001,d46000|46002,46003,46004,46005,46006,46007
+up|days|d46001,d46000|46002,46003,46004,46005,46006,46007
+up|weekdays|d46001,d46000|46002,46003,46006,46007,46008,46009
+up|months|d46001,d46000|45970,45971,45939,45940,45909,45910
+up|years|d46001,d46000|45635,45636,45269,45270,44904,44905
+up|linear|d46001,d46000|46000,46001,46000,46001,46000,46001
+up|growth|d46001,d46000|46000,46001,46000,46001,46000,46001
+up|default|d46010,d46003|46017,46024,46031,46038,46045,46052
+up|copy|d46010,d46003|46003,46010,46003,46010,46003,46010
+up|series|d46010,d46003|46017,46024,46031,46038,46045,46052
+up|days|d46010,d46003|46017,46024,46031,46038,46045,46052
+up|weekdays|d46010,d46003|45996,46003,45989,45996,45982,45989
+up|months|d46010,d46003|45973,45980,45942,45949,45912,45919
+up|years|d46010,d46003|45638,45645,45272,45279,44907,44914
+up|linear|d46010,d46003|46003,46010,46003,46010,46003,46010
+up|growth|d46010,d46003|46003,46010,46003,46010,46003,46010
+up|default|d46081,d46053|46112,46142,46173,46203,46234,46265
+up|copy|d46081,d46053|46053,46081,46053,46081,46053,46081
+up|series|d46081,d46053|46112,46142,46173,46203,46234,46265
+up|days|d46081,d46053|46109,46137,46165,46193,46221,46249
+up|weekdays|d46081,d46053|46112,46142,46171,46203,46234,46265
+up|months|d46081,d46053|46112,46142,46173,46203,46234,46265
+up|years|d46081,d46053|45688,45716,45322,45351,44957,44985
+up|linear|d46081,d46053|46053,46081,46053,46081,46053,46081
+up|growth|d46081,d46053|46053,46081,46053,46081,46053,46081
+up|default|d45688,d45716|45657,45626,45596,45565,45535,45504
+up|copy|d45688,d45716|45716,45688,45716,45688,45716,45688
+up|series|d45688,d45716|45657,45626,45596,45565,45535,45504
+up|days|d45688,d45716|45660,45632,45604,45576,45548,45520
+up|weekdays|d45688,d45716|45657,45625,45596,45565,45534,45504
+up|months|d45688,d45716|45657,45626,45596,45565,45535,45504
+up|years|d45688,d45716|45351,45322,44985,44957,44620,44592
+up|linear|d45688,d45716|45716,45688,45716,45688,45716,45688
+up|growth|d45688,d45716|45716,45688,45716,45688,45716,45688
+up|default|d45350,d45716|44985,44620,44255,43889,43524,43159
+up|copy|d45350,d45716|45716,45350,45716,45350,45716,45350
+up|series|d45350,d45716|44985,44620,44255,43889,43524,43159
+up|days|d45350,d45716|44984,44618,44252,43886,43520,43154
+up|weekdays|d45350,d45716|44985,44620,44253,43889,43524,43159
+up|months|d45350,d45716|44985,44620,44255,43889,43524,43159
+up|years|d45350,d45716|44985,44620,44255,43889,43524,43159
+up|linear|d45350,d45716|45716,45350,45716,45350,45716,45350
+up|growth|d45350,d45716|45716,45350,45716,45350,45716,45350
+up|default|d46023,d46054,d46082|45992,45962,45931,45901,45870,45839
+up|copy|d46023,d46054,d46082|46082,46054,46023,46082,46054,46023
+up|series|d46023,d46054,d46082|45992,45962,45931,45901,45870,45839
+up|days|d46023,d46054,d46082|45992,45962,45931,45901,45870,45839
+up|weekdays|d46023,d46054,d46082|45992,45961,45931,45901,45870,45839
+up|months|d46023,d46054,d46082|45992,45962,45931,45901,45870,45839
+up|years|d46023,d46054,d46082|45717,45689,45658,45352,45323,45292
+up|linear|d46023,d46054,d46082|46082,46054,46023,46082,46054,46023
+up|growth|d46023,d46054,d46082|46082,46054,46023,46082,46054,46023
+up|default|d46023.5|46022,46021,46020,46019,46018,46017
+up|copy|d46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+up|series|d46023.5|46022,46021,46020,46019,46018,46017
+up|days|d46023.5|46022,46021,46020,46019,46018,46017
+up|weekdays|d46023.5|46022,46021,46020,46017,46016,46015
+up|months|d46023.5|45992,45962,45931,45901,45870,45839
+up|years|d46023.5|45658,45292,44927,44562,44197,43831
+up|linear|d46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+up|growth|d46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+up|default|d46023.5,d46024.5|46022,46021,46020,46019,46018,46017
+up|copy|d46023.5,d46024.5|46024.5,46023.5,46024.5,46023.5,46024.5,46023.5
+up|series|d46023.5,d46024.5|46022,46021,46020,46019,46018,46017
+up|days|d46023.5,d46024.5|46022,46021,46020,46019,46018,46017
+up|weekdays|d46023.5,d46024.5|46022,46021,46020,46017,46016,46015
+up|months|d46023.5,d46024.5|45993,45992,45963,45962,45932,45931
+up|years|d46023.5,d46024.5|45659,45658,45293,45292,44928,44927
+up|linear|d46023.5,d46024.5|46024.5,46023.5,46024.5,46023.5,46024.5,46023.5
+up|growth|d46023.5,d46024.5|46024.5,46023.5,46024.5,46023.5,46024.5,46023.5
+up|default|t.5,t.75|0.25,0,0.75,0.5,0.25,0
+up|series|t.5,t.75|0.25,0,0.75,0.5,0.25,0
+up|default|t.9|0.858333333333333,0.816666666666667,0.775,0.733333333333333,0.691666666666667,0.65
+up|series|t.9|0.858333333333333,0.816666666666667,0.775,0.733333333333333,0.691666666666667,0.65
+up|default|t.25,a|a,0.208333333333333,a,0.166666666666667,a,0.125
+up|series|t.25,a|a,0.208333333333333,a,0.166666666666667,a,0.125
+up|default|d46023,d46023|46023,46023,46023,46023,46023,46023
+up|copy|d46023,d46023|46023,46023,46023,46023,46023,46023
+up|series|d46023,d46023|46023,46023,46023,46023,46023,46023
+up|days|d46023,d46023|46023,46023,46023,46023,46023,46023
+up|weekdays|d46023,d46023|46023,46023,46023,46023,46023,46023
+up|months|d46023,d46023|45992,45992,45962,45962,45931,45931
+up|years|d46023,d46023|45658,45658,45292,45292,44927,44927
+up|linear|d46023,d46023|46023,46023,46023,46023,46023,46023
+up|growth|d46023,d46023|46023,46023,46023,46023,46023,46023
+up|default|d46023,d46113|45931,45839,45748,45658,45566,45474
+up|copy|d46023,d46113|46113,46023,46113,46023,46113,46023
+up|series|d46023,d46113|45931,45839,45748,45658,45566,45474
+up|days|d46023,d46113|45933,45843,45753,45663,45573,45483
+up|weekdays|d46023,d46113|45931,45839,45748,45658,45566,45474
+up|months|d46023,d46113|45931,45839,45748,45658,45566,45474
+up|years|d46023,d46113|45748,45658,45383,45292,45017,44927
+up|linear|d46023,d46113|46113,46023,46113,46023,46113,46023
+up|growth|d46023,d46113|46113,46023,46113,46023,46113,46023
+up|default|d46053,d46142|45961,45869,45777,45688,45596,45504
+up|copy|d46053,d46142|46142,46053,46142,46053,46142,46053
+up|series|d46053,d46142|45961,45869,45777,45688,45596,45504
+up|days|d46053,d46142|45964,45875,45786,45697,45608,45519
+up|weekdays|d46053,d46142|45961,45869,45777,45688,45596,45504
+up|months|d46053,d46142|45961,45869,45777,45688,45596,45504
+up|years|d46053,d46142|45777,45688,45412,45322,45046,44957
+up|linear|d46053,d46142|46142,46053,46142,46053,46142,46053
+up|growth|d46053,d46142|46142,46053,46142,46053,46142,46053
+up|default|d46022,d46387|45657,45291,44926,44561,44196,43830
+up|copy|d46022,d46387|46387,46022,46387,46022,46387,46022
+up|series|d46022,d46387|45657,45291,44926,44561,44196,43830
+up|days|d46022,d46387|45657,45292,44927,44562,44197,43832
+up|weekdays|d46022,d46387|45657,45289,44925,44561,44196,43830
+up|months|d46022,d46387|45657,45291,44926,44561,44196,43830
+up|years|d46022,d46387|45657,45291,44926,44561,44196,43830
+up|linear|d46022,d46387|46387,46022,46387,46022,46387,46022
+up|growth|d46022,d46387|46387,46022,46387,46022,46387,46022
+up|default|Mon,Tue|Sun,Sat,Fri,Thu,Wed,Tue
+up|copy|Mon,Tue|Tue,Mon,Tue,Mon,Tue,Mon
+up|series|Mon,Tue|Sun,Sat,Fri,Thu,Wed,Tue
+up|days|Mon,Tue|Sun,Sat,Fri,Thu,Wed,Tue
+up|weekdays|Mon,Tue|Fri,Thu,Wed,Tue,Mon,Fri
+up|months|Mon,Tue|Tue,Mon,Tue,Mon,Tue,Mon
+up|years|Mon,Tue|Tue,Mon,Tue,Mon,Tue,Mon
+up|linear|Mon,Tue|Tue,Mon,Tue,Mon,Tue,Mon
+up|growth|Mon,Tue|Tue,Mon,Tue,Mon,Tue,Mon
+up|default|Fri|Thu,Wed,Tue,Mon,Sun,Sat
+up|copy|Fri|Fri,Fri,Fri,Fri,Fri,Fri
+up|series|Fri|Thu,Wed,Tue,Mon,Sun,Sat
+up|days|Fri|Thu,Wed,Tue,Mon,Sun,Sat
+up|weekdays|Fri|Thu,Wed,Tue,Mon,Fri,Thu
+up|months|Fri|Fri,Fri,Fri,Fri,Fri,Fri
+up|years|Fri|Fri,Fri,Fri,Fri,Fri,Fri
+up|linear|Fri|Fri,Fri,Fri,Fri,Fri,Fri
+up|growth|Fri|Fri,Fri,Fri,Fri,Fri,Fri
+up|default|Mon,Fri|Thu,Sun,Wed,Sat,Tue,Fri
+up|copy|Mon,Fri|Fri,Mon,Fri,Mon,Fri,Mon
+up|series|Mon,Fri|Thu,Sun,Wed,Sat,Tue,Fri
+up|days|Mon,Fri|Thu,Sun,Wed,Sat,Tue,Fri
+up|weekdays|Mon,Fri|Tue,Wed,Thu,Fri,Mon,Tue
+up|months|Mon,Fri|Fri,Mon,Fri,Mon,Fri,Mon
+up|years|Mon,Fri|Fri,Mon,Fri,Mon,Fri,Mon
+up|linear|Mon,Fri|Fri,Mon,Fri,Mon,Fri,Mon
+up|growth|Mon,Fri|Fri,Mon,Fri,Mon,Fri,Mon
+up|default|Fri,Thu|Sat,Sun,Mon,Tue,Wed,Thu
+up|copy|Fri,Thu|Thu,Fri,Thu,Fri,Thu,Fri
+up|series|Fri,Thu|Sat,Sun,Mon,Tue,Wed,Thu
+up|days|Fri,Thu|Sat,Sun,Mon,Tue,Wed,Thu
+up|months|Fri,Thu|Thu,Fri,Thu,Fri,Thu,Fri
+up|years|Fri,Thu|Thu,Fri,Thu,Fri,Thu,Fri
+up|linear|Fri,Thu|Thu,Fri,Thu,Fri,Thu,Fri
+up|growth|Fri,Thu|Thu,Fri,Thu,Fri,Thu,Fri
+up|default|Sun,Sat|Mon,Tue,Wed,Thu,Fri,Sat
+up|copy|Sun,Sat|Sat,Sun,Sat,Sun,Sat,Sun
+up|series|Sun,Sat|Mon,Tue,Wed,Thu,Fri,Sat
+up|days|Sun,Sat|Mon,Tue,Wed,Thu,Fri,Sat
+up|weekdays|Sun,Sat|Fri,Thu,Wed,Tue,Mon,Fri
+up|months|Sun,Sat|Sat,Sun,Sat,Sun,Sat,Sun
+up|years|Sun,Sat|Sat,Sun,Sat,Sun,Sat,Sun
+up|linear|Sun,Sat|Sat,Sun,Sat,Sun,Sat,Sun
+up|growth|Sun,Sat|Sat,Sun,Sat,Sun,Sat,Sun
+up|default|MON|SUN,SAT,FRI,THU,WED,TUE
+up|series|MON|SUN,SAT,FRI,THU,WED,TUE
+up|default|monday|sunday,saturday,friday,thursday,wednesday,tuesday
+up|series|monday|sunday,saturday,friday,thursday,wednesday,tuesday
+up|default|Jan,Mar|Nov,Sep,Jul,May,Mar,Jan
+up|copy|Jan,Mar|Mar,Jan,Mar,Jan,Mar,Jan
+up|series|Jan,Mar|Nov,Sep,Jul,May,Mar,Jan
+up|days|Jan,Mar|Mar,Jan,Mar,Jan,Mar,Jan
+up|weekdays|Jan,Mar|Mar,Jan,Mar,Jan,Mar,Jan
+up|months|Jan,Mar|Nov,Sep,Jul,May,Mar,Jan
+up|years|Jan,Mar|Mar,Jan,Mar,Jan,Mar,Jan
+up|linear|Jan,Mar|Mar,Jan,Mar,Jan,Mar,Jan
+up|growth|Jan,Mar|Mar,Jan,Mar,Jan,Mar,Jan
+up|default|Dec,Nov|Jan,Feb,Mar,Apr,May,Jun
+up|copy|Dec,Nov|Nov,Dec,Nov,Dec,Nov,Dec
+up|series|Dec,Nov|Jan,Feb,Mar,Apr,May,Jun
+up|days|Dec,Nov|Nov,Dec,Nov,Dec,Nov,Dec
+up|weekdays|Dec,Nov|Nov,Dec,Nov,Dec,Nov,Dec
+up|months|Dec,Nov|Jan,Feb,Mar,Apr,May,Jun
+up|years|Dec,Nov|Nov,Dec,Nov,Dec,Nov,Dec
+up|linear|Dec,Nov|Nov,Dec,Nov,Dec,Nov,Dec
+up|growth|Dec,Nov|Nov,Dec,Nov,Dec,Nov,Dec
+up|default|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+up|copy|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+up|series|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+up|days|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+up|weekdays|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+up|months|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+up|years|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+up|linear|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+up|growth|Jan,Jan|Jan,Jan,Jan,Jan,Jan,Jan
+up|default|Sept|Sept,Sept,Sept,Sept,Sept,Sept
+up|series|Sept|Sept,Sept,Sept,Sept,Sept,Sept
+up|default|May|April,March,February,January,December,November
+up|copy|May|May,May,May,May,May,May
+up|series|May|April,March,February,January,December,November
+up|days|May|May,May,May,May,May,May
+up|weekdays|May|May,May,May,May,May,May
+up|months|May|April,March,February,January,December,November
+up|years|May|May,May,May,May,May,May
+up|linear|May|May,May,May,May,May,May
+up|growth|May|May,May,May,May,May,May
+up|default|June,July|May,April,March,February,January,December
+up|series|June,July|May,April,March,February,January,December
+up|default|Mon,Jan|Dec,Sun,Nov,Sat,Oct,Fri
+up|copy|Mon,Jan|Jan,Mon,Jan,Mon,Jan,Mon
+up|series|Mon,Jan|Dec,Sun,Nov,Sat,Oct,Fri
+up|days|Mon,Jan|Jan,Sun,Jan,Sat,Jan,Fri
+up|weekdays|Mon,Jan|Jan,Fri,Jan,Thu,Jan,Wed
+up|months|Mon,Jan|Dec,Mon,Nov,Mon,Oct,Mon
+up|years|Mon,Jan|Jan,Mon,Jan,Mon,Jan,Mon
+up|linear|Mon,Jan|Jan,Mon,Jan,Mon,Jan,Mon
+up|growth|Mon,Jan|Jan,Mon,Jan,Mon,Jan,Mon
+up|default|Mon,1|0,Sun,-1,Sat,-2,Fri
+up|copy|Mon,1|1,Mon,1,Mon,1,Mon
+up|series|Mon,1|0,Sun,-1,Sat,-2,Fri
+up|days|Mon,1|1,Sun,1,Sat,1,Fri
+up|weekdays|Mon,1|1,Fri,1,Thu,1,Wed
+up|months|Mon,1|1,Mon,1,Mon,1,Mon
+up|years|Mon,1|1,Mon,1,Mon,1,Mon
+up|linear|Mon,1|0,Mon,-1,Mon,-2,Mon
+up|growth|Mon,1|1,Mon,1,Mon,1,Mon
+up|default|Jan,5|4,Dec,3,Nov,2,Oct
+up|copy|Jan,5|5,Jan,5,Jan,5,Jan
+up|series|Jan,5|4,Dec,3,Nov,2,Oct
+up|days|Jan,5|5,Jan,5,Jan,5,Jan
+up|weekdays|Jan,5|5,Jan,5,Jan,5,Jan
+up|months|Jan,5|5,Dec,5,Nov,5,Oct
+up|years|Jan,5|5,Jan,5,Jan,5,Jan
+up|linear|Jan,5|4,Jan,3,Jan,2,Jan
+up|growth|Jan,5|5,Jan,5,Jan,5,Jan
+up|default|Mon,x|x,Sun,x,Sat,x,Fri
+up|copy|Mon,x|x,Mon,x,Mon,x,Mon
+up|series|Mon,x|x,Sun,x,Sat,x,Fri
+up|days|Mon,x|x,Sun,x,Sat,x,Fri
+up|weekdays|Mon,x|x,Fri,x,Thu,x,Wed
+up|months|Mon,x|x,Mon,x,Mon,x,Mon
+up|years|Mon,x|x,Mon,x,Mon,x,Mon
+up|linear|Mon,x|x,Mon,x,Mon,x,Mon
+up|growth|Mon,x|x,Mon,x,Mon,x,Mon
+up|default|Q1|Q4,Q3,Q2,Q1,Q4,Q3
+up|copy|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+up|series|Q1|Q4,Q3,Q2,Q1,Q4,Q3
+up|days|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+up|weekdays|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+up|months|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+up|years|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+up|linear|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+up|growth|Q1|Q1,Q1,Q1,Q1,Q1,Q1
+up|default|Q3,Q4|Q2,Q1,Q4,Q3,Q2,Q1
+up|series|Q3,Q4|Q2,Q1,Q4,Q3,Q2,Q1
+up|default|Q4|Q3,Q2,Q1,Q4,Q3,Q2
+up|series|Q4|Q3,Q2,Q1,Q4,Q3,Q2
+up|default|Qtr 1|Qtr 4,Qtr 3,Qtr 2,Qtr 1,Qtr 4,Qtr 3
+up|series|Qtr 1|Qtr 4,Qtr 3,Qtr 2,Qtr 1,Qtr 4,Qtr 3
+up|default|Quarter 4|Quarter 3,Quarter 2,Quarter 1,Quarter 4,Quarter 3,Quarter 2
+up|series|Quarter 4|Quarter 3,Quarter 2,Quarter 1,Quarter 4,Quarter 3,Quarter 2
+up|default|Q5|Q4,Q3,Q2,Q1,Q0,Q1
+up|series|Q5|Q4,Q3,Q2,Q1,Q0,Q1
+up|default|q2|q1,q4,q3,q2,q1,q4
+up|series|q2|q1,q4,q3,q2,q1,q4
+up|default|Q1 2026|Q1 2025,Q1 2024,Q1 2023,Q1 2022,Q1 2021,Q1 2020
+up|series|Q1 2026|Q1 2025,Q1 2024,Q1 2023,Q1 2022,Q1 2021,Q1 2020
+up|default|1st|0th,1st,2nd,3rd,4th,5th
+up|copy|1st|1st,1st,1st,1st,1st,1st
+up|series|1st|0th,1st,2nd,3rd,4th,5th
+up|days|1st|1st,1st,1st,1st,1st,1st
+up|weekdays|1st|1st,1st,1st,1st,1st,1st
+up|months|1st|1st,1st,1st,1st,1st,1st
+up|years|1st|1st,1st,1st,1st,1st,1st
+up|linear|1st|1st,1st,1st,1st,1st,1st
+up|growth|1st|1st,1st,1st,1st,1st,1st
+up|default|2nd|1st,0th,1st,2nd,3rd,4th
+up|series|2nd|1st,0th,1st,2nd,3rd,4th
+up|default|3rd|2nd,1st,0th,1st,2nd,3rd
+up|series|3rd|2nd,1st,0th,1st,2nd,3rd
+up|default|11th|10th,9th,8th,7th,6th,5th
+up|series|11th|10th,9th,8th,7th,6th,5th
+up|default|1st,3rd|1st,3rd,5th,7th,9th,11th
+up|series|1st,3rd|1st,3rd,5th,7th,9th,11th
+up|default|5 apples|4 apples,3 apples,2 apples,1 apples,0 apples,1 apples
+up|series|5 apples|4 apples,3 apples,2 apples,1 apples,0 apples,1 apples
+up|default|Item 9|Item 8,Item 7,Item 6,Item 5,Item 4,Item 3
+up|series|Item 9|Item 8,Item 7,Item 6,Item 5,Item 4,Item 3
+up|default|Item 09|Item 08,Item 07,Item 06,Item 05,Item 04,Item 03
+up|series|Item 09|Item 08,Item 07,Item 06,Item 05,Item 04,Item 03
+up|default|Item 1,Item 2,Item 4|Item 4,Item 2,Item 1,Item 4,Item 2,Item 1
+up|series|Item 1,Item 2,Item 4|Item 4,Item 2,Item 1,Item 4,Item 2,Item 1
+up|default|Item 3,Item 1|Item 5,Item 7,Item 9,Item 11,Item 13,Item 15
+up|series|Item 3,Item 1|Item 5,Item 7,Item 9,Item 11,Item 13,Item 15
+up|default|Item 1,Other 5|Other 4,Item 0,Other 3,Item 1,Other 2,Item 2
+up|series|Item 1,Other 5|Other 4,Item 0,Other 3,Item 1,Other 2,Item 2
+up|default|a1b2|a1b1,a1b0,a1b1,a1b2,a1b3,a1b4
+up|series|a1b2|a1b1,a1b0,a1b1,a1b2,a1b3,a1b4
+up|default|2026-Q1|2026-Q0,2026-Q1,2026-Q2,2026-Q3,2026-Q4,2026-Q5
+up|series|2026-Q1|2026-Q0,2026-Q1,2026-Q2,2026-Q3,2026-Q4,2026-Q5
+up|default|Item 1,,Item 3|Item 1,,Item 3,Item 5,,Item 7
+up|series|Item 1,,Item 3|Item 1,,Item 3,Item 5,,Item 7
+up|default|v1.9|v1.8,v1.7,v1.6,v1.5,v1.4,v1.3
+up|series|v1.9|v1.8,v1.7,v1.6,v1.5,v1.4,v1.3
+up|default|Week 52|Week 51,Week 50,Week 49,Week 48,Week 47,Week 46
+up|series|Week 52|Week 51,Week 50,Week 49,Week 48,Week 47,Week 46
+up|default|A-1|A-0,A-1,A-2,A-3,A-4,A-5
+up|series|A-1|A-0,A-1,A-2,A-3,A-4,A-5
+up|default|10%x|10%x,10%x,10%x,10%x,10%x,10%x
+up|series|10%x|10%x,10%x,10%x,10%x,10%x,10%x
+up|default|1,1|1,1,1,1,1,1
+up|copy|1,1|1,1,1,1,1,1
+up|series|1,1|1,1,1,1,1,1
+up|days|1,1|1,1,1,1,1,1
+up|weekdays|1,1|1,1,1,1,1,1
+up|months|1,1|1,1,1,1,1,1
+up|years|1,1|1,1,1,1,1,1
+up|linear|1,1|1,1,1,1,1,1
+up|growth|1,1|1,1,1,1,1,1
+up|default|3,2,1|4,5,6,7,8,9
+up|copy|3,2,1|1,2,3,1,2,3
+up|series|3,2,1|4,5,6,7,8,9
+up|days|3,2,1|1,2,3,1,2,3
+up|weekdays|3,2,1|1,2,3,1,2,3
+up|months|3,2,1|1,2,3,1,2,3
+up|years|3,2,1|1,2,3,1,2,3
+up|linear|3,2,1|4,5,6,7,8,9
+up|growth|3,2,1|5.45136177849643,9.44203557079483,16.3540853354892,28.3261067123845,49.0622560064678,84.9783201371535
+up|default|0.1,0.2|0,-0.1,-0.2,-0.3,-0.4,-0.5
+up|copy|0.1,0.2|0.2,0.1,0.2,0.1,0.2,0.1
+up|series|0.1,0.2|0,-0.1,-0.2,-0.3,-0.4,-0.5
+up|days|0.1,0.2|0.2,0.1,0.2,0.1,0.2,0.1
+up|weekdays|0.1,0.2|0.2,0.1,0.2,0.1,0.2,0.1
+up|months|0.1,0.2|0.2,0.1,0.2,0.1,0.2,0.1
+up|years|0.1,0.2|0.2,0.1,0.2,0.1,0.2,0.1
+up|linear|0.1,0.2|-1.38777878078145E-17,-0.1,-0.2,-0.3,-0.4,-0.5
+up|growth|0.1,0.2|0.05,0.025,0.0125,0.00625000000000001,0.003125,0.0015625
+up|default|-1|-1,-1,-1,-1,-1,-1
+up|copy|-1|-1,-1,-1,-1,-1,-1
+up|series|-1|-2,-3,-4,-5,-6,-7
+up|days|-1|-1,-1,-1,-1,-1,-1
+up|weekdays|-1|-1,-1,-1,-1,-1,-1
+up|months|-1|-1,-1,-1,-1,-1,-1
+up|years|-1|-1,-1,-1,-1,-1,-1
+up|linear|-1|-2,-3,-4,-5,-6,-7
+up|growth|-1|-1,-1,-1,-1,-1,-1
+up|default|1,2,3,5|-0.5,-1.8,-3.1,-4.4,-5.7,-7
+up|copy|1,2,3,5|5,3,2,1,5,3
+up|series|1,2,3,5|-0.5,-1.8,-3.1,-4.4,-5.7,-7
+up|days|1,2,3,5|5,3,2,1,5,3
+up|weekdays|1,2,3,5|5,3,2,1,5,3
+up|months|1,2,3,5|5,3,2,1,5,3
+up|years|1,2,3,5|5,3,2,1,5,3
+up|linear|1,2,3,5|-0.5,-1.8,-3.1,-4.4,-5.7,-7
+up|growth|1,2,3,5|0.632455532033676,0.374739841235305,0.222039244652514,0.131561741616104,0.0779523992893681,0.04618802153517
+up|default|2,4,8|-1.33333333333333,-4.33333333333333,-7.33333333333333,-10.3333333333333,-13.3333333333333,-16.3333333333333
+up|copy|2,4,8|8,4,2,8,4,2
+up|series|2,4,8|-1.33333333333333,-4.33333333333333,-7.33333333333333,-10.3333333333333,-13.3333333333333,-16.3333333333333
+up|days|2,4,8|8,4,2,8,4,2
+up|weekdays|2,4,8|8,4,2,8,4,2
+up|months|2,4,8|8,4,2,8,4,2
+up|years|2,4,8|8,4,2,8,4,2
+up|linear|2,4,8|-1.33333333333333,-4.33333333333333,-7.33333333333333,-10.3333333333333,-13.3333333333333,-16.3333333333333
+up|growth|2,4,8|1,0.5,0.25,0.125,0.0625,0.03125
+up|default|10,5|15,20,25,30,35,40
+up|copy|10,5|5,10,5,10,5,10
+up|series|10,5|15,20,25,30,35,40
+up|days|10,5|5,10,5,10,5,10
+up|weekdays|10,5|5,10,5,10,5,10
+up|months|10,5|5,10,5,10,5,10
+up|years|10,5|5,10,5,10,5,10
+up|linear|10,5|15,20,25,30,35,40
+up|growth|10,5|20,40,80.0000000000001,160,320.000000000001,640.000000000002
+up|default|0,5|-5,-10,-15,-20,-25,-30
+up|copy|0,5|5,0,5,0,5,0
+up|series|0,5|-5,-10,-15,-20,-25,-30
+up|days|0,5|5,0,5,0,5,0
+up|weekdays|0,5|5,0,5,0,5,0
+up|months|0,5|5,0,5,0,5,0
+up|years|0,5|5,0,5,0,5,0
+up|linear|0,5|-5,-10,-15,-20,-25,-30
+up|growth|0,5|0,0,0,0,0,0
+up|default|word,other|other,word,other,word,other,word
+up|series|word,other|other,word,other,word,other,word
+up|default|Item 1,x|x,Item 0,x,Item 1,x,Item 2
+up|series|Item 1,x|x,Item 0,x,Item 1,x,Item 2
+up|default|Mon,Wed|Sat,Thu,Tue,Sun,Fri,Wed
+up|copy|Mon,Wed|Wed,Mon,Wed,Mon,Wed,Mon
+up|series|Mon,Wed|Sat,Thu,Tue,Sun,Fri,Wed
+up|days|Mon,Wed|Sat,Thu,Tue,Sun,Fri,Wed
+up|weekdays|Mon,Wed|Thu,Tue,Fri,Wed,Mon,Thu
+up|months|Mon,Wed|Wed,Mon,Wed,Mon,Wed,Mon
+up|years|Mon,Wed|Wed,Mon,Wed,Mon,Wed,Mon
+up|linear|Mon,Wed|Wed,Mon,Wed,Mon,Wed,Mon
+up|growth|Mon,Wed|Wed,Mon,Wed,Mon,Wed,Mon
+up|default|Mon,Thu|Fri,Tue,Sat,Wed,Sun,Thu
+up|copy|Mon,Thu|Thu,Mon,Thu,Mon,Thu,Mon
+up|series|Mon,Thu|Fri,Tue,Sat,Wed,Sun,Thu
+up|days|Mon,Thu|Fri,Tue,Sat,Wed,Sun,Thu
+up|weekdays|Mon,Thu|Wed,Fri,Tue,Thu,Mon,Wed
+up|months|Mon,Thu|Thu,Mon,Thu,Mon,Thu,Mon
+up|years|Mon,Thu|Thu,Mon,Thu,Mon,Thu,Mon
+up|linear|Mon,Thu|Thu,Mon,Thu,Mon,Thu,Mon
+up|growth|Mon,Thu|Thu,Mon,Thu,Mon,Thu,Mon
+up|default|Mon,Sat|Wed,Fri,Sun,Tue,Thu,Sat
+up|copy|Mon,Sat|Sat,Mon,Sat,Mon,Sat,Mon
+up|series|Mon,Sat|Wed,Fri,Sun,Tue,Thu,Sat
+up|days|Mon,Sat|Wed,Fri,Sun,Tue,Thu,Sat
+up|months|Mon,Sat|Sat,Mon,Sat,Mon,Sat,Mon
+up|years|Mon,Sat|Sat,Mon,Sat,Mon,Sat,Mon
+up|linear|Mon,Sat|Sat,Mon,Sat,Mon,Sat,Mon
+up|growth|Mon,Sat|Sat,Mon,Sat,Mon,Sat,Mon
+up|default|Mon,Sun|Tue,Wed,Thu,Fri,Sat,Sun
+up|copy|Mon,Sun|Sun,Mon,Sun,Mon,Sun,Mon
+up|series|Mon,Sun|Tue,Wed,Thu,Fri,Sat,Sun
+up|days|Mon,Sun|Tue,Wed,Thu,Fri,Sat,Sun
+up|weekdays|Mon,Sun|Fri,Thu,Wed,Tue,Mon,Fri
+up|months|Mon,Sun|Sun,Mon,Sun,Mon,Sun,Mon
+up|years|Mon,Sun|Sun,Mon,Sun,Mon,Sun,Mon
+up|linear|Mon,Sun|Sun,Mon,Sun,Mon,Sun,Mon
+up|growth|Mon,Sun|Sun,Mon,Sun,Mon,Sun,Mon
+up|default|Jan,Apr|Oct,Jul,Apr,Jan,Oct,Jul
+up|copy|Jan,Apr|Apr,Jan,Apr,Jan,Apr,Jan
+up|series|Jan,Apr|Oct,Jul,Apr,Jan,Oct,Jul
+up|days|Jan,Apr|Apr,Jan,Apr,Jan,Apr,Jan
+up|weekdays|Jan,Apr|Apr,Jan,Apr,Jan,Apr,Jan
+up|months|Jan,Apr|Oct,Jul,Apr,Jan,Oct,Jul
+up|years|Jan,Apr|Apr,Jan,Apr,Jan,Apr,Jan
+up|linear|Jan,Apr|Apr,Jan,Apr,Jan,Apr,Jan
+up|growth|Jan,Apr|Apr,Jan,Apr,Jan,Apr,Jan
+up|default|Jan,May|Sep,May,Jan,Sep,May,Jan
+up|copy|Jan,May|May,Jan,May,Jan,May,Jan
+up|series|Jan,May|Sep,May,Jan,Sep,May,Jan
+up|days|Jan,May|May,Jan,May,Jan,May,Jan
+up|weekdays|Jan,May|May,Jan,May,Jan,May,Jan
+up|months|Jan,May|Sep,May,Jan,Sep,May,Jan
+up|years|Jan,May|May,Jan,May,Jan,May,Jan
+up|linear|Jan,May|May,Jan,May,Jan,May,Jan
+up|growth|Jan,May|May,Jan,May,Jan,May,Jan
+up|default|Jan,Jun|Aug,Mar,Oct,May,Dec,Jul
+up|copy|Jan,Jun|Jun,Jan,Jun,Jan,Jun,Jan
+up|series|Jan,Jun|Aug,Mar,Oct,May,Dec,Jul
+up|days|Jan,Jun|Jun,Jan,Jun,Jan,Jun,Jan
+up|weekdays|Jan,Jun|Jun,Jan,Jun,Jan,Jun,Jan
+up|months|Jan,Jun|Aug,Mar,Oct,May,Dec,Jul
+up|years|Jan,Jun|Jun,Jan,Jun,Jan,Jun,Jan
+up|linear|Jan,Jun|Jun,Jan,Jun,Jan,Jun,Jan
+up|growth|Jan,Jun|Jun,Jan,Jun,Jan,Jun,Jan
+up|default|Jan,Jul|Jul,Jan,Jul,Jan,Jul,Jan
+up|copy|Jan,Jul|Jul,Jan,Jul,Jan,Jul,Jan
+up|series|Jan,Jul|Jul,Jan,Jul,Jan,Jul,Jan
+up|days|Jan,Jul|Jul,Jan,Jul,Jan,Jul,Jan
+up|weekdays|Jan,Jul|Jul,Jan,Jul,Jan,Jul,Jan
+up|months|Jan,Jul|Jul,Jan,Jul,Jan,Jul,Jan
+up|years|Jan,Jul|Jul,Jan,Jul,Jan,Jul,Jan
+up|linear|Jan,Jul|Jul,Jan,Jul,Jan,Jul,Jan
+up|growth|Jan,Jul|Jul,Jan,Jul,Jan,Jul,Jan
+up|default|Jan,Aug|Jun,Nov,Apr,Sep,Feb,Jul
+up|copy|Jan,Aug|Aug,Jan,Aug,Jan,Aug,Jan
+up|series|Jan,Aug|Jun,Nov,Apr,Sep,Feb,Jul
+up|days|Jan,Aug|Aug,Jan,Aug,Jan,Aug,Jan
+up|weekdays|Jan,Aug|Aug,Jan,Aug,Jan,Aug,Jan
+up|months|Jan,Aug|Jun,Nov,Apr,Sep,Feb,Jul
+up|years|Jan,Aug|Aug,Jan,Aug,Jan,Aug,Jan
+up|linear|Jan,Aug|Aug,Jan,Aug,Jan,Aug,Jan
+up|growth|Jan,Aug|Aug,Jan,Aug,Jan,Aug,Jan
+up|default|Jan,Sep|May,Sep,Jan,May,Sep,Jan
+up|copy|Jan,Sep|Sep,Jan,Sep,Jan,Sep,Jan
+up|series|Jan,Sep|May,Sep,Jan,May,Sep,Jan
+up|days|Jan,Sep|Sep,Jan,Sep,Jan,Sep,Jan
+up|weekdays|Jan,Sep|Sep,Jan,Sep,Jan,Sep,Jan
+up|months|Jan,Sep|May,Sep,Jan,May,Sep,Jan
+up|years|Jan,Sep|Sep,Jan,Sep,Jan,Sep,Jan
+up|linear|Jan,Sep|Sep,Jan,Sep,Jan,Sep,Jan
+up|growth|Jan,Sep|Sep,Jan,Sep,Jan,Sep,Jan
+up|default|Jan,Oct|Apr,Jul,Oct,Jan,Apr,Jul
+up|copy|Jan,Oct|Oct,Jan,Oct,Jan,Oct,Jan
+up|series|Jan,Oct|Apr,Jul,Oct,Jan,Apr,Jul
+up|days|Jan,Oct|Oct,Jan,Oct,Jan,Oct,Jan
+up|weekdays|Jan,Oct|Oct,Jan,Oct,Jan,Oct,Jan
+up|months|Jan,Oct|Apr,Jul,Oct,Jan,Apr,Jul
+up|years|Jan,Oct|Oct,Jan,Oct,Jan,Oct,Jan
+up|linear|Jan,Oct|Oct,Jan,Oct,Jan,Oct,Jan
+up|growth|Jan,Oct|Oct,Jan,Oct,Jan,Oct,Jan
+up|default|Jan,Nov|Mar,May,Jul,Sep,Nov,Jan
+up|copy|Jan,Nov|Nov,Jan,Nov,Jan,Nov,Jan
+up|series|Jan,Nov|Mar,May,Jul,Sep,Nov,Jan
+up|days|Jan,Nov|Nov,Jan,Nov,Jan,Nov,Jan
+up|weekdays|Jan,Nov|Nov,Jan,Nov,Jan,Nov,Jan
+up|months|Jan,Nov|Mar,May,Jul,Sep,Nov,Jan
+up|years|Jan,Nov|Nov,Jan,Nov,Jan,Nov,Jan
+up|linear|Jan,Nov|Nov,Jan,Nov,Jan,Nov,Jan
+up|growth|Jan,Nov|Nov,Jan,Nov,Jan,Nov,Jan
+up|default|Jan,Dec|Feb,Mar,Apr,May,Jun,Jul
+up|copy|Jan,Dec|Dec,Jan,Dec,Jan,Dec,Jan
+up|series|Jan,Dec|Feb,Mar,Apr,May,Jun,Jul
+up|days|Jan,Dec|Dec,Jan,Dec,Jan,Dec,Jan
+up|weekdays|Jan,Dec|Dec,Jan,Dec,Jan,Dec,Jan
+up|months|Jan,Dec|Feb,Mar,Apr,May,Jun,Jul
+up|years|Jan,Dec|Dec,Jan,Dec,Jan,Dec,Jan
+up|linear|Jan,Dec|Dec,Jan,Dec,Jan,Dec,Jan
+up|growth|Jan,Dec|Dec,Jan,Dec,Jan,Dec,Jan
+up|default|Mon,Tue,Thu|Thu,Tue,Mon,Thu,Tue,Mon
+up|copy|Mon,Tue,Thu|Thu,Tue,Mon,Thu,Tue,Mon
+up|series|Mon,Tue,Thu|Thu,Tue,Mon,Thu,Tue,Mon
+up|days|Mon,Tue,Thu|Thu,Tue,Mon,Thu,Tue,Mon
+up|weekdays|Mon,Tue,Thu|Thu,Tue,Mon,Thu,Tue,Mon
+up|months|Mon,Tue,Thu|Thu,Tue,Mon,Thu,Tue,Mon
+up|years|Mon,Tue,Thu|Thu,Tue,Mon,Thu,Tue,Mon
+up|linear|Mon,Tue,Thu|Thu,Tue,Mon,Thu,Tue,Mon
+up|growth|Mon,Tue,Thu|Thu,Tue,Mon,Thu,Tue,Mon
+up|default|Mon,Wed,Fri|Sat,Thu,Tue,Sun,Fri,Wed
+up|copy|Mon,Wed,Fri|Fri,Wed,Mon,Fri,Wed,Mon
+up|series|Mon,Wed,Fri|Sat,Thu,Tue,Sun,Fri,Wed
+up|days|Mon,Wed,Fri|Sat,Thu,Tue,Sun,Fri,Wed
+up|weekdays|Mon,Wed,Fri|Thu,Tue,Fri,Wed,Mon,Thu
+up|months|Mon,Wed,Fri|Fri,Wed,Mon,Fri,Wed,Mon
+up|years|Mon,Wed,Fri|Fri,Wed,Mon,Fri,Wed,Mon
+up|linear|Mon,Wed,Fri|Fri,Wed,Mon,Fri,Wed,Mon
+up|growth|Mon,Wed,Fri|Fri,Wed,Mon,Fri,Wed,Mon
+up|default|Jan,Apr,Jul|Oct,Jul,Apr,Jan,Oct,Jul
+up|copy|Jan,Apr,Jul|Jul,Apr,Jan,Jul,Apr,Jan
+up|series|Jan,Apr,Jul|Oct,Jul,Apr,Jan,Oct,Jul
+up|days|Jan,Apr,Jul|Jul,Apr,Jan,Jul,Apr,Jan
+up|weekdays|Jan,Apr,Jul|Jul,Apr,Jan,Jul,Apr,Jan
+up|months|Jan,Apr,Jul|Oct,Jul,Apr,Jan,Oct,Jul
+up|years|Jan,Apr,Jul|Jul,Apr,Jan,Jul,Apr,Jan
+up|linear|Jan,Apr,Jul|Jul,Apr,Jan,Jul,Apr,Jan
+up|growth|Jan,Apr,Jul|Jul,Apr,Jan,Jul,Apr,Jan
+up|default|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+up|copy|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+up|series|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+up|days|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+up|weekdays|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+up|months|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+up|years|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+up|linear|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+up|growth|Mon,Mon|Mon,Mon,Mon,Mon,Mon,Mon
+up|default|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+up|copy|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+up|series|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+up|days|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+up|weekdays|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+up|months|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+up|years|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+up|linear|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+up|growth|Mon,Tue,Mon|Mon,Tue,Mon,Mon,Tue,Mon
+up|default|Mon,Tuesday|Monday,Sun,Sunday,Sat,Saturday,Fri
+up|copy|Mon,Tuesday|Tuesday,Mon,Tuesday,Mon,Tuesday,Mon
+up|series|Mon,Tuesday|Monday,Sun,Sunday,Sat,Saturday,Fri
+up|days|Mon,Tuesday|Monday,Sun,Sunday,Sat,Saturday,Fri
+up|weekdays|Mon,Tuesday|Monday,Fri,Friday,Thu,Thursday,Wed
+up|months|Mon,Tuesday|Tuesday,Mon,Tuesday,Mon,Tuesday,Mon
+up|years|Mon,Tuesday|Tuesday,Mon,Tuesday,Mon,Tuesday,Mon
+up|linear|Mon,Tuesday|Tuesday,Mon,Tuesday,Mon,Tuesday,Mon
+up|growth|Mon,Tuesday|Tuesday,Mon,Tuesday,Mon,Tuesday,Mon
+up|default|Mon,TUE|Sun,Sat,Fri,Thu,Wed,Tue
+up|copy|Mon,TUE|TUE,Mon,TUE,Mon,TUE,Mon
+up|series|Mon,TUE|Sun,Sat,Fri,Thu,Wed,Tue
+up|days|Mon,TUE|Sun,Sat,Fri,Thu,Wed,Tue
+up|weekdays|Mon,TUE|Fri,Thu,Wed,Tue,Mon,Fri
+up|months|Mon,TUE|TUE,Mon,TUE,Mon,TUE,Mon
+up|years|Mon,TUE|TUE,Mon,TUE,Mon,TUE,Mon
+up|linear|Mon,TUE|TUE,Mon,TUE,Mon,TUE,Mon
+up|growth|Mon,TUE|TUE,Mon,TUE,Mon,TUE,Mon
+up|default|Q1,Q3|Q3,Q1,Q3,Q1,Q3,Q1
+up|series|Q1,Q3|Q3,Q1,Q3,Q1,Q3,Q1
+up|default|Q2,Q1|Q3,Q4,Q1,Q2,Q3,Q4
+up|series|Q2,Q1|Q3,Q4,Q1,Q2,Q3,Q4
+up|default|Q1,Q2,Q4|Q4,Q2,Q1,Q4,Q2,Q1
+up|series|Q1,Q2,Q4|Q4,Q2,Q1,Q4,Q2,Q1
+up|default|Q1,Q1|Q1,Q1,Q1,Q1,Q1,Q1
+up|series|Q1,Q1|Q1,Q1,Q1,Q1,Q1,Q1
+up|default|Q0|Q1,Q2,Q3,Q4,Q5,Q6
+up|series|Q0|Q1,Q2,Q3,Q4,Q5,Q6
+up|default|Q9|Q8,Q7,Q6,Q5,Q4,Q3
+up|series|Q9|Q8,Q7,Q6,Q5,Q4,Q3
+up|default|Quarter1|Quarter4,Quarter3,Quarter2,Quarter1,Quarter4,Quarter3
+up|series|Quarter1|Quarter4,Quarter3,Quarter2,Quarter1,Quarter4,Quarter3
+up|default|Qtr4|Qtr3,Qtr2,Qtr1,Qtr4,Qtr3,Qtr2
+up|series|Qtr4|Qtr3,Qtr2,Qtr1,Qtr4,Qtr3,Qtr2
+up|default|QTR 2|QTR 1,QTR 4,QTR 3,QTR 2,QTR 1,QTR 4
+up|series|QTR 2|QTR 1,QTR 4,QTR 3,QTR 2,QTR 1,QTR 4
+up|default|quarter 3|quarter 2,quarter 1,quarter 4,quarter 3,quarter 2,quarter 1
+up|series|quarter 3|quarter 2,quarter 1,quarter 4,quarter 3,quarter 2,quarter 1
+up|default|1Q|1Q,1Q,1Q,1Q,1Q,1Q
+up|series|1Q|1Q,1Q,1Q,1Q,1Q,1Q
+up|default|1Q26|4Q25,3Q25,2Q25,1Q25,4Q24,3Q24
+up|series|1Q26|4Q25,3Q25,2Q25,1Q25,4Q24,3Q24
+up|default|Q1-2026|Q1-2025,Q1-2024,Q1-2023,Q1-2022,Q1-2021,Q1-2020
+up|series|Q1-2026|Q1-2025,Q1-2024,Q1-2023,Q1-2022,Q1-2021,Q1-2020
+up|default|Q1/26|Q1/25,Q1/24,Q1/23,Q1/22,Q1/21,Q1/20
+up|series|Q1/26|Q1/25,Q1/24,Q1/23,Q1/22,Q1/21,Q1/20
+up|default|Q01|Q00,Q01,Q02,Q03,Q04,Q05
+up|series|Q01|Q00,Q01,Q02,Q03,Q04,Q05
+up|default|Q4 x|Q4 x,Q4 x,Q4 x,Q4 x,Q4 x,Q4 x
+up|series|Q4 x|Q4 x,Q4 x,Q4 x,Q4 x,Q4 x,Q4 x
+up|default|FQ1|FQ0,FQ1,FQ2,FQ3,FQ4,FQ5
+up|series|FQ1|FQ0,FQ1,FQ2,FQ3,FQ4,FQ5
+up|default|xQ1|xQ0,xQ1,xQ2,xQ3,xQ4,xQ5
+up|series|xQ1|xQ0,xQ1,xQ2,xQ3,xQ4,xQ5
+up|default|Trimester 1|Trimester 0,Trimester 1,Trimester 2,Trimester 3,Trimester 4,Trimester 5
+up|series|Trimester 1|Trimester 0,Trimester 1,Trimester 2,Trimester 3,Trimester 4,Trimester 5
+up|default|T4|T3,T2,T1,T0,T1,T2
+up|copy|T4|T4,T4,T4,T4,T4,T4
+up|series|T4|T3,T2,T1,T0,T1,T2
+up|days|T4|T4,T4,T4,T4,T4,T4
+up|weekdays|T4|T4,T4,T4,T4,T4,T4
+up|months|T4|T4,T4,T4,T4,T4,T4
+up|years|T4|T4,T4,T4,T4,T4,T4
+up|linear|T4|T4,T4,T4,T4,T4,T4
+up|growth|T4|T4,T4,T4,T4,T4,T4
+up|default|Q 4|Q 3,Q 2,Q 1,Q 4,Q 3,Q 2
+up|series|Q 4|Q 3,Q 2,Q 1,Q 4,Q 3,Q 2
+up|default|Qtr. 4|Qtr. 3,Qtr. 2,Qtr. 1,Qtr. 4,Qtr. 3,Qtr. 2
+up|series|Qtr. 4|Qtr. 3,Qtr. 2,Qtr. 1,Qtr. 4,Qtr. 3,Qtr. 2
+up|default|1st,2nd,4th|4th,2nd,1st,4th,2nd,1st
+up|series|1st,2nd,4th|4th,2nd,1st,4th,2nd,1st
+up|default|4th,3rd|5th,6th,7th,8th,9th,10th
+up|series|4th,3rd|5th,6th,7th,8th,9th,10th
+up|default|21st|20th,19th,18th,17th,16th,15th
+up|series|21st|20th,19th,18th,17th,16th,15th
+up|default|111th|110th,109th,108th,107th,106th,105th
+up|series|111th|110th,109th,108th,107th,106th,105th
+up|default|1ST|0th,1st,2nd,3rd,4th,5th
+up|series|1ST|0th,1st,2nd,3rd,4th,5th
+up|default|1th|1th,1th,1th,1th,1th,1th
+up|series|1th|1th,1th,1th,1th,1th,1th
+up|default|2st|2st,2st,2st,2st,2st,2st
+up|series|2st|2st,2st,2st,2st,2st,2st
+up|default|1st place|0th place,1st place,2nd place,3rd place,4th place,5th place
+up|series|1st place|0th place,1st place,2nd place,3rd place,4th place,5th place
+up|default|x 1st|x 1st,x 1st,x 1st,x 1st,x 1st,x 1st
+up|series|x 1st|x 1st,x 1st,x 1st,x 1st,x 1st,x 1st
+up|default|1st Quarter|4th Quarter,3rd Quarter,2nd Quarter,1st Quarter,4th Quarter,3rd Quarter
+up|series|1st Quarter|4th Quarter,3rd Quarter,2nd Quarter,1st Quarter,4th Quarter,3rd Quarter
+up|default|4th Quarter|3rd Quarter,2nd Quarter,1st Quarter,4th Quarter,3rd Quarter,2nd Quarter
+up|series|4th Quarter|3rd Quarter,2nd Quarter,1st Quarter,4th Quarter,3rd Quarter,2nd Quarter
+up|default|20 th|19 th,18 th,17 th,16 th,15 th,14 th
+up|series|20 th|19 th,18 th,17 th,16 th,15 th,14 th
+up|default|100th|99th,98th,97th,96th,95th,94th
+up|series|100th|99th,98th,97th,96th,95th,94th
+up|default|0th|1st,2nd,3rd,4th,5th,6th
+up|series|0th|1st,2nd,3rd,4th,5th,6th
+up|default|1.5 kg|1.5 kg,1.5 kg,1.5 kg,1.5 kg,1.5 kg,1.5 kg
+up|series|1.5 kg|1.5 kg,1.5 kg,1.5 kg,1.5 kg,1.5 kg,1.5 kg
+up|default|12abc|12abc,12abc,12abc,12abc,12abc,12abc
+up|series|12abc|12abc,12abc,12abc,12abc,12abc,12abc
+up|default|5 apples 3|4 apples 3,3 apples 3,2 apples 3,1 apples 3,0 apples 3,1 apples 3
+up|series|5 apples 3|4 apples 3,3 apples 3,2 apples 3,1 apples 3,0 apples 3,1 apples 3
+up|default|007 agent|6 agent,5 agent,4 agent,3 agent,2 agent,1 agent
+up|series|007 agent|6 agent,5 agent,4 agent,3 agent,2 agent,1 agent
+up|default|5  apples|4  apples,3  apples,2  apples,1  apples,0  apples,1  apples
+up|series|5  apples|4  apples,3  apples,2  apples,1  apples,0  apples,1  apples
+up|default|5 apples,7 apples|3 apples,1 apples,1 apples,3 apples,5 apples,7 apples
+up|series|5 apples,7 apples|3 apples,1 apples,1 apples,3 apples,5 apples,7 apples
+up|default|5 apples,7 pears|6 pears,4 apples,5 pears,3 apples,4 pears,2 apples
+up|series|5 apples,7 pears|6 pears,4 apples,5 pears,3 apples,4 pears,2 apples
+up|default|5 apples,6|5,4 apples,4,3 apples,3,2 apples
+up|copy|5 apples,6|6,5 apples,6,5 apples,6,5 apples
+up|series|5 apples,6|5,4 apples,4,3 apples,3,2 apples
+up|days|5 apples,6|6,5 apples,6,5 apples,6,5 apples
+up|weekdays|5 apples,6|6,5 apples,6,5 apples,6,5 apples
+up|months|5 apples,6|6,5 apples,6,5 apples,6,5 apples
+up|years|5 apples,6|6,5 apples,6,5 apples,6,5 apples
+up|linear|5 apples,6|5,5 apples,4,5 apples,3,5 apples
+up|growth|5 apples,6|6,5 apples,6,5 apples,6,5 apples
+up|default|1-2 x|1-2 x,1-2 x,1-2 x,1-2 x,1-2 x,1-2 x
+up|series|1-2 x|1-2 x,1-2 x,1-2 x,1-2 x,1-2 x,1-2 x
+up|default|-5 apples|-5 apples,-5 apples,-5 apples,-5 apples,-5 apples,-5 apples
+up|series|-5 apples|-5 apples,-5 apples,-5 apples,-5 apples,-5 apples,-5 apples
+up|default|$5 x|$5 x,$5 x,$5 x,$5 x,$5 x,$5 x
+up|series|$5 x|$5 x,$5 x,$5 x,$5 x,$5 x,$5 x
+up|default|1,5|-3,-7,-11,-15,-19,-23
+up|copy|1,5|5,1,5,1,5,1
+up|series|1,5|-3,-7,-11,-15,-19,-23
+up|days|1,5|5,1,5,1,5,1
+up|weekdays|1,5|5,1,5,1,5,1
+up|months|1,5|5,1,5,1,5,1
+up|years|1,5|5,1,5,1,5,1
+up|linear|1,5|-3,-7,-11,-15,-19,-23
+up|growth|1,5|0.2,0.04,0.008,0.0016,0.00032,0.0000640000000000001
+up|default|5apples|5apples,5apples,5apples,5apples,5apples,5apples
+up|series|5apples|5apples,5apples,5apples,5apples,5apples,5apples
+up|default|(5)x|(5)x,(5)x,(5)x,(5)x,(5)x,(5)x
+up|series|(5)x|(5)x,(5)x,(5)x,(5)x,(5)x,(5)x
+up|default|5: x|5: x,5: x,5: x,5: x,5: x,5: x
+up|series|5: x|5: x,5: x,5: x,5: x,5: x,5: x
+up|default|5) x|5) x,5) x,5) x,5) x,5) x,5) x
+up|series|5) x|5) x,5) x,5) x,5) x,5) x,5) x
+up|default|9 a1|8 a1,7 a1,6 a1,5 a1,4 a1,3 a1
+up|series|9 a1|8 a1,7 a1,6 a1,5 a1,4 a1,3 a1
+up|default|1/2 x|1/2 x,1/2 x,1/2 x,1/2 x,1/2 x,1/2 x
+up|series|1/2 x|1/2 x,1/2 x,1/2 x,1/2 x,1/2 x,1/2 x
+up|default|2026 plan|2025 plan,2024 plan,2023 plan,2022 plan,2021 plan,2020 plan
+up|series|2026 plan|2025 plan,2024 plan,2023 plan,2022 plan,2021 plan,2020 plan
+up|default|999 x|998 x,997 x,996 x,995 x,994 x,993 x
+up|series|999 x|998 x,997 x,996 x,995 x,994 x,993 x
+up|default|0 x|1 x,2 x,3 x,4 x,5 x,6 x
+up|series|0 x|1 x,2 x,3 x,4 x,5 x,6 x
+up|default|Item 1,Item 2,Item 3|Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+up|series|Item 1,Item 2,Item 3|Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+up|default|Item 1,Item 3,Item 6|Item 6,Item 3,Item 1,Item 6,Item 3,Item 1
+up|series|Item 1,Item 3,Item 6|Item 6,Item 3,Item 1,Item 6,Item 3,Item 1
+up|default|Item 5,Item 5|Item 5,Item 5,Item 5,Item 5,Item 5,Item 5
+up|series|Item 5,Item 5|Item 5,Item 5,Item 5,Item 5,Item 5,Item 5
+up|default|Item 0|Item 1,Item 2,Item 3,Item 4,Item 5,Item 6
+up|series|Item 0|Item 1,Item 2,Item 3,Item 4,Item 5,Item 6
+up|default|Item 1.5|Item 1.4,Item 1.3,Item 1.2,Item 1.1,Item 1.0,Item 1.1
+up|series|Item 1.5|Item 1.4,Item 1.3,Item 1.2,Item 1.1,Item 1.0,Item 1.1
+up|default|Item 010,Item 012|Item 008,Item 006,Item 004,Item 002,Item 000,Item 002
+up|series|Item 010,Item 012|Item 008,Item 006,Item 004,Item 002,Item 000,Item 002
+up|default|Item 99|Item 98,Item 97,Item 96,Item 95,Item 94,Item 93
+up|series|Item 99|Item 98,Item 97,Item 96,Item 95,Item 94,Item 93
+up|default|Item 099|Item 098,Item 097,Item 096,Item 095,Item 094,Item 093
+up|series|Item 099|Item 098,Item 097,Item 096,Item 095,Item 094,Item 093
+up|default|item 1,Item 2|item 0,item 1,item 2,item 3,item 4,item 5
+up|series|item 1,Item 2|item 0,item 1,item 2,item 3,item 4,item 5
+up|default|Item 1,Item  2|Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+up|series|Item 1,Item  2|Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+up|default|x 123456789012|x 123456789012,x 123456789012,x 123456789012,x 123456789012,x 123456789012,x 123456789012
+up|series|x 123456789012|x 123456789012,x 123456789012,x 123456789012,x 123456789012,x 123456789012,x 123456789012
+up|default|x 1234567890123456|x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456
+up|series|x 1234567890123456|x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456,x 1234567890123456
+up|default|Item 1 |Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+up|series|Item 1 |Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+up|default|Item1a|Item1a,Item1a,Item1a,Item1a,Item1a,Item1a
+up|series|Item1a|Item1a,Item1a,Item1a,Item1a,Item1a,Item1a
+up|default|Item 4294967295|Item 4294967294,Item 4294967293,Item 4294967292,Item 4294967291,Item 4294967290,Item 4294967289
+up|series|Item 4294967295|Item 4294967294,Item 4294967293,Item 4294967292,Item 4294967291,Item 4294967290,Item 4294967289
+up|default|Item 65535|Item 65534,Item 65533,Item 65532,Item 65531,Item 65530,Item 65529
+up|series|Item 65535|Item 65534,Item 65533,Item 65532,Item 65531,Item 65530,Item 65529
+up|default|'7|'6,'5,'4,'3,'2,'1
+up|series|'7|'6,'5,'4,'3,'2,'1
+up|default|'007|'006,'005,'004,'003,'002,'001
+up|series|'007|'006,'005,'004,'003,'002,'001
+up|default|'7 x|'6 x,'5 x,'4 x,'3 x,'2 x,'1 x
+up|series|'7 x|'6 x,'5 x,'4 x,'3 x,'2 x,'1 x
+up|default|1E3|1000,1000,1000,1000,1000,1000
+up|series|1E3|999,998,997,996,995,994
+up|default|d46023.25,d46030.75|46016,46009,46002,45995,45988,45981
+up|copy|d46023.25,d46030.75|46030.75,46023.25,46030.75,46023.25,46030.75,46023.25
+up|series|d46023.25,d46030.75|46016,46009,46002,45995,45988,45981
+up|days|d46023.25,d46030.75|46016,46009,46002,45995,45988,45981
+up|weekdays|d46023.25,d46030.75|46023,46016,46016,46009,46009,46002
+up|months|d46023.25,d46030.75|45999,45992,45969,45962,45938,45931
+up|years|d46023.25,d46030.75|45665,45658,45299,45292,44934,44927
+up|linear|d46023.25,d46030.75|46030.75,46023.25,46030.75,46023.25,46030.75,46023.25
+up|growth|d46023.25,d46030.75|46030.75,46023.25,46030.75,46023.25,46030.75,46023.25
+up|default|d46023.25,d46023.75|46023,46023,46023,46023,46023,46023
+up|copy|d46023.25,d46023.75|46023.75,46023.25,46023.75,46023.25,46023.75,46023.25
+up|series|d46023.25,d46023.75|46023,46023,46023,46023,46023,46023
+up|days|d46023.25,d46023.75|46023,46023,46023,46023,46023,46023
+up|weekdays|d46023.25,d46023.75|46023,46023,46023,46023,46023,46023
+up|months|d46023.25,d46023.75|45992,45992,45962,45962,45931,45931
+up|years|d46023.25,d46023.75|45658,45658,45292,45292,44927,44927
+up|linear|d46023.25,d46023.75|46023.75,46023.25,46023.75,46023.25,46023.75,46023.25
+up|growth|d46023.25,d46023.75|46023.75,46023.25,46023.75,46023.25,46023.75,46023.25
+up|default|t.5,t.5|0.5,0.5,0.5,0.5,0.5,0.5
+up|series|t.5,t.5|0.5,0.5,0.5,0.5,0.5,0.5
+up|default|t0.25,t0.2|0.3,0.35,0.4,0.45,0.5,0.55
+up|copy|t0.25,t0.2|0.2,0.25,0.2,0.25,0.2,0.25
+up|series|t0.25,t0.2|0.3,0.35,0.4,0.45,0.5,0.55
+up|days|t0.25,t0.2|0.2,0.25,0.2,0.25,0.2,0.25
+up|weekdays|t0.25,t0.2|0.2,0.25,0.2,0.25,0.2,0.25
+up|months|t0.25,t0.2|0.2,0.25,0.2,0.25,0.2,0.25
+up|years|t0.25,t0.2|0.2,0.25,0.2,0.25,0.2,0.25
+up|linear|t0.25,t0.2|0.2,0.25,0.2,0.25,0.2,0.25
+up|growth|t0.25,t0.2|0.2,0.25,0.2,0.25,0.2,0.25
+up|default|d46023,t.5|0.458333333333333,46022,0.416666666666667,46021,0.375,46020
+up|copy|d46023,t.5|0.5,46023,0.5,46023,0.5,46023
+up|series|d46023,t.5|0.458333333333333,46022,0.416666666666667,46021,0.375,46020
+up|days|d46023,t.5|0.5,46022,0.5,46021,0.5,46020
+up|weekdays|d46023,t.5|0.5,46022,0.5,46021,0.5,46020
+up|months|d46023,t.5|0.5,45992,0.5,45962,0.5,45931
+up|years|d46023,t.5|0.5,45658,0.5,45292,0.5,44927
+up|linear|d46023,t.5|0.5,46023,0.5,46023,0.5,46023
+up|growth|d46023,t.5|0.5,46023,0.5,46023,0.5,46023
+up|default|d46052|46051,46050,46049,46048,46047,46046
+up|copy|d46052|46052,46052,46052,46052,46052,46052
+up|series|d46052|46051,46050,46049,46048,46047,46046
+up|days|d46052|46051,46050,46049,46048,46047,46046
+up|weekdays|d46052|46051,46050,46049,46048,46045,46044
+up|months|d46052|46021,45991,45960,45930,45899,45868
+up|years|d46052|45687,45321,44956,44591,44226,43860
+up|linear|d46052|46052,46052,46052,46052,46052,46052
+up|growth|d46052|46052,46052,46052,46052,46052,46052
+up|default|d46052,d46081|46023,45994,45965,45936,45907,45878
+up|copy|d46052,d46081|46081,46052,46081,46052,46081,46052
+up|series|d46052,d46081|46023,45994,45965,45936,45907,45878
+up|days|d46052,d46081|46023,45994,45965,45936,45907,45878
+up|months|d46052,d46081|46050,46021,46020,45991,45989,45960
+up|years|d46052,d46081|45716,45687,45350,45321,44985,44956
+up|linear|d46052,d46081|46081,46052,46081,46052,46081,46052
+up|growth|d46052,d46081|46081,46052,46081,46052,46081,46052
+up|default|d46052,d46080|46024,45996,45968,45940,45912,45884
+up|copy|d46052,d46080|46080,46052,46080,46052,46080,46052
+up|series|d46052,d46080|46024,45996,45968,45940,45912,45884
+up|days|d46052,d46080|46024,45996,45968,45940,45912,45884
+up|months|d46052,d46080|46049,46021,46019,45991,45988,45960
+up|years|d46052,d46080|45715,45687,45349,45321,44984,44956
+up|linear|d46052,d46080|46080,46052,46080,46052,46080,46052
+up|growth|d46052,d46080|46080,46052,46080,46052,46080,46052
+up|default|d46053,d46081|46022,45991,45961,45930,45900,45869
+up|copy|d46053,d46081|46081,46053,46081,46053,46081,46053
+up|series|d46053,d46081|46022,45991,45961,45930,45900,45869
+up|days|d46053,d46081|46025,45997,45969,45941,45913,45885
+up|weekdays|d46053,d46081|46022,45989,45961,45930,45898,45869
+up|months|d46053,d46081|46022,45991,45961,45930,45900,45869
+up|years|d46053,d46081|45716,45688,45351,45322,44985,44957
+up|linear|d46053,d46081|46081,46053,46081,46053,46081,46053
+up|growth|d46053,d46081|46081,46053,46081,46053,46081,46053
+up|default|d46051,d46081|46021,45991,45961,45931,45901,45871
+up|copy|d46051,d46081|46081,46051,46081,46051,46081,46051
+up|series|d46051,d46081|46021,45991,45961,45931,45901,45871
+up|days|d46051,d46081|46021,45991,45961,45931,45901,45871
+up|months|d46051,d46081|46050,46020,46020,45990,45989,45959
+up|years|d46051,d46081|45716,45686,45350,45320,44985,44955
+up|linear|d46051,d46081|46081,46051,46081,46051,46081,46051
+up|growth|d46051,d46081|46081,46051,46081,46051,46081,46051
+up|default|d46081,d46112|46053,46022,45991,45961,45930,45900
+up|copy|d46081,d46112|46112,46081,46112,46081,46112,46081
+up|series|d46081,d46112|46053,46022,45991,45961,45930,45900
+up|days|d46081,d46112|46050,46019,45988,45957,45926,45895
+up|weekdays|d46081,d46112|46052,46022,45989,45961,45930,45898
+up|months|d46081,d46112|46053,46022,45991,45961,45930,45900
+up|years|d46081,d46112|45747,45716,45382,45351,45016,44985
+up|linear|d46081,d46112|46112,46081,46112,46081,46112,46081
+up|growth|d46081,d46112|46112,46081,46112,46081,46112,46081
+up|default|d46142,d46173,d46203|46112,46081,46053,46022,45991,45961
+up|copy|d46142,d46173,d46203|46203,46173,46142,46203,46173,46142
+up|series|d46142,d46173,d46203|46112,46081,46053,46022,45991,45961
+up|days|d46142,d46173,d46203|46112,46081,46053,46022,45991,45961
+up|weekdays|d46142,d46173,d46203|46112,46080,46052,46022,45989,45961
+up|months|d46142,d46173,d46203|46112,46081,46053,46022,45991,45961
+up|years|d46142,d46173,d46203|45838,45808,45777,45473,45443,45412
+up|linear|d46142,d46173,d46203|46203,46173,46142,46203,46173,46142
+up|growth|d46142,d46173,d46203|46203,46173,46142,46203,46173,46142
+up|default|5,;x,|,4,,3,,2;,x,,x,,x
+up|copy|5,;x,|,5,,5,,5;,x,,x,,x
+up|series|5,;x,|,4,,3,,2;,x,,x,,x
+up|days|5,;x,|,5,,5,,5;,x,,x,,x
+up|weekdays|5,;x,|,5,,5,,5;,x,,x,,x
+up|months|5,;x,|,5,,5,,5;,x,,x,,x
+up|years|5,;x,|,5,,5,,5;,x,,x,,x
+up|linear|5,;x,|,4,,3,,2;,x,,x,,x
+up|growth|5,;x,|,5,,5,,5;,x,,x,,x
+up|default|5,;3,|,5,,5,,5;,3,,3,,3
+up|copy|5,;3,|,5,,5,,5;,3,,3,,3
+up|series|5,;3,|,4,,3,,2;,2,,1,,0
+up|days|5,;3,|,5,,5,,5;,3,,3,,3
+up|weekdays|5,;3,|,5,,5,,5;,3,,3,,3
+up|months|5,;3,|,5,,5,,5;,3,,3,,3
+up|years|5,;3,|,5,,5,,5;,3,,3,,3
+up|linear|5,;3,|,4,,3,,2;,2,,1,,0
+up|growth|5,;3,|,5,,5,,5;,3,,3,,3
+up|default|1;|0,-1,-2,-3,-4,-5;,,,,,
+up|copy|1;|1,1,1,1,1,1;,,,,,
+up|series|1;|0,-1,-2,-3,-4,-5;,,,,,
+up|days|1;|1,1,1,1,1,1;,,,,,
+up|weekdays|1;|1,1,1,1,1,1;,,,,,
+up|months|1;|1,1,1,1,1,1;,,,,,
+up|years|1;|1,1,1,1,1,1;,,,,,
+up|linear|1;|0,-1,-2,-3,-4,-5;,,,,,
+up|growth|1;|1,1,1,1,1,1;,,,,,
+up|default|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+up|copy|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+up|series|1;7;a|0,-1,-2,-3,-4,-5;6,5,4,3,2,1;a,a,a,a,a,a
+up|days|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+up|weekdays|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+up|months|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+up|years|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+up|linear|1;7;a|0,-1,-2,-3,-4,-5;6,5,4,3,2,1;a,a,a,a,a,a
+up|growth|1;7;a|1,1,1,1,1,1;7,7,7,7,7,7;a,a,a,a,a,a
+up|default|1,2;7,a|0,-1,-2,-3,-4,-5;a,7,a,7,a,7
+up|copy|1,2;7,a|2,1,2,1,2,1;a,7,a,7,a,7
+up|series|1,2;7,a|0,-1,-2,-3,-4,-5;a,6,a,5,a,4
+up|days|1,2;7,a|2,1,2,1,2,1;a,7,a,7,a,7
+up|weekdays|1,2;7,a|2,1,2,1,2,1;a,7,a,7,a,7
+up|months|1,2;7,a|2,1,2,1,2,1;a,7,a,7,a,7
+up|years|1,2;7,a|2,1,2,1,2,1;a,7,a,7,a,7
+up|linear|1,2;7,a|0,-1,-2,-3,-4,-5;a,6,a,5,a,4
+up|growth|1,2;7,a|0.5,0.25,0.125,0.0625,0.03125,0.015625;a,7,a,7,a,7
+up|default|5,;6,|,5,,5,,5;,6,,6,,6
+up|copy|5,;6,|,5,,5,,5;,6,,6,,6
+up|series|5,;6,|,4,,3,,2;,5,,4,,3
+up|days|5,;6,|,5,,5,,5;,6,,6,,6
+up|weekdays|5,;6,|,5,,5,,5;,6,,6,,6
+up|months|5,;6,|,5,,5,,5;,6,,6,,6
+up|years|5,;6,|,5,,5,,5;,6,,6,,6
+up|linear|5,;6,|,4,,3,,2;,5,,4,,3
+up|growth|5,;6,|,5,,5,,5;,6,,6,,6
+up|default|1;d46000|0,-1,-2,-3,-4,-5;45999,45998,45997,45996,45995,45994
+up|copy|1;d46000|1,1,1,1,1,1;46000,46000,46000,46000,46000,46000
+up|series|1;d46000|0,-1,-2,-3,-4,-5;45999,45998,45997,45996,45995,45994
+up|days|1;d46000|1,1,1,1,1,1;45999,45998,45997,45996,45995,45994
+up|weekdays|1;d46000|1,1,1,1,1,1;45999,45996,45995,45994,45993,45992
+up|months|1;d46000|1,1,1,1,1,1;45970,45939,45909,45878,45847,45817
+up|years|1;d46000|1,1,1,1,1,1;45635,45269,44904,44539,44174,43808
+up|linear|1;d46000|0,-1,-2,-3,-4,-5;46000,46000,46000,46000,46000,46000
+up|growth|1;d46000|1,1,1,1,1,1;46000,46000,46000,46000,46000,46000
+up|default|5,;,|,4,,3,,2;,,,,,
+up|copy|5,;,|,5,,5,,5;,,,,,
+up|series|5,;,|,4,,3,,2;,,,,,
+up|days|5,;,|,5,,5,,5;,,,,,
+up|weekdays|5,;,|,5,,5,,5;,,,,,
+up|months|5,;,|,5,,5,,5;,,,,,
+up|years|5,;,|,5,,5,,5;,,,,,
+up|linear|5,;,|,4,,3,,2;,,,,,
+up|growth|5,;,|,5,,5,,5;,,,,,
+up|default|5;,|,4,,3,,2;,,,,,
+up|copy|5;,|,5,,5,,5;,,,,,
+up|series|5;,|,4,,3,,2;,,,,,
+up|days|5;,|,5,,5,,5;,,,,,
+up|weekdays|5;,|,5,,5,,5;,,,,,
+up|months|5;,|,5,,5,,5;,,,,,
+up|years|5;,|,5,,5,,5;,,,,,
+up|linear|5;,|,4,,3,,2;,,,,,
+up|growth|5;,|,5,,5,,5;,,,,,
+up|default|1;a|0,-1,-2,-3,-4,-5;a,a,a,a,a,a
+up|copy|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+up|series|1;a|0,-1,-2,-3,-4,-5;a,a,a,a,a,a
+up|days|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+up|weekdays|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+up|months|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+up|years|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+up|linear|1;a|0,-1,-2,-3,-4,-5;a,a,a,a,a,a
+up|growth|1;a|1,1,1,1,1,1;a,a,a,a,a,a
+up|default|1;Mon|0,-1,-2,-3,-4,-5;Sun,Sat,Fri,Thu,Wed,Tue
+up|copy|1;Mon|1,1,1,1,1,1;Mon,Mon,Mon,Mon,Mon,Mon
+up|series|1;Mon|0,-1,-2,-3,-4,-5;Sun,Sat,Fri,Thu,Wed,Tue
+up|days|1;Mon|1,1,1,1,1,1;Sun,Sat,Fri,Thu,Wed,Tue
+up|weekdays|1;Mon|1,1,1,1,1,1;Fri,Thu,Wed,Tue,Mon,Fri
+up|months|1;Mon|1,1,1,1,1,1;Mon,Mon,Mon,Mon,Mon,Mon
+up|years|1;Mon|1,1,1,1,1,1;Mon,Mon,Mon,Mon,Mon,Mon
+up|linear|1;Mon|0,-1,-2,-3,-4,-5;Mon,Mon,Mon,Mon,Mon,Mon
+up|growth|1;Mon|1,1,1,1,1,1;Mon,Mon,Mon,Mon,Mon,Mon
+up|default|1;=1+1|0,-1,-2,-3,-4,-5;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+up|copy|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+up|series|1;=1+1|0,-1,-2,-3,-4,-5;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+up|days|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+up|weekdays|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+up|months|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+up|years|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+up|linear|1;=1+1|0,-1,-2,-3,-4,-5;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+up|growth|1;=1+1|1,1,1,1,1,1;=1+1,=1+1,=1+1,=1+1,=1+1,=1+1
+up|default|1;TRUE|0,-1,-2,-3,-4,-5;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+up|copy|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+up|series|1;TRUE|0,-1,-2,-3,-4,-5;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+up|days|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+up|weekdays|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+up|months|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+up|years|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+up|linear|1;TRUE|0,-1,-2,-3,-4,-5;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+up|growth|1;TRUE|1,1,1,1,1,1;TRUE,TRUE,TRUE,TRUE,TRUE,TRUE
+up|default|1,2;7,|0,-1,-2,-3,-4,-5;,7,,7,,7
+up|copy|1,2;7,|2,1,2,1,2,1;,7,,7,,7
+up|series|1,2;7,|0,-1,-2,-3,-4,-5;,6,,5,,4
+up|days|1,2;7,|2,1,2,1,2,1;,7,,7,,7
+up|weekdays|1,2;7,|2,1,2,1,2,1;,7,,7,,7
+up|months|1,2;7,|2,1,2,1,2,1;,7,,7,,7
+up|years|1,2;7,|2,1,2,1,2,1;,7,,7,,7
+up|linear|1,2;7,|0,-1,-2,-3,-4,-5;,6,,5,,4
+up|growth|1,2;7,|0.5,0.25,0.125,0.0625,0.03125,0.015625;,7,,7,,7
+up|default|1,2;7,8|0,-1,-2,-3,-4,-5;6,5,4,3,2,1
+up|copy|1,2;7,8|2,1,2,1,2,1;8,7,8,7,8,7
+up|series|1,2;7,8|0,-1,-2,-3,-4,-5;6,5,4,3,2,1
+up|days|1,2;7,8|2,1,2,1,2,1;8,7,8,7,8,7
+up|weekdays|1,2;7,8|2,1,2,1,2,1;8,7,8,7,8,7
+up|months|1,2;7,8|2,1,2,1,2,1;8,7,8,7,8,7
+up|years|1,2;7,8|2,1,2,1,2,1;8,7,8,7,8,7
+up|linear|1,2;7,8|0,-1,-2,-3,-4,-5;6,5,4,3,2,1
+up|growth|1,2;7,8|0.5,0.25,0.125,0.0625,0.03125,0.015625;6.125,5.359375,4.689453125,4.103271484375,3.59036254882812,3.14156723022461
+up|default|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+up|copy|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+up|series|1;2;3|0,-1,-2,-3,-4,-5;1,0,-1,-2,-3,-4;2,1,0,-1,-2,-3
+up|days|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+up|weekdays|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+up|months|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+up|years|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+up|linear|1;2;3|0,-1,-2,-3,-4,-5;1,0,-1,-2,-3,-4;2,1,0,-1,-2,-3
+up|growth|1;2;3|1,1,1,1,1,1;2,2,2,2,2,2;3,3,3,3,3,3
+up|default|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+up|copy|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+up|series|a;1;2|a,a,a,a,a,a;0,-1,-2,-3,-4,-5;1,0,-1,-2,-3,-4
+up|days|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+up|weekdays|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+up|months|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+up|years|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+up|linear|a;1;2|a,a,a,a,a,a;0,-1,-2,-3,-4,-5;1,0,-1,-2,-3,-4
+up|growth|a;1;2|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2
+up|default|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+up|copy|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+up|series|a;1;2;b|a,a,a,a,a,a;0,-1,-2,-3,-4,-5;1,0,-1,-2,-3,-4;b,b,b,b,b,b
+up|days|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+up|weekdays|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+up|months|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+up|years|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+up|linear|a;1;2;b|a,a,a,a,a,a;0,-1,-2,-3,-4,-5;1,0,-1,-2,-3,-4;b,b,b,b,b,b
+up|growth|a;1;2;b|a,a,a,a,a,a;1,1,1,1,1,1;2,2,2,2,2,2;b,b,b,b,b,b
+up|default|1,3;a,5|-1,-3,-5,-7,-9,-11;5,a,5,a,5,a
+up|copy|1,3;a,5|3,1,3,1,3,1;5,a,5,a,5,a
+up|series|1,3;a,5|-1,-3,-5,-7,-9,-11;4,a,3,a,2,a
+up|days|1,3;a,5|3,1,3,1,3,1;5,a,5,a,5,a
+up|weekdays|1,3;a,5|3,1,3,1,3,1;5,a,5,a,5,a
+up|months|1,3;a,5|3,1,3,1,3,1;5,a,5,a,5,a
+up|years|1,3;a,5|3,1,3,1,3,1;5,a,5,a,5,a
+up|linear|1,3;a,5|-1,-3,-5,-7,-9,-11;4,a,3,a,2,a
+up|growth|1,3;a,5|0.333333333333333,0.111111111111111,0.037037037037037,0.0123456790123457,0.00411522633744855,0.00137174211248285;5,a,5,a,5,a
+up|default|1,3;5,|-1,-3,-5,-7,-9,-11;,5,,5,,5
+up|copy|1,3;5,|3,1,3,1,3,1;,5,,5,,5
+up|series|1,3;5,|-1,-3,-5,-7,-9,-11;,4,,3,,2
+up|days|1,3;5,|3,1,3,1,3,1;,5,,5,,5
+up|weekdays|1,3;5,|3,1,3,1,3,1;,5,,5,,5
+up|months|1,3;5,|3,1,3,1,3,1;,5,,5,,5
+up|years|1,3;5,|3,1,3,1,3,1;,5,,5,,5
+up|linear|1,3;5,|-1,-3,-5,-7,-9,-11;,4,,3,,2
+up|growth|1,3;5,|0.333333333333333,0.111111111111111,0.037037037037037,0.0123456790123457,0.00411522633744855,0.00137174211248285;,5,,5,,5
+up|default|5,;1,2|,5,,5,,5;0,-1,-2,-3,-4,-5
+up|copy|5,;1,2|,5,,5,,5;2,1,2,1,2,1
+up|series|5,;1,2|,4,,3,,2;0,-1,-2,-3,-4,-5
+up|days|5,;1,2|,5,,5,,5;2,1,2,1,2,1
+up|weekdays|5,;1,2|,5,,5,,5;2,1,2,1,2,1
+up|months|5,;1,2|,5,,5,,5;2,1,2,1,2,1
+up|years|5,;1,2|,5,,5,,5;2,1,2,1,2,1
+up|linear|5,;1,2|,4,,3,,2;0,-1,-2,-3,-4,-5
+up|growth|5,;1,2|,5,,5,,5;0.5,0.25,0.125,0.0625,0.03125,0.015625
+up|default|5,,;1,2,3|,,5,,,5;0,-1,-2,-3,-4,-5
+up|copy|5,,;1,2,3|,,5,,,5;3,2,1,3,2,1
+up|series|5,,;1,2,3|,,4,,,3;0,-1,-2,-3,-4,-5
+up|days|5,,;1,2,3|,,5,,,5;3,2,1,3,2,1
+up|weekdays|5,,;1,2,3|,,5,,,5;3,2,1,3,2,1
+up|months|5,,;1,2,3|,,5,,,5;3,2,1,3,2,1
+up|years|5,,;1,2,3|,,5,,,5;3,2,1,3,2,1
+up|linear|5,,;1,2,3|,,4,,,3;0,-1,-2,-3,-4,-5
+up|growth|5,,;1,2,3|,,5,,,5;0.60570686427738,0.349705021140549,0.20190228809246,0.116568340380183,0.0673007626974866,0.038856113460061
+up|default|a,1;2,3|1,a,1,a,1,a;1,0,-1,-2,-3,-4
+up|copy|a,1;2,3|1,a,1,a,1,a;3,2,3,2,3,2
+up|series|a,1;2,3|0,a,-1,a,-2,a;1,0,-1,-2,-3,-4
+up|days|a,1;2,3|1,a,1,a,1,a;3,2,3,2,3,2
+up|weekdays|a,1;2,3|1,a,1,a,1,a;3,2,3,2,3,2
+up|months|a,1;2,3|1,a,1,a,1,a;3,2,3,2,3,2
+up|years|a,1;2,3|1,a,1,a,1,a;3,2,3,2,3,2
+up|linear|a,1;2,3|0,a,-1,a,-2,a;1,0,-1,-2,-3,-4
+up|growth|a,1;2,3|1,a,1,a,1,a;1.33333333333333,0.888888888888888,0.592592592592592,0.395061728395062,0.263374485596708,0.175582990397805
+up|default|1;Item 1|0,-1,-2,-3,-4,-5;Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+up|copy|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|series|1;Item 1|0,-1,-2,-3,-4,-5;Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+up|days|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|weekdays|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|months|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|years|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|linear|1;Item 1|0,-1,-2,-3,-4,-5;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|growth|1;Item 1|1,1,1,1,1,1;Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|default|1;t.5|0,-1,-2,-3,-4,-5;0.458333333333333,0.416666666666667,0.375,0.333333333333333,0.291666666666667,0.25
+up|copy|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+up|series|1;t.5|0,-1,-2,-3,-4,-5;0.458333333333333,0.416666666666667,0.375,0.333333333333333,0.291666666666667,0.25
+up|days|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+up|weekdays|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+up|months|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+up|years|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+up|linear|1;t.5|0,-1,-2,-3,-4,-5;0.5,0.5,0.5,0.5,0.5,0.5
+up|growth|1;t.5|1,1,1,1,1,1;0.5,0.5,0.5,0.5,0.5,0.5
+up|default|5,;d46000,|,4,,3,,2;,45999,,45998,,45997
+up|copy|5,;d46000,|,5,,5,,5;,46000,,46000,,46000
+up|series|5,;d46000,|,4,,3,,2;,45999,,45998,,45997
+up|days|5,;d46000,|,5,,5,,5;,45999,,45998,,45997
+up|weekdays|5,;d46000,|,5,,5,,5;,45999,,45996,,45995
+up|months|5,;d46000,|,5,,5,,5;,45970,,45939,,45909
+up|years|5,;d46000,|,5,,5,,5;,45635,,45269,,44904
+up|linear|5,;d46000,|,4,,3,,2;,46000,,46000,,46000
+up|growth|5,;d46000,|,5,,5,,5;,46000,,46000,,46000
+up|default|1,;a,|,0,,-1,,-2;,a,,a,,a
+up|copy|1,;a,|,1,,1,,1;,a,,a,,a
+up|series|1,;a,|,0,,-1,,-2;,a,,a,,a
+up|days|1,;a,|,1,,1,,1;,a,,a,,a
+up|weekdays|1,;a,|,1,,1,,1;,a,,a,,a
+up|months|1,;a,|,1,,1,,1;,a,,a,,a
+up|years|1,;a,|,1,,1,,1;,a,,a,,a
+up|linear|1,;a,|,0,,-1,,-2;,a,,a,,a
+up|growth|1,;a,|,1,,1,,1;,a,,a,,a
+up|default|1Q2026|4Q2025,3Q2025,2Q2025,1Q2025,4Q2024,3Q2024
+up|series|1Q2026|4Q2025,3Q2025,2Q2025,1Q2025,4Q2024,3Q2024
+up|default|4Q26|3Q26,2Q26,1Q26,4Q25,3Q25,2Q25
+up|series|4Q26|3Q26,2Q26,1Q26,4Q25,3Q25,2Q25
+up|default|3Q 26|2Q 26,1Q 26,4Q 25,3Q 25,2Q 25,1Q 25
+up|series|3Q 26|2Q 26,1Q 26,4Q 25,3Q 25,2Q 25,1Q 25
+up|default|1Q26,2Q26|4Q25,3Q25,2Q25,1Q25,4Q24,3Q24
+up|series|1Q26,2Q26|4Q25,3Q25,2Q25,1Q25,4Q24,3Q24
+up|default|1Q26,3Q26|3Q25,1Q25,3Q24,1Q24,3Q23,1Q23
+up|series|1Q26,3Q26|3Q25,1Q25,3Q24,1Q24,3Q23,1Q23
+up|default|5Q26|5Q25,5Q24,5Q23,5Q22,5Q21,5Q20
+up|series|5Q26|5Q25,5Q24,5Q23,5Q22,5Q21,5Q20
+up|default|1H26|1H25,1H24,1H23,1H22,1H21,1H20
+up|series|1H26|1H25,1H24,1H23,1H22,1H21,1H20
+up|default|2H26|2H25,2H24,2H23,2H22,2H21,2H20
+up|series|2H26|2H25,2H24,2H23,2H22,2H21,2H20
+up|default|D46023.5|46022.5,46021.5,46020.5,46019.5,46018.5,46017.5
+up|copy|D46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+up|series|D46023.5|46022.5,46021.5,46020.5,46019.5,46018.5,46017.5
+up|days|D46023.5|46022,46021,46020,46019,46018,46017
+up|weekdays|D46023.5|46022,46021,46020,46017,46016,46015
+up|months|D46023.5|45992,45962,45931,45901,45870,45839
+up|years|D46023.5|45658,45292,44927,44562,44197,43831
+up|linear|D46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+up|growth|D46023.5|46023.5,46023.5,46023.5,46023.5,46023.5,46023.5
+up|default|D46023.5,D46024.5|46022.5,46021.5,46020.5,46019.5,46018.5,46017.5
+up|copy|D46023.5,D46024.5|46024.5,46023.5,46024.5,46023.5,46024.5,46023.5
+up|series|D46023.5,D46024.5|46022.5,46021.5,46020.5,46019.5,46018.5,46017.5
+up|days|D46023.5,D46024.5|46022,46021,46020,46019,46018,46017
+up|weekdays|D46023.5,D46024.5|46022,46021,46020,46017,46016,46015
+up|months|D46023.5,D46024.5|45993,45992,45963,45962,45932,45931
+up|years|D46023.5,D46024.5|45659,45658,45293,45292,44928,44927
+up|linear|D46023.5,D46024.5|46024.5,46023.5,46024.5,46023.5,46024.5,46023.5
+up|growth|D46023.5,D46024.5|46024.5,46023.5,46024.5,46023.5,46024.5,46023.5
+up|default|D46023.25,D46023.75|46022.75,46022.25,46021.75,46021.25,46020.75,46020.25
+up|copy|D46023.25,D46023.75|46023.75,46023.25,46023.75,46023.25,46023.75,46023.25
+up|series|D46023.25,D46023.75|46022.75,46022.25,46021.75,46021.25,46020.75,46020.25
+up|days|D46023.25,D46023.75|46023,46023,46023,46023,46023,46023
+up|weekdays|D46023.25,D46023.75|46023,46023,46023,46023,46023,46023
+up|months|D46023.25,D46023.75|45992,45992,45962,45962,45931,45931
+up|years|D46023.25,D46023.75|45658,45658,45292,45292,44927,44927
+up|linear|D46023.25,D46023.75|46023.75,46023.25,46023.75,46023.25,46023.75,46023.25
+up|growth|D46023.25,D46023.75|46023.75,46023.25,46023.75,46023.25,46023.75,46023.25
+up|default|D46053.5,D46081.5|46022.5,45991.5,45961.5,45930.5,45900.5,45869.5
+up|copy|D46053.5,D46081.5|46081.5,46053.5,46081.5,46053.5,46081.5,46053.5
+up|series|D46053.5,D46081.5|46022.5,45991.5,45961.5,45930.5,45900.5,45869.5
+up|days|D46053.5,D46081.5|46025,45997,45969,45941,45913,45885
+up|weekdays|D46053.5,D46081.5|46022,45989,45961,45930,45898,45869
+up|months|D46053.5,D46081.5|46022,45991,45961,45930,45900,45869
+up|years|D46053.5,D46081.5|45716,45688,45351,45322,44985,44957
+up|linear|D46053.5,D46081.5|46081.5,46053.5,46081.5,46053.5,46081.5,46053.5
+up|growth|D46053.5,D46081.5|46081.5,46053.5,46081.5,46053.5,46081.5,46053.5
+up|default|D46053.5|46052.5,46051.5,46050.5,46049.5,46048.5,46047.5
+up|copy|D46053.5|46053.5,46053.5,46053.5,46053.5,46053.5,46053.5
+up|series|D46053.5|46052.5,46051.5,46050.5,46049.5,46048.5,46047.5
+up|days|D46053.5|46052,46051,46050,46049,46048,46047
+up|weekdays|D46053.5|46052,46051,46050,46049,46048,46045
+up|months|D46053.5|46022,45991,45961,45930,45900,45869
+up|years|D46053.5|45688,45322,44957,44592,44227,43861
+up|linear|D46053.5|46053.5,46053.5,46053.5,46053.5,46053.5,46053.5
+up|growth|D46053.5|46053.5,46053.5,46053.5,46053.5,46053.5,46053.5
+up|default|T.5|0.458333333333333,0.416666666666667,0.375,0.333333333333333,0.291666666666667,0.25
+up|series|T.5|0.458333333333333,0.416666666666667,0.375,0.333333333333333,0.291666666666667,0.25
+up|default|T1.5|1.45833333333333,1.41666666666667,1.375,1.33333333333333,1.29166666666667,1.25
+up|copy|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+up|series|T1.5|1.45833333333333,1.41666666666667,1.375,1.33333333333333,1.29166666666667,1.25
+up|days|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+up|weekdays|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+up|months|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+up|years|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+up|linear|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+up|growth|T1.5|1.5,1.5,1.5,1.5,1.5,1.5
+up|default|T1.5,T2|1,0.5,0,0.5,0,0.5
+up|copy|T1.5,T2|2,1.5,2,1.5,2,1.5
+up|series|T1.5,T2|1,0.5,0,0.5,0,0.5
+up|days|T1.5,T2|2,1.5,2,1.5,2,1.5
+up|weekdays|T1.5,T2|2,1.5,2,1.5,2,1.5
+up|months|T1.5,T2|2,1.5,2,1.5,2,1.5
+up|years|T1.5,T2|2,1.5,2,1.5,2,1.5
+up|linear|T1.5,T2|2,1.5,2,1.5,2,1.5
+up|growth|T1.5,T2|2,1.5,2,1.5,2,1.5
+up|default|May,Jun|Apr,Mar,Feb,Jan,Dec,Nov
+up|copy|May,Jun|Jun,May,Jun,May,Jun,May
+up|series|May,Jun|Apr,Mar,Feb,Jan,Dec,Nov
+up|days|May,Jun|Jun,May,Jun,May,Jun,May
+up|weekdays|May,Jun|Jun,May,Jun,May,Jun,May
+up|months|May,Jun|Apr,Mar,Feb,Jan,Dec,Nov
+up|years|May,Jun|Jun,May,Jun,May,Jun,May
+up|linear|May,Jun|Jun,May,Jun,May,Jun,May
+up|growth|May,Jun|Jun,May,Jun,May,Jun,May
+up|default|May,June|April,March,February,January,December,November
+up|copy|May,June|June,May,June,May,June,May
+up|series|May,June|April,March,February,January,December,November
+up|days|May,June|June,May,June,May,June,May
+up|weekdays|May,June|June,May,June,May,June,May
+up|months|May,June|April,March,February,January,December,November
+up|years|May,June|June,May,June,May,June,May
+up|linear|May,June|June,May,June,May,June,May
+up|growth|May,June|June,May,June,May,June,May
+up|default|Apr,May|Mar,Feb,Jan,Dec,Nov,Oct
+up|copy|Apr,May|May,Apr,May,Apr,May,Apr
+up|series|Apr,May|Mar,Feb,Jan,Dec,Nov,Oct
+up|days|Apr,May|May,Apr,May,Apr,May,Apr
+up|weekdays|Apr,May|May,Apr,May,Apr,May,Apr
+up|months|Apr,May|Mar,Feb,Jan,Dec,Nov,Oct
+up|years|Apr,May|May,Apr,May,Apr,May,Apr
+up|linear|Apr,May|May,Apr,May,Apr,May,Apr
+up|growth|Apr,May|May,Apr,May,Apr,May,Apr
+up|default|April,May|March,February,January,December,November,October
+up|copy|April,May|May,April,May,April,May,April
+up|series|April,May|March,February,January,December,November,October
+up|days|April,May|May,April,May,April,May,April
+up|weekdays|April,May|May,April,May,April,May,April
+up|months|April,May|March,February,January,December,November,October
+up|years|April,May|May,April,May,April,May,April
+up|linear|April,May|May,April,May,April,May,April
+up|growth|April,May|May,April,May,April,May,April
+up|default|may|april,march,february,january,december,november
+up|series|may|april,march,february,january,december,november
+up|default|MAY|APRIL,MARCH,FEBRUARY,JANUARY,DECEMBER,NOVEMBER
+up|series|MAY|APRIL,MARCH,FEBRUARY,JANUARY,DECEMBER,NOVEMBER
+up|default|d46053.5,d46081.5|46022,45991,45961,45930,45900,45869
+up|copy|d46053.5,d46081.5|46081.5,46053.5,46081.5,46053.5,46081.5,46053.5
+up|series|d46053.5,d46081.5|46022,45991,45961,45930,45900,45869
+up|days|d46053.5,d46081.5|46025,45997,45969,45941,45913,45885
+up|weekdays|d46053.5,d46081.5|46022,45989,45961,45930,45898,45869
+up|months|d46053.5,d46081.5|46022,45991,45961,45930,45900,45869
+up|years|d46053.5,d46081.5|45716,45688,45351,45322,44985,44957
+up|linear|d46053.5,d46081.5|46081.5,46053.5,46081.5,46053.5,46081.5,46053.5
+up|growth|d46053.5,d46081.5|46081.5,46053.5,46081.5,46053.5,46081.5,46053.5
+up|default|x 4294967296|x 4294967296,x 4294967296,x 4294967296,x 4294967296,x 4294967296,x 4294967296
+up|series|x 4294967296|x 4294967296,x 4294967296,x 4294967296,x 4294967296,x 4294967296,x 4294967296
+up|default|x 4294967294|x 4294967293,x 4294967292,x 4294967291,x 4294967290,x 4294967289,x 4294967288
+up|series|x 4294967294|x 4294967293,x 4294967292,x 4294967291,x 4294967290,x 4294967289,x 4294967288
+up|default|1st,1st|1st,1st,1st,1st,1st,1st
+up|series|1st,1st|1st,1st,1st,1st,1st,1st
+up|default|2nd,1st|3rd,4th,5th,6th,7th,8th
+up|series|2nd,1st|3rd,4th,5th,6th,7th,8th
+up|default|1st a,2nd b|1st b,0th a,0th b,1st a,1st b,2nd a
+up|series|1st a,2nd b|1st b,0th a,0th b,1st a,1st b,2nd a
+up|default|5 Apples,7 apples|3 Apples,1 Apples,1 Apples,3 Apples,5 Apples,7 Apples
+up|series|5 Apples,7 apples|3 Apples,1 Apples,1 Apples,3 Apples,5 Apples,7 Apples
+up|default|100 x,90 x|110 x,120 x,130 x,140 x,150 x,160 x
+up|series|100 x,90 x|110 x,120 x,130 x,140 x,150 x,160 x
+up|default|Q1 |Q4,Q3,Q2,Q1,Q4,Q3
+up|series|Q1 |Q4,Q3,Q2,Q1,Q4,Q3
+up|default| Q1| Q4, Q3, Q2, Q1, Q4, Q3
+up|series| Q1| Q4, Q3, Q2, Q1, Q4, Q3
+up|default|Q1,Q2 |Q4,Q3,Q2,Q1,Q4,Q3
+up|series|Q1,Q2 |Q4,Q3,Q2,Q1,Q4,Q3
+up|default|Quarter 1,Q2|Q1,Quarter 4,Q4,Quarter 3,Q3,Quarter 2
+up|series|Quarter 1,Q2|Q1,Quarter 4,Q4,Quarter 3,Q3,Quarter 2
+up|default|Q1,q2|Q4,Q3,Q2,Q1,Q4,Q3
+up|series|Q1,q2|Q4,Q3,Q2,Q1,Q4,Q3
+up|default|Q3,Q2|Q4,Q1,Q2,Q3,Q4,Q1
+up|series|Q3,Q2|Q4,Q1,Q2,Q3,Q4,Q1
+up|default|1st quarter|4th quarter,3rd quarter,2nd quarter,1st quarter,4th quarter,3rd quarter
+up|series|1st quarter|4th quarter,3rd quarter,2nd quarter,1st quarter,4th quarter,3rd quarter
+up|default|1ST QUARTER|4th QUARTER,3rd QUARTER,2nd QUARTER,1st QUARTER,4th QUARTER,3rd QUARTER
+up|series|1ST QUARTER|4th QUARTER,3rd QUARTER,2nd QUARTER,1st QUARTER,4th QUARTER,3rd QUARTER
+up|default|1st Qtr|4th Qtr,3rd Qtr,2nd Qtr,1st Qtr,4th Qtr,3rd Qtr
+up|series|1st Qtr|4th Qtr,3rd Qtr,2nd Qtr,1st Qtr,4th Qtr,3rd Qtr
+up|default|1st Q|4th Q,3rd Q,2nd Q,1st Q,4th Q,3rd Q
+up|series|1st Q|4th Q,3rd Q,2nd Q,1st Q,4th Q,3rd Q
+up|default|first|first,first,first,first,first,first
+up|series|first|first,first,first,first,first,first
+up|default|Mon ,Tue|Sun,Sat,Fri,Thu,Wed,Tue
+up|copy|Mon ,Tue|Tue,Mon ,Tue,Mon ,Tue,Mon 
+up|series|Mon ,Tue|Sun,Sat,Fri,Thu,Wed,Tue
+up|days|Mon ,Tue|Sun,Sat,Fri,Thu,Wed,Tue
+up|weekdays|Mon ,Tue|Fri,Thu,Wed,Tue,Mon,Fri
+up|months|Mon ,Tue|Tue,Mon ,Tue,Mon ,Tue,Mon 
+up|years|Mon ,Tue|Tue,Mon ,Tue,Mon ,Tue,Mon 
+up|linear|Mon ,Tue|Tue,Mon ,Tue,Mon ,Tue,Mon 
+up|growth|Mon ,Tue|Tue,Mon ,Tue,Mon ,Tue,Mon 
+up|default|Item1,Item2|Item0,Item1,Item2,Item3,Item4,Item5
+up|series|Item1,Item2|Item0,Item1,Item2,Item3,Item4,Item5
+up|default|Mon,,|,,Sun,,,Sat
+up|copy|Mon,,|,,Mon,,,Mon
+up|series|Mon,,|,,Sun,,,Sat
+up|days|Mon,,|,,Sun,,,Sat
+up|weekdays|Mon,,|,,Fri,,,Thu
+up|months|Mon,,|,,Mon,,,Mon
+up|years|Mon,,|,,Mon,,,Mon
+up|linear|Mon,,|,,Mon,,,Mon
+up|growth|Mon,,|,,Mon,,,Mon
+up|default|Item 1,,|,,Item 0,,,Item 1
+up|series|Item 1,,|,,Item 0,,,Item 1
+up|default|x,|,x,,x,,x
+up|series|x,|,x,,x,,x
+up|default|a,,,1|0,,,a,-1,
+up|copy|a,,,1|1,,,a,1,
+up|series|a,,,1|0,,,a,-1,
+up|days|a,,,1|1,,,a,1,
+up|weekdays|a,,,1|1,,,a,1,
+up|months|a,,,1|1,,,a,1,
+up|years|a,,,1|1,,,a,1,
+up|linear|a,,,1|0,,,a,-1,
+up|growth|a,,,1|1,,,a,1,
+up|default|Item 1|Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+up|copy|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|series|Item 1|Item 0,Item 1,Item 2,Item 3,Item 4,Item 5
+up|days|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|weekdays|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|months|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|years|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|linear|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|growth|Item 1|Item 1,Item 1,Item 1,Item 1,Item 1,Item 1
+up|default|t.5|0.458333333333333,0.416666666666667,0.375,0.333333333333333,0.291666666666667,0.25
+up|series|t.5|0.458333333333333,0.416666666666667,0.375,0.333333333333333,0.291666666666667,0.25
+up|default|d46023,d46030|46016,46009,46002,45995,45988,45981
+up|copy|d46023,d46030|46030,46023,46030,46023,46030,46023
+up|series|d46023,d46030|46016,46009,46002,45995,45988,45981
+up|days|d46023,d46030|46016,46009,46002,45995,45988,45981
+up|weekdays|d46023,d46030|46023,46016,46016,46009,46009,46002
+up|months|d46023,d46030|45999,45992,45969,45962,45938,45931
+up|years|d46023,d46030|45665,45658,45299,45292,44934,44927
+up|linear|d46023,d46030|46030,46023,46030,46023,46030,46023
+up|growth|d46023,d46030|46030,46023,46030,46023,46030,46023
+up|default|d46023,d46031|46015,46007,45999,45991,45983,45975
+up|copy|d46023,d46031|46031,46023,46031,46023,46031,46023
+up|series|d46023,d46031|46015,46007,45999,45991,45983,45975
+up|days|d46023,d46031|46015,46007,45999,45991,45983,45975
+up|weekdays|d46023,d46031|46000,45992,45968,45961,45939,45931
+up|months|d46023,d46031|46000,45992,45970,45962,45939,45931
+up|years|d46023,d46031|45666,45658,45300,45292,44935,44927
+up|linear|d46023,d46031|46031,46023,46031,46023,46031,46023
+up|growth|d46023,d46031|46031,46023,46031,46023,46031,46023
+up|default|d46023,d46037|46009,45995,45981,45967,45953,45939
+up|copy|d46023,d46037|46037,46023,46037,46023,46037,46023
+up|series|d46023,d46037|46009,45995,45981,45967,45953,45939
+up|days|d46023,d46037|46009,45995,45981,45967,45953,45939
+up|weekdays|d46023,d46037|46006,45992,45975,45961,45945,45931
+up|months|d46023,d46037|46006,45992,45976,45962,45945,45931
+up|years|d46023,d46037|45672,45658,45306,45292,44941,44927
+up|linear|d46023,d46037|46037,46023,46037,46023,46037,46023
+up|growth|d46023,d46037|46037,46023,46037,46023,46037,46023
+up|default|d46023,d46033|46013,46003,45993,45983,45973,45963
+up|copy|d46023,d46033|46033,46023,46033,46023,46033,46023
+up|series|d46023,d46033|46013,46003,45993,45983,45973,45963
+up|days|d46023,d46033|46013,46003,45993,45983,45973,45963
+up|weekdays|d46023,d46033|46002,45992,45972,45961,45940,45931
+up|months|d46023,d46033|46002,45992,45972,45962,45941,45931
+up|years|d46023,d46033|45668,45658,45302,45292,44937,44927
+up|linear|d46023,d46033|46033,46023,46033,46023,46033,46023
+up|growth|d46023,d46033|46033,46023,46033,46023,46033,46023
+up|default|d46037,d46023|46051,46065,46079,46093,46107,46121
+up|copy|d46037,d46023|46023,46037,46023,46037,46023,46037
+up|series|d46037,d46023|46051,46065,46079,46093,46107,46121
+up|days|d46037,d46023|46051,46065,46079,46093,46107,46121
+up|weekdays|d46037,d46023|45992,46006,45961,45975,45931,45945
+up|months|d46037,d46023|45992,46006,45962,45976,45931,45945
+up|years|d46037,d46023|45658,45672,45292,45306,44927,44941
+up|linear|d46037,d46023|46023,46037,46023,46037,46023,46037
+up|growth|d46037,d46023|46023,46037,46023,46037,46023,46037
+up|default|d46031,d46023|46039,46047,46055,46063,46071,46079
+up|copy|d46031,d46023|46023,46031,46023,46031,46023,46031
+up|series|d46031,d46023|46039,46047,46055,46063,46071,46079
+up|days|d46031,d46023|46039,46047,46055,46063,46071,46079
+up|weekdays|d46031,d46023|45992,46000,45961,45968,45931,45939
+up|months|d46031,d46023|45992,46000,45962,45970,45931,45939
+up|years|d46031,d46023|45658,45666,45292,45300,44927,44935
+up|linear|d46031,d46023|46023,46031,46023,46031,46023,46031
+up|growth|d46031,d46023|46023,46031,46023,46031,46023,46031
+up|default|d46023,d46024,d46026|46026,46024,46023,46026,46024,46023
+up|copy|d46023,d46024,d46026|46026,46024,46023,46026,46024,46023
+up|series|d46023,d46024,d46026|46026,46024,46023,46026,46024,46023
+up|days|d46023,d46024,d46026|46026,46024,46023,46026,46024,46023
+up|weekdays|d46023,d46024,d46026|46026,46024,46023,46026,46024,46023
+up|months|d46023,d46024,d46026|46026,46024,46023,46026,46024,46023
+up|years|d46023,d46024,d46026|46026,46024,46023,46026,46024,46023
+up|linear|d46023,d46024,d46026|46026,46024,46023,46026,46024,46023
+up|growth|d46023,d46024,d46026|46026,46024,46023,46026,46024,46023
+up|default|d46023,d46026,d46030|46030,46026,46023,46030,46026,46023
+up|copy|d46023,d46026,d46030|46030,46026,46023,46030,46026,46023
+up|series|d46023,d46026,d46030|46030,46026,46023,46030,46026,46023
+up|days|d46023,d46026,d46030|46030,46026,46023,46030,46026,46023
+up|weekdays|d46023,d46026,d46030|46030,46026,46023,46030,46026,46023
+up|months|d46023,d46026,d46030|46030,46026,46023,46030,46026,46023
+up|years|d46023,d46026,d46030|46030,46026,46023,46030,46026,46023
+up|linear|d46023,d46026,d46030|46030,46026,46023,46030,46026,46023
+up|growth|d46023,d46026,d46030|46030,46026,46023,46030,46026,46023
+up|default|1,,a,3|2,a,,0,1,a
+up|copy|1,,a,3|3,a,,1,3,a
+up|series|1,,a,3|2,a,,0,1,a
+up|days|1,,a,3|3,a,,1,3,a
+up|weekdays|1,,a,3|3,a,,1,3,a
+up|months|1,,a,3|3,a,,1,3,a
+up|years|1,,a,3|3,a,,1,3,a
+up|linear|1,,a,3|2,a,,0,1,a
+up|growth|1,,a,3|3,a,,1,3,a
+up|default|a,1,,3|-1,,-3,a,-5,
+up|copy|a,1,,3|3,,1,a,3,
+up|series|a,1,,3|-1,,-3,a,-5,
+up|days|a,1,,3|3,,1,a,3,
+up|weekdays|a,1,,3|3,,1,a,3,
+up|months|a,1,,3|3,,1,a,3,
+up|years|a,1,,3|3,,1,a,3,
+up|linear|a,1,,3|0,-1,-2,a,-3,-4
+up|growth|a,1,,3|0.577350269189626,0.333333333333333,0.192450089729875,a,0.111111111111111,0.0641500299099584
+up|default|1,,3,,9|-1.66666666666667,-3.66666666666667,-5.66666666666667,-7.66666666666667,-9.66666666666667,-11.6666666666667
+up|copy|1,,3,,9|9,,3,,1,9
+up|series|1,,3,,9|-1.66666666666667,-3.66666666666667,-5.66666666666667,-7.66666666666667,-9.66666666666667,-11.6666666666667
+up|days|1,,3,,9|9,,3,,1,9
+up|weekdays|1,,3,,9|9,,3,,1,9
+up|months|1,,3,,9|9,,3,,1,9
+up|years|1,,3,,9|9,,3,,1,9
+up|linear|1,,3,,9|-1.66666666666667,-3.66666666666667,-5.66666666666667,-7.66666666666667,-9.66666666666667,-11.6666666666667
+up|growth|1,,3,,9|0.577350269189626,0.333333333333333,0.192450089729875,0.111111111111111,0.0641500299099584,0.037037037037037
+up|default|Mon,,Wed|Sat,,Thu,Tue,,Sun
+up|copy|Mon,,Wed|Wed,,Mon,Wed,,Mon
+up|series|Mon,,Wed|Sat,,Thu,Tue,,Sun
+up|days|Mon,,Wed|Sat,,Thu,Tue,,Sun
+up|weekdays|Mon,,Wed|Thu,,Tue,Fri,,Wed
+up|months|Mon,,Wed|Wed,,Mon,Wed,,Mon
+up|years|Mon,,Wed|Wed,,Mon,Wed,,Mon
+up|linear|Mon,,Wed|Wed,,Mon,Wed,,Mon
+up|growth|Mon,,Wed|Wed,,Mon,Wed,,Mon
+up|default|d46023,,d46025|46021,,46019,46017,,46015
+up|copy|d46023,,d46025|46025,,46023,46025,,46023
+up|series|d46023,,d46025|46021,,46019,46017,,46015
+up|days|d46023,,d46025|46021,,46019,46017,,46015
+up|weekdays|d46023,,d46025|46017,,46016,46010,,46009
+up|months|d46023,,d46025|45994,,45992,45964,,45962
+up|years|d46023,,d46025|45660,,45658,45294,,45292
+up|linear|d46023,,d46025|46025,,46023,46025,,46023
+up|growth|d46023,,d46025|46025,,46023,46025,,46023
+up|default|t.25,,t.5|0,,0.75,0.5,,0.25
+up|series|t.25,,t.5|0,,0.75,0.5,,0.25
+up|default|1,,3,a|a,-1,,-3,a,-5
+up|copy|1,,3,a|a,3,,1,a,3
+up|series|1,,3,a|a,-1,,-3,a,-5
+up|days|1,,3,a|a,3,,1,a,3
+up|weekdays|1,,3,a|a,3,,1,a,3
+up|months|1,,3,a|a,3,,1,a,3
+up|years|1,,3,a|a,3,,1,a,3
+up|linear|1,,3,a|a,0,-1,-2,a,-3
+up|growth|1,,3,a|a,0.577350269189626,0.333333333333333,0.192450089729875,a,0.111111111111111
+up|default|8,,2|14,,20,26,,32
+up|copy|8,,2|2,,8,2,,8
+up|series|8,,2|14,,20,26,,32
+up|days|8,,2|2,,8,2,,8
+up|weekdays|8,,2|2,,8,2,,8
+up|months|8,,2|2,,8,2,,8
+up|years|8,,2|2,,8,2,,8
+up|linear|8,,2|11,14,17,20,23,26
+up|growth|8,,2|16,32,64,128,256,512
+up|default|1,,3;a,b,c|-1,,-3,-5,,-7;c,b,a,c,b,a
+up|copy|1,,3;a,b,c|3,,1,3,,1;c,b,a,c,b,a
+up|series|1,,3;a,b,c|-1,,-3,-5,,-7;c,b,a,c,b,a
+up|days|1,,3;a,b,c|3,,1,3,,1;c,b,a,c,b,a
+up|weekdays|1,,3;a,b,c|3,,1,3,,1;c,b,a,c,b,a
+up|months|1,,3;a,b,c|3,,1,3,,1;c,b,a,c,b,a
+up|years|1,,3;a,b,c|3,,1,3,,1;c,b,a,c,b,a
+up|linear|1,,3;a,b,c|0,-1,-2,-3,-4,-5;c,b,a,c,b,a
+up|growth|1,,3;a,b,c|0.577350269189626,0.333333333333333,0.192450089729875,0.111111111111111,0.0641500299099584,0.037037037037037;c,b,a,c,b,a
+up|default|1,2,;x,y,z|,0,-1,,-2,-3;z,y,x,z,y,x
+up|copy|1,2,;x,y,z|,2,1,,2,1;z,y,x,z,y,x
+up|series|1,2,;x,y,z|,0,-1,,-2,-3;z,y,x,z,y,x
+up|days|1,2,;x,y,z|,2,1,,2,1;z,y,x,z,y,x
+up|weekdays|1,2,;x,y,z|,2,1,,2,1;z,y,x,z,y,x
+up|months|1,2,;x,y,z|,2,1,,2,1;z,y,x,z,y,x
+up|years|1,2,;x,y,z|,2,1,,2,1;z,y,x,z,y,x
+up|linear|1,2,;x,y,z|0,-1,-2,-3,-4,-5;z,y,x,z,y,x
+up|growth|1,2,;x,y,z|0.5,0.25,0.125,0.0625,0.03125,0.015625;z,y,x,z,y,x
+up|default|1,,3;4,,8|-1,,-3,-5,,-7;0,,-4,-8,,-12
+up|copy|1,,3;4,,8|3,,1,3,,1;8,,4,8,,4
+up|series|1,,3;4,,8|-1,,-3,-5,,-7;0,,-4,-8,,-12
+up|days|1,,3;4,,8|3,,1,3,,1;8,,4,8,,4
+up|weekdays|1,,3;4,,8|3,,1,3,,1;8,,4,8,,4
+up|months|1,,3;4,,8|3,,1,3,,1;8,,4,8,,4
+up|years|1,,3;4,,8|3,,1,3,,1;8,,4,8,,4
+up|linear|1,,3;4,,8|0,-1,-2,-3,-4,-5;2,0,-2,-4,-6,-8
+up|growth|1,,3;4,,8|0.577350269189626,0.333333333333333,0.192450089729875,0.111111111111111,0.0641500299099584,0.037037037037037;2.82842712474619,2,1.4142135623731,1,0.707106781186548,0.5

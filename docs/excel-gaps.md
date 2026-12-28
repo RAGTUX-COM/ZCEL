@@ -437,7 +437,8 @@ in A2:C13 do not fit. `Range.Text` of Excel gives every one in full.
 ### Formats a formula's cell gets
 
 Typed into a new book in Excel and in zcel, with A1 and A6 dates, A2 and
-A3 times, A4 a percentage and A5 dollars. 16 of 30 agree; these 14 do not:
+A3 times, A4 a percentage and A5 dollars. 16 of 30 agreed and these 14 did
+not, until item A11 was built on 2026-12-28:
 
 | Formula | Excel | zcel |
 | --- | --- | --- |

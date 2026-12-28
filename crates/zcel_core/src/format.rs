@@ -468,10 +468,10 @@ impl NumberFormat {
     /// Whether an entry that implies the format `typed` leaves a cell in
     /// this one, as Excel does: a number, text or a formula does, and so
     /// does an entry of the same kind, `$5` over `$5.25`; a date typed
-    /// over a percentage shows as a date. `chosen` says the format was
-    /// applied to the cell, where only those that entries themselves
-    /// imply give way.
-    pub fn outlasts(&self, typed: Option<&NumberFormat>, chosen: bool) -> bool {
+    /// over a percentage shows as a date. Only Excel's built-in formats give
+    /// way, wherever the cell has its own from, and of them not those of
+    /// plain numbers.
+    pub fn outlasts(&self, typed: Option<&NumberFormat>) -> bool {
         #[derive(PartialEq)]
         enum Kind {
             Number,
@@ -481,6 +481,7 @@ impl NumberFormat {
             Date,
             Time,
             Currency,
+            Accounting,
         }
         let kind = |f: &Self| {
             let code = f.code();
@@ -490,11 +491,12 @@ impl NumberFormat {
                 _ if f.is_percent() => Kind::Percent,
                 _ if code.contains("E+") => Kind::Scientific,
                 _ if code.contains("?/") => Kind::Fraction,
+                _ if unquoted_currency(code).starts_with("_($*") => Kind::Accounting,
                 _ if code.contains(['$', '\u{20ac}', '\u{a3}', '\u{a5}']) => Kind::Currency,
                 _ => Kind::Number,
             }
         };
-        const TYPED: [&str; 20] = [
+        const GIVES_WAY: [&str; 26] = [
             "0%",
             "0.00%",
             "0.00E+00",
@@ -512,8 +514,14 @@ impl NumberFormat {
             "mm:ss",
             "mm:ss.0",
             "[h]:mm:ss",
+            "##0.0E+0",
+            "$#,##0_);($#,##0)",
             "$#,##0_);[Red]($#,##0)",
+            "$#,##0.00_);($#,##0.00)",
             "$#,##0.00_);[Red]($#,##0.00)",
+            "_(* #,##0_);_(* (#,##0);_(* \"-\"_);_(@_)",
+            "_($* #,##0_);_($* (#,##0);_($* \"-\"_);_(@_)",
+            "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)",
             "_(* #,##0.00_);_(* (#,##0.00);_(* \"-\"??_);_(@_)",
         ];
         let Some(typed) = typed else {
@@ -528,7 +536,9 @@ impl NumberFormat {
         if self.is_text() && matches!(new, Kind::Date | Kind::Time) {
             return false;
         }
-        new == Kind::Number || new == kind(self) || (chosen && !TYPED.contains(&self.code()))
+        new == Kind::Number
+            || new == kind(self)
+            || !GIVES_WAY.contains(&unquoted_currency(self.code()).as_str())
     }
 
     pub fn is_date(&self) -> bool {
@@ -908,6 +918,14 @@ impl NumberFormat {
             .collect();
         Some(Self::new(sections.join(";")))
     }
+}
+
+/// `code` without the quotes and backslashes files have around the signs
+/// of currency formats: `"$"#,##0_);\("$"#,##0\)` is `$#,##0_);($#,##0)`.
+pub(crate) fn unquoted_currency(code: &str) -> String {
+    code.replace("\"$\"", "$")
+        .replace("\\(", "(")
+        .replace("\\)", ")")
 }
 
 /// Splits a format code at `;` outside quotes, brackets and escapes.

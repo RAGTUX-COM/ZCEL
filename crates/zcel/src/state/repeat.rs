@@ -75,6 +75,13 @@ pub(super) struct Repeats {
     again: bool,
 }
 
+impl Repeats {
+    /// What there is to repeat.
+    pub(super) fn last(&self) -> &[Again] {
+        &self.last
+    }
+}
+
 impl fmt::Debug for Repeats {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Repeats")

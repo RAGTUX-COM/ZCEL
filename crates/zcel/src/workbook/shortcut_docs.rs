@@ -241,6 +241,7 @@ fn key_name(key: &str) -> String {
         "escape" => "Esc".to_owned(),
         "|" => "\\|".to_owned(),
         "menu" => "Menu".to_owned(),
+        "control" => "Ctrl".to_owned(),
         key if key.len() > 1 && key.starts_with('f') => key.to_ascii_uppercase(),
         key => {
             let mut chars = key.chars();

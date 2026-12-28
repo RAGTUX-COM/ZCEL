@@ -446,13 +446,25 @@ impl Book {
     }
 
     /// The cells each array on `sheet` spills over.
-    pub(super) fn spill_areas(&self, sheet: SheetId) -> impl Iterator<Item = CellRange> + Clone {
+    pub(crate) fn spill_areas(&self, sheet: SheetId) -> impl Iterator<Item = CellRange> + Clone {
         self.calc
             .spills
             .by_anchor
             .iter()
             .filter(move |(anchor, s)| anchor.sheet == sheet && !s.blocked)
             .map(|(_, s)| s.area)
+    }
+
+    /// The cells of `range` that formulas spill into, by rows, those the
+    /// formulas are in left out.
+    pub(crate) fn spilled_cells(&self, sheet: SheetId, range: CellRange) -> Vec<CellRef> {
+        let covered = self.calc.spills.covered_in(sheet, range);
+        let cells = covered.into_iter().map(|(at, _)| at);
+        let mut cells: Vec<CellRef> = cells
+            .filter(|at| self.cell(Addr { sheet, at: *at }).is_none())
+            .collect();
+        cells.sort_unstable_by_key(|at| (at.row, at.col));
+        cells
     }
 
     /// Whether the formula in `at` computed arrays when it last ran, so it
