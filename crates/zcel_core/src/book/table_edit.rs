@@ -12,6 +12,7 @@ use std::collections::HashSet;
 
 use super::tables::fresh_column_name;
 use super::{Addr, Book};
+use crate::CellInput;
 use crate::formula::{self, Expr, StructuredRef};
 use crate::{
     CellRange, CellRef, CellValue, MAX_COLS, MAX_ROWS, SheetId, StylePatch, Table, TableColumn,
@@ -1168,6 +1169,12 @@ impl Book {
         out
     }
 
+    /// Writes the text a rewrite gave a formula, which stays the kind it is.
+    fn write_rewritten(&mut self, addr: Addr, formula: String) {
+        let input = self.rewritten_input(addr.sheet, addr.at, formula);
+        self.write_cell_input(addr, &input);
+    }
+
     /// The formulas of the columns whose data cells were all written in one
     /// go, `cells` among others: as in Excel such a column is calculated by
     /// the formula all its cells now hold, or, where none holds the one the
@@ -1276,8 +1283,7 @@ impl Book {
         let mut out = Vec::new();
         for (at, name) in headers {
             let addr = Addr { sheet, at };
-            let input = text_input(&name);
-            self.write_input(addr, &input);
+            self.write_cell_input(addr, &CellInput::text(&name));
             out.push(addr);
         }
         out
@@ -1318,8 +1324,7 @@ impl Book {
                 unique_column_name(&shown, &others)
             };
             if wanted != shown {
-                let input = text_input(&wanted);
-                self.write_input(addr, &input);
+                self.write_cell_input(addr, &CellInput::text(&wanted));
                 out.push(addr);
             }
             let old = self.tables[ti].columns[index].name.clone();
@@ -1350,7 +1355,7 @@ impl Book {
             });
             for (sheet, at, input) in rewrites {
                 let addr = Addr { sheet, at };
-                self.write_input(addr, &input);
+                self.write_rewritten(addr, input);
                 out.push(addr);
             }
             renamed = true;
@@ -1527,6 +1532,143 @@ mod tests {
             TableError::Overlaps
         );
         assert_eq!(book.fresh_table_name(), "Table2");
+    }
+
+    #[test]
+    fn a_copied_sheet_has_tables_of_its_own() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let at = |a: &str| a.parse::<CellRef>().unwrap();
+        for (a, input) in [("A1", "Q"), ("A2", "2"), ("A3", "4")] {
+            book.set_input(s, at(a), input).unwrap();
+        }
+        let column = TableColumn {
+            id: 1,
+            name: "Q".into(),
+            ..TableColumn::default()
+        };
+        let range = CellRange::new(at("A1"), at("A3"));
+        let table = Table::new(s, "Sales", range, vec![column]);
+        book.add_table(table).unwrap();
+        book.set_input(s, at("C1"), "=SUM(Sales[Q])").unwrap();
+        let copy = book.duplicate_sheet(s).unwrap();
+        // Excel names a copy after the table and a number.
+        let own: Vec<_> = book.tables_on(copy).map(|t| t.name.clone()).collect();
+        assert_eq!(own, ["Sales2"]);
+        assert_eq!(
+            book.input(copy, at("C1")).as_deref(),
+            Some("=SUM(Sales2[Q])")
+        );
+        book.set_input(copy, at("A2"), "10").unwrap();
+        assert_eq!(book.get(copy, at("C1")), Some(&CellValue::Number(14.)));
+        assert_eq!(book.get(s, at("C1")), Some(&CellValue::Number(6.)));
+    }
+
+    /// Names that are taken, two tables reading one another, formulas of
+    /// columns and totals, blocks, and what other sheets read.
+    #[test]
+    fn a_copied_sheets_tables_get_valid_names_and_its_kept_formulas_follow() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_input(s, at("A1"), "Q").unwrap();
+        book.set_input(s, at("A2"), "2").unwrap();
+        let column = TableColumn {
+            id: 1,
+            name: "Q".into(),
+            ..TableColumn::default()
+        };
+        // `Tax2` is a cell, so no name.
+        let tax = Table::new(s, "Tax", range("A1", "A2"), vec![column]);
+        book.add_table(tax).unwrap();
+        let kept = crate::KeptFormula {
+            formula: "SUM(Tax[Q]) 1".into(),
+            value: CellValue::Number(9.),
+            array: None,
+            dynamic: false,
+        };
+        book.apply_inputs(&[(s, at("C1"), CellInput::Kept(kept))]);
+
+        let copy = book.duplicate_sheet(s).unwrap();
+        let name = book.tables_on(copy).next().unwrap().name.clone();
+        assert!(
+            valid_table_name(&name) && name.starts_with("Tax_"),
+            "{name}"
+        );
+        let there = book.kept_formula(copy, at("C1")).unwrap();
+        assert_eq!(there.formula, format!("SUM({name}[Q]) 1"));
+        assert_eq!(there.value, CellValue::Number(9.));
+    }
+
+    #[test]
+    fn a_copied_sheets_formulas_read_its_own_tables() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let other = book.add_sheet(Some("Other"), None).unwrap();
+        for (a, input) in [
+            ("A1", "Q"),
+            ("B1", "R"),
+            ("A2", "2"),
+            ("A3", "4"),
+            ("E1", "K"),
+            ("E2", "7"),
+            ("E3", "8"),
+        ] {
+            book.set_input(s, at(a), input).unwrap();
+        }
+        let column = |id, name: &str| TableColumn {
+            id,
+            name: name.into(),
+            ..TableColumn::default()
+        };
+        let mut second = column(2, "R");
+        second.calculated_formula = Some("Sales[@Q]+SUM(Sales2[K])".into());
+        second.totals_formula = Some("SUM(Sales[R])".into());
+        let sales = Table::new(s, "Sales", range("A1", "B3"), vec![column(1, "Q"), second]);
+        book.add_table(sales).unwrap();
+        // Its name is one a copy of the other could have.
+        let more = Table::new(s, "Sales2", range("E1", "E3"), vec![column(1, "K")]);
+        book.add_table(more).unwrap();
+        book.define_name("Sales3", None, "Sheet1!$A$1").unwrap();
+        book.set_input(s, at("B2"), "=Sales[@Q]+SUM(Sales2[K])")
+            .unwrap();
+        let block = range("G1", "G2");
+        book.set_array_formula(s, block, "=Sales[Q]*2").unwrap();
+        book.set_input(other, at("A1"), "=SUM(Sales[Q])").unwrap();
+        book.set_input(s, at("H1"), "=Other!A1&\"Sales[Q]\"")
+            .unwrap();
+
+        let copy = book.duplicate_sheet(s).unwrap();
+        let own: Vec<_> = book.tables_on(copy).cloned().collect();
+        let (sales, more) = (&own[0].name, &own[1].name);
+        let mut names: Vec<_> = book
+            .tables()
+            .iter()
+            .map(|t| t.name.to_lowercase())
+            .collect();
+        names.extend(["sales3".to_owned()]);
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 5, "{names:?}");
+        let input = |a: &str| book.input(copy, at(a)).unwrap();
+        assert_eq!(input("B2"), format!("={sales}[@Q]+SUM({more}[K])"));
+        assert_eq!(input("H1"), "=Other!A1&\"Sales[Q]\"");
+        let r = &own[0].columns[1];
+        assert_eq!(
+            r.calculated_formula.as_deref(),
+            Some(&*format!("{sales}[@Q]+SUM({more}[K])"))
+        );
+        assert_eq!(
+            r.totals_formula.as_deref(),
+            Some(&*format!("SUM({sales}[R])"))
+        );
+        assert_eq!(input("G1"), format!("={sales}[Q]*2"));
+        assert_eq!(book.fixed_array(copy, at("G2")), Some(block));
+        assert_eq!(show(&book, copy, "G2"), "8");
+        assert_eq!(
+            book.input(other, at("A1")).as_deref(),
+            Some("=SUM(Sales[Q])")
+        );
+        assert_eq!(book.input(s, at("G1")).as_deref(), Some("=Sales[Q]*2"));
     }
 
     #[test]

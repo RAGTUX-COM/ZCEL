@@ -2,12 +2,9 @@
 //! it reads as by itself: a cell in the Text format keeps it as text, and
 //! one begun with a sign may be a formula.
 
-use std::borrow::Cow;
-
-use super::rich::text_input;
-use super::{Book, Content};
+use super::{Book, CellInput};
 use crate::formula::{Mended, mend};
-use crate::{CellRef, CellValue, NumberFormat, SheetId};
+use crate::{CellRef, NumberFormat, SheetId};
 
 impl Book {
     /// Whether what is entered in a cell stays text: its format is Text,
@@ -18,33 +15,26 @@ impl Book {
 
     /// The input for [`Book::apply_inputs`] that `text` makes when it is
     /// typed into a cell. In the Text format it is text whatever it looks
-    /// like (`007`, `1-2`, `=1+1`), and elsewhere an entry begun with a
+    /// like (`007`, `1-2`, `=1+1`), marked as typed after an apostrophe only
+    /// when it was, and elsewhere an entry begun with a
     /// sign may be a formula (see [`Book::signed_formula`]).
-    pub fn typed_into(&self, sheet: SheetId, at: CellRef, text: &str) -> String {
+    pub fn typed_into(&self, sheet: SheetId, at: CellRef, text: &str) -> CellInput {
         if self.keeps_text(sheet, at) {
             return self.placed_into(sheet, at, text);
         }
-        self.signed_formula(text).unwrap_or_else(|| text.to_owned())
+        self.signed_formula(text)
+            .unwrap_or_else(|| text.to_owned())
+            .into()
     }
 
     /// [`Book::typed_into`] for data nobody typed, pasted or filled in: a
     /// sign makes no formula of it.
-    pub fn placed_into(&self, sheet: SheetId, at: CellRef, text: &str) -> String {
+    pub fn placed_into(&self, sheet: SheetId, at: CellRef, text: &str) -> CellInput {
         if self.keeps_text(sheet, at) && !text.starts_with('\'') {
-            text_input(text)
+            CellInput::text(text)
         } else {
-            text.to_owned()
+            CellInput::Typed(text.to_owned())
         }
-    }
-
-    /// Whether entering `input` leaves the cell as it is: it holds what
-    /// `input` puts there, or in the Text format the same text.
-    pub fn holds_input(&self, sheet: SheetId, at: CellRef, input: &str) -> bool {
-        self.input(sheet, at).unwrap_or_default() == input
-            || self.keeps_text(sheet, at)
-                && !self.is_formula(sheet, at)
-                && matches!(self.get(sheet, at), Some(CellValue::Text(t))
-                    if t == input.strip_prefix('\'').unwrap_or(input))
     }
 
     /// What `src`, a formula without its `=` that
@@ -56,38 +46,12 @@ impl Book {
         }
         mend(src, &good)
     }
-
-    /// The text of a cell without the `'` that zcel keeps it text by, where
-    /// the cell's format does that already and Excel shows none.
-    pub(super) fn bare_text<'a>(
-        &self,
-        sheet: SheetId,
-        at: CellRef,
-        content: &Content,
-        input: Cow<'a, str>,
-    ) -> Cow<'a, str> {
-        let text = match content {
-            Content::Value(CellValue::Text(t)) => t.as_str(),
-            Content::Rich(r) => match &r.value {
-                CellValue::Text(t) => t.as_str(),
-                _ => return input,
-            },
-            _ => return input,
-        };
-        let quoted = input.strip_prefix('\'') == Some(text);
-        // Text that begins with a `'` would lose it when entered again.
-        if quoted && !text.starts_with('\'') && self.keeps_text(sheet, at) {
-            Cow::Owned(text.to_owned())
-        } else {
-            input
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CellRange;
+    use crate::{CellRange, CellValue};
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
@@ -118,19 +82,33 @@ mod tests {
             "abc",
         ] {
             let input = book.typed_into(s, cell, entry);
-            book.apply(&[(s, cell, input)]);
+            book.apply_inputs(&[(s, cell, input)]);
             assert_eq!(book.get(s, cell), Some(&CellValue::Text(entry.into())));
             assert_eq!(book.edit_text(s, cell).as_deref(), Some(entry));
+            assert!(!book.is_quoted(s, cell), "{entry}: nobody typed one");
+            assert!(book.holds_entry(s, cell, entry));
         }
-        assert_eq!(book.typed_into(s, cell, "'007"), "'007");
-        assert_eq!(book.typed_into(s, cell, ""), "");
+        assert_eq!(book.typed_into(s, cell, "'007"), "'007".to_owned().into());
+        assert_eq!(book.typed_into(s, cell, ""), String::new().into());
+        // An apostrophe typed is there again, as in Excel.
+        book.apply(&[(s, cell, "'007".into())]);
+        assert_eq!(book.edit_text(s, cell).as_deref(), Some("'007"));
+        // A number made Text afterwards is text once it is entered again.
+        book.apply(&[(s, cell, "7".into())]);
+        assert!(!book.holds_entry(s, cell, "7"));
         // Text that begins with a `'` keeps the one before it.
         book.apply(&[(s, cell, "''x".into())]);
         assert_eq!(book.edit_text(s, cell).as_deref(), Some("''x"));
         // Elsewhere the text shows what keeps it text.
         book.apply(&[(s, at("A1"), "'007".into())]);
         assert_eq!(book.edit_text(s, at("A1")).as_deref(), Some("'007"));
-        assert_eq!(book.typed_into(s, at("A1"), "+A1*2"), "=+A1*2");
-        assert_eq!(book.placed_into(s, at("A1"), "+A1*2"), "+A1*2");
+        assert_eq!(
+            book.typed_into(s, at("A1"), "+A1*2"),
+            "=+A1*2".to_owned().into()
+        );
+        assert_eq!(
+            book.placed_into(s, at("A1"), "+A1*2"),
+            "+A1*2".to_owned().into()
+        );
     }
 }

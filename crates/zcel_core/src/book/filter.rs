@@ -16,6 +16,9 @@ use crate::{Axis, CellRange, CellRef, CellValue, Color, IconStyle, LineEdit, MAX
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ColumnFilter {
     pub values: Vec<String>,
+    /// Years, months, days or times whose dates show too, whatever the
+    /// cells display.
+    pub dates: Vec<DateGroup>,
     /// Whether empty cells show.
     pub blanks: bool,
     /// A condition the cells must meet; the list above is ignored then.
@@ -23,6 +26,59 @@ pub struct ColumnFilter {
     /// What the condition came to when rows were last filtered, which
     /// files keep beside it.
     pub bounds: Option<FilterBounds>,
+}
+
+/// A year of dates, or a month, day, hour, minute or second within one: a
+/// tick in the tree of dates of Excel's filter menu.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DateGroup {
+    pub year: i64,
+    /// The month, day, hour, minute and second, as far as the group goes.
+    within: Vec<u32>,
+}
+
+impl DateGroup {
+    /// What files call each level, the year first.
+    pub const LEVELS: [&'static str; 6] = ["year", "month", "day", "hour", "minute", "second"];
+
+    /// The group `within` narrows `year` down to; anything past the second
+    /// is left out.
+    pub fn new(year: i64, mut within: Vec<u32>) -> Self {
+        within.truncate(Self::LEVELS.len() - 1);
+        Self { year, within }
+    }
+
+    /// The second the 1900 serial `serial` falls in; `None` when it is no
+    /// date.
+    pub fn of(serial: f64) -> Option<Self> {
+        let d = serial_to_datetime(serial)?;
+        Some(Self {
+            year: d.year,
+            within: vec![d.month, d.day, d.hour, d.minute, d.second],
+        })
+    }
+
+    /// The parts under the year: month, day, hour, minute, second.
+    pub fn within(&self) -> &[u32] {
+        &self.within
+    }
+
+    /// How deep the group goes: 0 for a year, 5 for a second.
+    pub fn level(&self) -> usize {
+        self.within.len()
+    }
+
+    /// The group at `level` this one is in.
+    pub fn up_to(&self, level: usize) -> Self {
+        Self::new(
+            self.year,
+            self.within[..level.min(self.within.len())].to_vec(),
+        )
+    }
+
+    pub fn contains(&self, other: &Self) -> bool {
+        self.year == other.year && other.within.starts_with(&self.within)
+    }
 }
 
 /// The numbers Excel writes beside a condition, as of the last time it
@@ -399,15 +455,90 @@ pub struct FilterColors {
     pub icons: Vec<Option<(IconStyle, u8)>>,
 }
 
-/// The last sort applied to a filtered block, as files remember it for
-/// the sort dialog.
+/// The last sort applied to a block, as files remember it for the sort
+/// dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SortState {
     /// The rows sorted (below the headings).
     pub range: CellRange,
-    /// The columns sorted by, first key first, each with whether it was
-    /// descending.
-    pub keys: Vec<(CellRange, bool)>,
+    /// What was sorted by, first key first.
+    pub keys: Vec<SortCondition>,
+    pub case_sensitive: bool,
+    /// Columns were put in order rather than rows.
+    pub left_to_right: bool,
+    /// How Chinese text was compared (`stroke` or `pinYin`), if the file
+    /// says.
+    pub method: Option<String>,
+}
+
+/// One key of a remembered sort.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SortCondition {
+    pub range: CellRange,
+    pub descending: bool,
+    pub by: SortBy,
+    /// The list whose order the values were put in, separated by commas.
+    pub custom_list: Option<String>,
+}
+
+/// What of its cells a key of a remembered sort looked at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SortBy {
+    #[default]
+    Value,
+    /// Cells filled with `color` (or, with `font`, written in it) came
+    /// first, or last when the key was descending.
+    Color {
+        color: Option<Color>,
+        font: bool,
+    },
+    Icon {
+        style: IconStyle,
+        index: Option<u8>,
+    },
+}
+
+impl SortState {
+    pub fn new(range: CellRange) -> Self {
+        Self {
+            range,
+            keys: Vec::new(),
+            case_sensitive: false,
+            left_to_right: false,
+            method: None,
+        }
+    }
+
+    /// The sort after an edit to the sheet's rows or columns; `None` when
+    /// its cells are all deleted.
+    pub(super) fn after(self, edit: &LineEdit) -> Option<Self> {
+        Some(Self {
+            range: edit.map_range(self.range)?,
+            keys: self
+                .keys
+                .into_iter()
+                .filter_map(|key| {
+                    Some(SortCondition {
+                        range: edit.map_range(key.range)?,
+                        ..key
+                    })
+                })
+                .collect(),
+            ..self
+        })
+    }
+}
+
+impl SortCondition {
+    /// A key by the values of `range`.
+    pub fn by_value(range: CellRange, descending: bool) -> Self {
+        Self {
+            range,
+            descending,
+            by: SortBy::Value,
+            custom_list: None,
+        }
+    }
 }
 
 /// What a column's cells are measured against: the column's numbers in
@@ -465,6 +596,17 @@ pub struct AutoFilter {
     pub columns: BTreeMap<u32, ColumnFilter>,
     /// The last sort applied to the data rows, if files remember one.
     pub sort_state: Option<SortState>,
+    /// The sheet columns whose heading has no dropdown button.
+    pub buttonless: BTreeMap<u32, NoButton>,
+}
+
+/// Why a filter's heading has no dropdown button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoButton {
+    /// It was switched off, as a macro can.
+    Hidden,
+    /// The heading is merged with the one before it.
+    Merged,
 }
 
 impl AutoFilter {
@@ -473,6 +615,7 @@ impl AutoFilter {
             range,
             columns: BTreeMap::new(),
             sort_state: None,
+            buttonless: BTreeMap::new(),
         }
     }
 
@@ -480,28 +623,24 @@ impl AutoFilter {
     /// when its cells are all deleted.
     pub(super) fn after(self, edit: &LineEdit) -> Option<Self> {
         let range = edit.map_range(self.range)?;
-        let columns = match edit.axis {
-            Axis::Rows => self.columns,
-            Axis::Cols => self
-                .columns
-                .into_iter()
-                .filter_map(|(col, f)| Some((edit.map_line(col)?, f)))
-                .collect(),
-        };
-        let sort_state = self.sort_state.and_then(|s| {
-            Some(SortState {
-                range: edit.map_range(s.range)?,
-                keys: s
-                    .keys
+        let (columns, buttonless) = match edit.axis {
+            Axis::Rows => (self.columns, self.buttonless),
+            Axis::Cols => (
+                self.columns
                     .into_iter()
-                    .filter_map(|(r, d)| Some((edit.map_range(r)?, d)))
+                    .filter_map(|(col, f)| Some((edit.map_line(col)?, f)))
                     .collect(),
-            })
-        });
+                self.buttonless
+                    .into_iter()
+                    .filter_map(|(col, why)| Some((edit.map_line(col)?, why)))
+                    .collect(),
+            ),
+        };
         Some(Self {
             range,
             columns,
-            sort_state,
+            sort_state: self.sort_state.and_then(|s| s.after(edit)),
+            buttonless,
         })
     }
 
@@ -819,7 +958,11 @@ impl Book {
         stats: &ColumnStats,
     ) -> bool {
         let Some(criteria) = &filter.criteria else {
-            return filter.matches(self.display(sheet, at).as_deref());
+            return filter.matches(self.display(sheet, at).as_deref())
+                || !filter.dates.is_empty()
+                    && self
+                        .date_group(sheet, at)
+                        .is_some_and(|d| filter.dates.iter().any(|g| g.contains(&d)));
         };
         let value = self.get(sheet, at);
         let number = match value {
@@ -941,49 +1084,70 @@ impl Book {
         colors
     }
 
-    /// The distinct values shown in column `col` below the filter's
-    /// headings, in sort order (ignoring case), and whether any of those
-    /// cells are empty.
-    pub fn filter_values(&self, sheet: SheetId, col: u32) -> (Vec<String>, bool) {
-        self.filter_values_in(sheet, &FilterScope::Sheet, col)
+    /// The second the date at `at` falls in: a number whose format shows a
+    /// day, a month or a year, which is what Excel's filter menu lists in
+    /// its tree of dates.
+    fn date_group(&self, sheet: SheetId, at: CellRef) -> Option<DateGroup> {
+        let Some(CellValue::Number(n)) = self.get(sheet, at) else {
+            return None;
+        };
+        self.format_at(sheet, at)
+            .filter(|f| f.has_calendar_date())?;
+        DateGroup::of(self.date_system().to_1900(*n))
     }
 
-    /// [`Book::filter_values`] for the filter `scope` names.
-    pub fn filter_values_in(
-        &self,
-        sheet: SheetId,
-        scope: &FilterScope,
-        col: u32,
-    ) -> (Vec<String>, bool) {
-        let Some(grid) = self.grid(sheet) else {
-            return (Vec::new(), false);
+    /// What Excel's filter menu lists of column `col`: its dates, each once,
+    /// later years first, and what its other cells show, in sort order, each
+    /// with whether the column's list of values lets it through.
+    pub fn filter_list_in(&self, sheet: SheetId, scope: &FilterScope, col: u32) -> FilterList {
+        let mut list = FilterList::default();
+        let (Some(grid), Some(filter)) = (self.grid(sheet), self.filter_in(sheet, scope)) else {
+            return list;
         };
-        let Some(filter) = self.filter_in(sheet, scope) else {
-            return (Vec::new(), false);
+        let current = filter.columns.get(&col);
+        let passes = |shown: Option<&str>, date: Option<&DateGroup>| {
+            current.is_none_or(|f| {
+                f.matches(shown) || date.is_some_and(|d| f.dates.iter().any(|g| g.contains(d)))
+            })
         };
-        let mut range = filter.range;
+        let mut end = filter.range.end.row;
         if *scope == FilterScope::Sheet {
-            range.end.row = data_end(grid, range);
+            end = data_end(grid, filter.range);
         }
-        let first = range.start.row + 1;
-        if first > range.end.row {
-            return (Vec::new(), false);
-        }
-        let mut blanks = false;
-        let mut seen: HashMap<String, (SortValue, String)> = HashMap::new();
-        for row in first..=range.end.row {
+        let mut dates: BTreeMap<DateGroup, bool> = BTreeMap::new();
+        let mut seen: HashMap<String, (SortValue, String, bool)> = HashMap::new();
+        for row in filter.range.start.row + 1..=end {
             let at = CellRef::new(row, col);
-            match (self.get(sheet, at), self.display(sheet, at)) {
-                (Some(value), Some(shown)) if !shown.is_empty() => {
-                    seen.entry(shown.to_lowercase())
-                        .or_insert_with(|| (SortValue::of(value), shown));
-                }
-                _ => blanks = true,
+            let shown = self.display(sheet, at).filter(|s| !s.is_empty());
+            if let Some(date) = self.date_group(sheet, at) {
+                let passes = passes(shown.as_deref(), Some(&date));
+                *dates.entry(date).or_default() |= passes;
+            } else if let (Some(value), Some(shown)) = (self.get(sheet, at), shown) {
+                let passes = passes(Some(&shown), None);
+                seen.entry(shown.to_lowercase())
+                    .or_insert_with(|| (SortValue::of(value), shown, passes));
+            } else {
+                list.blanks = Some(passes(None, None));
             }
         }
-        let mut values: Vec<(SortValue, String)> = seen.into_values().collect();
+        list.dates = dates.into_iter().collect();
+        list.dates.sort_by_key(|(d, _)| std::cmp::Reverse(d.year));
+        let mut values: Vec<(SortValue, String, bool)> = seen.into_values().collect();
         values.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        (values.into_iter().map(|(_, s)| s).collect(), blanks)
+        list.values = values.into_iter().map(|(_, s, on)| (s, on)).collect();
+        list
+    }
+
+    /// The last sort of a block of the sheet with no filter, as files
+    /// remember it.
+    pub fn sheet_sort(&self, sheet: SheetId) -> Option<&SortState> {
+        self.grid(sheet)?.sort_state.as_deref()
+    }
+
+    pub fn set_sheet_sort(&mut self, sheet: SheetId, sort: Option<SortState>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.sort_state = sort.map(Box::new);
+        }
     }
 
     /// The values the cells of column `col` under the headings of `filter`
@@ -1064,6 +1228,16 @@ impl Book {
     }
 }
 
+/// What a filter's menu lists of its column (see
+/// [`Book::filter_list_in`]), each with whether it is ticked.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FilterList {
+    pub dates: Vec<(DateGroup, bool)>,
+    pub values: Vec<(String, bool)>,
+    /// `None` when no cell is empty.
+    pub blanks: Option<bool>,
+}
+
 /// A value of a filtered column.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct FilterItem {
@@ -1093,6 +1267,11 @@ fn data_end(grid: &Grid, range: CellRange) -> u32 {
 /// move in `hidden.rs`). A filter whose cells are all deleted goes,
 /// showing its rows.
 pub(super) fn shift_lines(grid: &mut Grid, edit: &LineEdit) {
+    grid.sort_state = grid
+        .sort_state
+        .take()
+        .and_then(|s| s.after(edit))
+        .map(Box::new);
     let Some(filter) = grid.filter.take() else {
         return;
     };
@@ -1361,6 +1540,7 @@ mod tests {
 
     fn only(values: &[&str]) -> ColumnFilter {
         ColumnFilter {
+            dates: Vec::new(),
             values: values.iter().map(|v| (*v).to_owned()).collect(),
             blanks: false,
             criteria: None,
@@ -1371,10 +1551,10 @@ mod tests {
     #[test]
     fn filters_hide_rows_that_fail_any_column() {
         let mut book = fruit();
-        assert_eq!(
-            book.filter_values(S, 0),
-            (vec!["Apple".into(), "Fig".into(), "pear".into()], true)
-        );
+        let list = book.filter_list_in(S, &FilterScope::Sheet, 0);
+        let all = |v: &str| (v.to_owned(), true);
+        assert_eq!(list.values, [all("Apple"), all("Fig"), all("pear")]);
+        assert_eq!((list.dates, list.blanks), (Vec::new(), Some(true)));
         book.set_column_filter(S, 0, Some(only(&["APPLE", "fig"])));
         assert_eq!(hidden(&book), [3, 5], "case is ignored; blanks fail");
         book.set_column_filter(S, 1, Some(only(&["1", "4"])));
@@ -1391,6 +1571,7 @@ mod tests {
             S,
             0,
             Some(ColumnFilter {
+                dates: Vec::new(),
                 values: Vec::new(),
                 blanks: true,
                 criteria: None,
@@ -1553,5 +1734,94 @@ mod excel_rules {
         }
         assert_eq!(DynamicKind::Quarter(1).period(today), None);
         assert_eq!(DynamicKind::AboveAverage.period(today), None);
+    }
+
+    /// Dates of the 1904 system, times to the second beside one another,
+    /// blanks, dates that are text and Reapply after an edit.
+    #[test]
+    fn groups_of_dates_hold_what_excel_puts_in_them() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_date_system(crate::DateSystem::From1904);
+        let at = |r| CellRef::new(r, 0);
+        let half = 0.5;
+        let second = 1. / 86_400.;
+        let day = 43_830.; // 2024-01-01 in the 1904 system.
+        let cells = [
+            "When".to_owned(),
+            day.to_string(),
+            (day + half).to_string(),
+            (day + half + second).to_string(),
+            String::new(),
+            "'2024-01-01".to_owned(),
+            (day + 366.).to_string(),
+        ];
+        for (r, input) in (0..).zip(&cells) {
+            if !input.is_empty() {
+                book.set_input(s, at(r), input).unwrap();
+            }
+        }
+        let format = crate::NumberFormat::new("yyyy-mm-dd hh:mm:ss");
+        for r in [1, 2, 3, 6] {
+            book.set_cell_format(s, at(r), Some(format.clone()));
+        }
+        let range = CellRange::new(at(0), at(6));
+        book.set_auto_filter(s, Some(AutoFilter::new(range)));
+        let list = book.filter_list_in(s, &FilterScope::Sheet, 0);
+        let dates: Vec<_> = list
+            .dates
+            .iter()
+            .map(|(d, _)| (d.year, d.within()))
+            .collect();
+        assert_eq!(
+            dates,
+            [
+                (2025, &[1, 1, 0, 0, 0][..]),
+                (2024, &[1, 1, 0, 0, 0]),
+                (2024, &[1, 1, 12, 0, 0]),
+                (2024, &[1, 1, 12, 0, 1]),
+            ]
+        );
+        assert_eq!(list.values, [("2024-01-01".to_owned(), true)]);
+        assert_eq!(list.blanks, Some(true));
+
+        let hidden =
+            |book: &Book| -> Vec<u32> { (0..=7).filter(|r| book.is_row_hidden(s, *r)).collect() };
+        let by = |within: Vec<u32>, blanks| ColumnFilter {
+            dates: vec![DateGroup::new(2024, within)],
+            blanks,
+            ..ColumnFilter::default()
+        };
+        book.set_column_filter(s, 0, Some(by(vec![1, 1, 12, 0, 1], false)));
+        assert_eq!(hidden(&book), [1, 2, 4, 5, 6]);
+        // A text that looks like a date is in no group.
+        book.set_column_filter(s, 0, Some(by(vec![], true)));
+        assert_eq!(hidden(&book), [5, 6]);
+        book.set_input(s, at(6), &day.to_string()).unwrap();
+        assert_eq!(hidden(&book), [5, 6], "until it is applied again");
+        book.filter_rows(s);
+        assert_eq!(hidden(&book), [5]);
+    }
+
+    /// The menu of a long column opens soon enough. Run it with
+    /// `--release -- --ignored --nocapture` for the time.
+    #[test]
+    #[ignore = "measures"]
+    fn a_long_column_of_dates_is_listed_fast() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let at = |r| CellRef::new(r, 0);
+        let rows = 200_000;
+        let inputs: Vec<_> = (1..=rows)
+            .map(|r| (s, at(r), (40_000. + f64::from(r) / 24.).to_string()))
+            .collect();
+        book.apply(&inputs);
+        let range = CellRange::new(at(0), at(rows));
+        book.set_format(s, range, crate::NumberFormat::new("yyyy-mm-dd hh:mm"));
+        book.set_auto_filter(s, Some(AutoFilter::new(range)));
+        let start = std::time::Instant::now();
+        let list = book.filter_list_in(s, &FilterScope::Sheet, 0);
+        println!("{} dates in {:?}", list.dates.len(), start.elapsed());
+        assert_eq!(list.dates.len(), rows as usize);
     }
 }

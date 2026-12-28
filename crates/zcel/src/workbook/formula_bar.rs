@@ -218,7 +218,7 @@ impl Workbook {
     fn formula_field(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let el = Access::new(Role::MultilineTextInput, "Formula Bar")
             .value(self.state.formula_text().into_owned())
-            .description(self.state.active().to_string())
+            .description(self.state.cell_name(self.state.active()))
             .editable()
             .current(self.root_focus() == a11y_shell::RootFocus::Entry)
             .apply(div().id("formula-bar"));
@@ -268,7 +268,7 @@ impl Workbook {
         let act = |act: fn(&mut GridState)| -> Press {
             Rc::new(move |this, window, cx| {
                 window.focus(&this.focus, cx);
-                this.update(cx, act);
+                this.update_at_once(cx, act);
             })
         };
         let insert_function: Press = Rc::new(|this, window, cx| {

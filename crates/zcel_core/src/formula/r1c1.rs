@@ -9,6 +9,7 @@
 //! out of it: a formula the parser rejects converts too.
 
 use std::fmt::Write as _;
+use std::ops::Range;
 
 use super::parse::{EndText, RangeText, rewrite_tokens};
 use crate::{CellRef, MAX_COLS, MAX_ROWS, column_name};
@@ -27,8 +28,11 @@ pub enum RefStyle {
 /// R1C1 for a formula in `at`. Absolute parts (`$`) become plain numbers,
 /// relative parts offsets in brackets, none for the formula's own row or
 /// column. Whole columns and rows lose their repetition: `$A:$A` is `C1`.
+/// Where LET or LAMBDA has a name `r` or `c`, the formula's own row or column
+/// is `R[0]` or `C[0]`, so that it is not read as the name.
 pub fn to_r1c1(src: &str, at: CellRef) -> String {
     let tokens = rewrite_tokens(src);
+    let bound = Bound::of(src);
     let mut out = String::with_capacity(src.len() + 8);
     let mut copied = 0;
     let mut i = 0;
@@ -37,15 +41,24 @@ pub fn to_r1c1(src: &str, at: CellRef) -> String {
             i += 1;
             continue;
         };
-        out.push_str(&src[copied..tokens[i].1]);
+        let start = tokens[i].1;
+        out.push_str(&src[copied..start]);
         let (first, second) = reference.ends();
-        write_end(&mut out, first, at);
+        let write = |out: &mut String, end: EndText| {
+            let written = out.len();
+            write_end(out, end, at, false);
+            if bound.has(start, &out[written..]) {
+                out.truncate(written);
+                write_end(out, end, at, true);
+            }
+        };
+        write(&mut out, first);
         match second {
             // `A:A` is one column, written once.
             Some(second) if second == first && !matches!(first, EndText::Cell(_)) => {}
             Some(second) => {
                 out.push(':');
-                write_end(&mut out, second, at);
+                write(&mut out, second);
             }
             None => {}
         }
@@ -56,12 +69,13 @@ pub fn to_r1c1(src: &str, at: CellRef) -> String {
     out
 }
 
-fn write_end(out: &mut String, end: EndText, at: CellRef) {
+/// `zeros`: the formula's own row and column are `[0]`, not left out.
+fn write_end(out: &mut String, end: EndText, at: CellRef, zeros: bool) {
     let mut part = |letter: char, v: u32, abs: bool, own: u32| {
         out.push(letter);
         if abs {
             let _ = write!(out, "{}", v + 1);
-        } else if v != own {
+        } else if v != own || zeros {
             let _ = write!(out, "[{}]", i64::from(v) - i64::from(own));
         }
     };
@@ -201,12 +215,214 @@ fn write_a1(out: &mut String, end: End, at: CellRef) {
     }
 }
 
+/// The names LET and LAMBDA give in a formula, with where each is one: what
+/// reads as a reference elsewhere (`r`, `c`) is the name there.
+struct Bound(Vec<(Range<usize>, String)>);
+
+impl Bound {
+    fn of(src: &str) -> Self {
+        /// A call or a parenthesis not closed yet.
+        struct Open {
+            /// Every how many arguments one is a name, for LET and LAMBDA.
+            step: Option<usize>,
+            start: usize,
+            commas: Vec<usize>,
+            semicolons: Vec<usize>,
+        }
+        let mut bound = Vec::new();
+        let mut close = |call: Open, end: usize| {
+            let Some(step) = call.step else { return };
+            // Which of the two parts arguments is the formula language's.
+            let ends = match call.semicolons.is_empty() {
+                true => call.commas,
+                false => call.semicolons,
+            };
+            let mut start = call.start;
+            // The last argument is what is calculated.
+            for (n, stop) in ends.into_iter().enumerate() {
+                let written = src[start..stop].trim();
+                let optional = written.strip_prefix('[').and_then(|w| w.strip_suffix(']'));
+                let name = optional.unwrap_or(written);
+                if n % step == 0 && end_at(name.as_bytes(), 0).is_some_and(|e| e.1 == name.len()) {
+                    bound.push((start..end, name.to_ascii_lowercase()));
+                }
+                start = stop + 1;
+            }
+        };
+        let s = src.as_bytes();
+        let mut open: Vec<Open> = Vec::new();
+        let mut i = 0;
+        // Where the word before began.
+        let mut word = 0;
+        while i < s.len() {
+            match s[i] {
+                b'"' | b'\'' => i = after_quoted(s, i),
+                b'[' => i = after_brackets(s, i),
+                b if b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.') || b >= 0x80 => {
+                    i += 1;
+                    continue;
+                }
+                b => {
+                    i += 1;
+                    match b {
+                        b'(' | b'{' => {
+                            let name = src[word..i - 1].to_ascii_uppercase();
+                            let step = match name.rsplit('.').next() {
+                                Some("LET") => Some(2),
+                                Some("LAMBDA") => Some(1),
+                                _ => None,
+                            };
+                            open.push(Open {
+                                step,
+                                start: i,
+                                commas: Vec::new(),
+                                semicolons: Vec::new(),
+                            });
+                        }
+                        b')' | b'}' => {
+                            if let Some(call) = open.pop() {
+                                close(call, i);
+                            }
+                        }
+                        b',' | b';' => {
+                            if let Some(call) = open.last_mut() {
+                                let ends = match b {
+                                    b',' => &mut call.commas,
+                                    _ => &mut call.semicolons,
+                                };
+                                ends.push(i - 1);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            word = i;
+        }
+        // Those still being typed.
+        while let Some(call) = open.pop() {
+            close(call, s.len() + 1);
+        }
+        Self(bound)
+    }
+
+    /// Whether `text` at the place `at` is a name.
+    fn has(&self, at: usize, text: &str) -> bool {
+        self.0
+            .iter()
+            .any(|(place, name)| place.contains(&at) && name.eq_ignore_ascii_case(text))
+    }
+}
+
+/// Where the text or the quoted sheet name that begins at `i` ends: past
+/// its closing quote, a doubled quote being one inside.
+fn after_quoted(s: &[u8], mut i: usize) -> usize {
+    let quote = s[i];
+    i += 1;
+    while i < s.len() {
+        if s[i] == quote {
+            if s.get(i + 1) == Some(&quote) {
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        i += 1;
+    }
+    (i + 1).min(s.len())
+}
+
+/// Where the brackets that begin at `i` end: a structured reference's, or
+/// a book's index.
+fn after_brackets(s: &[u8], mut i: usize) -> usize {
+    let mut depth = 0u32;
+    while i < s.len() {
+        match s[i] {
+            b'\'' => i += 1,
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    (i + 1).min(s.len())
+}
+
 /// Formula text in the R1C1 style (with or without its `=`) rewritten in
 /// A1 for a formula in `at`: the opposite of [`to_r1c1`]. An offset that
 /// leaves the sheet goes round its edge. `R` and `C` are read in either
-/// case; everything that is not a reference is kept as written.
+/// case; everything that is not a reference is kept as written, and so is
+/// an `r` or `c` that LET or LAMBDA makes a name.
 pub fn from_r1c1(src: &str, at: CellRef) -> String {
+    A1Text::of(src, at).text
+}
+
+/// Formula text typed in R1C1 as it reads in A1, with which reference
+/// stands for which: what looks at an entry as it is typed reads the A1
+/// text and points back into what was typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct A1Text {
+    pub text: String,
+    /// Each reference rewritten: where it was typed, and where it is in
+    /// `text`.
+    references: Vec<(Range<usize>, Range<usize>)>,
+}
+
+impl A1Text {
+    /// `src`, in R1C1, for a formula in `at`.
+    pub fn of(src: &str, at: CellRef) -> Self {
+        let mut references = Vec::new();
+        let text = convert(src, at, &mut references);
+        Self { text, references }
+    }
+
+    /// Where the place `at` of the A1 text was typed. Inside a reference
+    /// that is its end.
+    pub fn typed_place(&self, at: usize) -> usize {
+        place(at, self.references.iter().map(|(typed, a1)| (a1, typed)))
+    }
+
+    /// Where the place `at` of what was typed is in the A1 text.
+    pub fn a1_place(&self, at: usize) -> usize {
+        place(at, self.references.iter().map(|(typed, a1)| (typed, a1)))
+    }
+
+    /// The reference at the place `at` of what was typed, its ends
+    /// included: where it was typed, and where it is in the A1 text.
+    pub fn reference_at(&self, at: usize) -> Option<(Range<usize>, Range<usize>)> {
+        self.references
+            .iter()
+            .find(|(typed, _)| (typed.start..=typed.end).contains(&at))
+            .cloned()
+    }
+}
+
+/// The place `at` of one text in the other, given the pieces that differ.
+fn place<'a>(
+    at: usize,
+    pieces: impl Iterator<Item = (&'a Range<usize>, &'a Range<usize>)>,
+) -> usize {
+    let mut last = (0, 0);
+    for (from, to) in pieces {
+        if at <= from.start {
+            break;
+        }
+        if at < from.end {
+            return to.end;
+        }
+        last = (from.end, to.end);
+    }
+    at - last.0 + last.1
+}
+
+fn convert(src: &str, at: CellRef, references: &mut Vec<(Range<usize>, Range<usize>)>) -> String {
     let s = src.as_bytes();
+    let bound = Bound::of(src);
     let mut out = String::with_capacity(src.len() + 8);
     let mut copied = 0;
     let mut i = 0;
@@ -215,41 +431,12 @@ pub fn from_r1c1(src: &str, at: CellRef) -> String {
     while i < s.len() {
         let b = s[i];
         match b {
-            // Text, and a quoted sheet name: to the closing quote, a
-            // doubled quote being one inside.
             b'"' | b'\'' => {
-                i += 1;
-                while i < s.len() {
-                    if s[i] == b {
-                        if s.get(i + 1) == Some(&b) {
-                            i += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    i += 1;
-                }
-                i = (i + 1).min(s.len());
+                i = after_quoted(s, i);
                 inside = false;
             }
-            // A structured reference's brackets, or a book's index.
             b'[' => {
-                let mut depth = 0u32;
-                while i < s.len() {
-                    match s[i] {
-                        b'\'' => i += 1,
-                        b'[' => depth += 1,
-                        b']' => {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
-                        }
-                        _ => {}
-                    }
-                    i += 1;
-                }
-                i = (i + 1).min(s.len());
+                i = after_brackets(s, i);
                 inside = false;
             }
             _ if !inside && matches!(b.to_ascii_uppercase(), b'R' | b'C') => {
@@ -258,12 +445,19 @@ pub fn from_r1c1(src: &str, at: CellRef) -> String {
                     i += 1;
                     continue;
                 };
+                if bound.has(i, &src[i..next]) {
+                    i = next;
+                    inside = true;
+                    continue;
+                }
                 out.push_str(&src[copied..i]);
+                let start = out.len();
                 let second = (s.get(next) == Some(&b':'))
                     .then(|| end_at(s, next + 1))
                     .flatten()
-                    .filter(|(second, _)| {
-                        second.row.is_some() == first.row.is_some()
+                    .filter(|(second, end)| {
+                        !bound.has(next + 1, &src[next + 1..*end])
+                            && second.row.is_some() == first.row.is_some()
                             && second.col.is_some() == first.col.is_some()
                     });
                 write_a1(&mut out, first, at);
@@ -281,6 +475,7 @@ pub fn from_r1c1(src: &str, at: CellRef) -> String {
                     }
                     None => {}
                 }
+                references.push((i..next, start..out.len()));
                 copied = next;
                 i = next;
                 inside = false;
@@ -303,6 +498,30 @@ mod tests {
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn places_go_between_what_was_typed_and_its_a1_text() {
+        let typed = "SUM(R[-1]C:RC[1],\"R1C1\")+R1C1*2";
+        let a1 = A1Text::of(typed, at("B2"));
+        assert_eq!(a1.text, "SUM(B1:C2,\"R1C1\")+$A$1*2");
+        // Outside a reference, and at its ends, each place has its fellow.
+        for (typed_at, a1_at) in [
+            (0, 0),
+            (4, 4),
+            (16, 9),
+            (17, 10),
+            (25, 18),
+            (29, 22),
+            (31, 24),
+        ] {
+            assert_eq!(a1.a1_place(typed_at), a1_at, "{typed_at}");
+            assert_eq!(a1.typed_place(a1_at), typed_at, "{a1_at}");
+        }
+        assert_eq!(a1.a1_place(7), 9, "inside one, its end");
+        assert_eq!(a1.reference_at(4), Some((4..16, 4..9)));
+        assert_eq!(a1.reference_at(16), Some((4..16, 4..9)));
+        assert_eq!(a1.reference_at(18), None, "text is no reference");
     }
 
     #[test]
@@ -354,6 +573,36 @@ mod tests {
         assert_eq!(from_r1c1("=SUM(C:C[1],R2)", at("B2")), "=SUM(B:C,$2:$2)");
     }
 
+    /// `r` and `c` are what a LAMBDA over rows and columns calls them, in
+    /// Excel's own examples too.
+    #[test]
+    fn the_names_of_let_and_lambda_stay_names() {
+        for (a1, r1c1) in [
+            (
+                "=MAKEARRAY(2,3,LAMBDA(r,c,r*c+A1))",
+                "=MAKEARRAY(2,3,LAMBDA(r,c,r*c+R[-1]C[-1]))",
+            ),
+            ("=LET(r,A1,c,r*2,r+c)", "=LET(r,R[-1]C[-1],c,r*2,r+c)"),
+            // The formula's own row and column beside such a name.
+            (
+                "=LAMBDA(r,SUM(2:2,B:B)*r)(2)+SUM(2:2)",
+                "=LAMBDA(r,SUM(R[0],C)*r)(2)+SUM(R)",
+            ),
+            ("=LET(c,1,SUM(B:C)+c)", "=LET(c,1,SUM(C[0]:C[1])+c)"),
+            ("=LAMBDA(x,[r],IF(r,x,2:2))", "=LAMBDA(x,[r],IF(r,x,R[0]))"),
+            // What is calculated is no name.
+            ("=LET(x,2:2,SUM(x))+SUM(2:2)", "=LET(x,R,SUM(x))+SUM(R)"),
+            ("=LAMBDA(2:2)", "=LAMBDA(R)"),
+            ("=LET(r,{1,2;3,4},r)", "=LET(r,{1,2;3,4},r)"),
+            // The arguments of another formula language, and one half typed.
+            ("=LET(r;1,5;c;2;r*c)", "=LET(r;1,5;c;2;r*c)"),
+            ("=LET(r,2,r*A1", "=LET(r,2,r*R[-1]C[-1]"),
+        ] {
+            assert_eq!(to_r1c1(a1, at("B2")), r1c1, "{a1}");
+            assert_eq!(from_r1c1(r1c1, at("B2")), a1, "{r1c1}");
+        }
+    }
+
     /// Text thrown together from pieces converts without a panic, and what
     /// the parser takes comes back from R1C1 with the same meaning.
     #[test]
@@ -401,6 +650,8 @@ mod tests {
             "Sheet2!",
             "'R1 é'!",
             "SUM(",
+            "LET(",
+            "LAMBDA(r,c,",
             "{1,2}",
             "=",
         ];

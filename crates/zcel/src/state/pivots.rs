@@ -247,7 +247,7 @@ impl GridState {
                 Err(e) => {
                     // Back to where it started: later ones first.
                     for before in undo.iter().rev() {
-                        self.book.apply_inputs(before);
+                        self.book.restore_inputs(before);
                     }
                     self.book.restore_pivots(snapshot);
                     drawings.restore(&mut self.book);
@@ -434,7 +434,7 @@ impl GridState {
         let (sheet, at) = match place {
             Some(place) => place,
             None => {
-                self.add_sheet();
+                self.as_part(Self::add_sheet);
                 if self.undo.len() == undo_len {
                     return Err("A sheet for the PivotTable could not be added".to_owned());
                 }
@@ -547,7 +547,7 @@ impl GridState {
                 Ok(before) => undo.push(before),
                 Err(e) => {
                     for before in undo.iter().rev() {
-                        self.book.apply_inputs(before);
+                        self.book.restore_inputs(before);
                     }
                     self.book.restore_pivots(snapshot);
                     if at == index {
@@ -1062,7 +1062,7 @@ impl GridState {
             Some(place) => place,
             None => {
                 self.switch_sheet(from);
-                self.add_sheet();
+                self.as_part(Self::add_sheet);
                 if self.undo.len() == undo_len {
                     self.switch_sheet(shown);
                     return Err("A sheet for the PivotTable could not be added".to_owned());

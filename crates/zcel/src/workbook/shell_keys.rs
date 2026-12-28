@@ -254,7 +254,7 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_modal() || self.state.editor().is_some() {
+        if self.is_held() || self.state.editor().is_some() {
             return;
         }
         let title = self.title_bar_height() > 0.;

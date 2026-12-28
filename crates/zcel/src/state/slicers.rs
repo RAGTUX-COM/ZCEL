@@ -429,7 +429,7 @@ impl GridState {
             Ok(which) => which,
             Err(e) => {
                 for before in undo.iter().rev() {
-                    self.book.apply_inputs(before);
+                    self.book.restore_inputs(before);
                 }
                 self.book.restore_pivots(pivots);
                 drawings.restore(&mut self.book);

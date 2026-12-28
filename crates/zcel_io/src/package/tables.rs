@@ -13,9 +13,9 @@ use zip::ZipArchive;
 
 use super::{
     CONTENT_TYPES, Child, Doc, Rels, STYLES, STYLES_ORDER, Tag, Types, WORKBOOK, WORKBOOK_RELS,
-    WORKSHEET_ORDER, Zip, bytes_of, children, entry_names, escape, filter_column_xml, fresh_part,
-    local, malformed, merge_children, parse_part, rels_part, required, resolve, rewrite_zip,
-    sheet_entries, split_element, text, zip_error,
+    WORKSHEET_ORDER, Zip, bytes_of, children, entry_names, escape, filter_xml, fresh_part, local,
+    malformed, merge_children, parse_part, rels_part, required, resolve, rewrite_zip,
+    sheet_entries, sort_xml, split_element, text, zip_error,
 };
 use crate::Error;
 
@@ -134,40 +134,9 @@ pub(super) fn render(table: &Table, dxfs: &mut Vec<String>) -> String {
     }
     out.push('>');
     if let Some(f) = t.filter.as_ref().filter(|_| t.header_rows > 0) {
-        let mut columns = String::new();
-        for (col, c) in &f.columns {
-            if let Some(inner) = filter_column_xml(c, dxfs) {
-                columns.push_str(&format!(
-                    r#"<filterColumn colId="{}">{inner}</filterColumn>"#,
-                    col - f.range.start.col
-                ));
-            }
-        }
-        if columns.is_empty() {
-            out.push_str(&format!(r#"<autoFilter ref="{}"/>"#, f.range));
-        } else {
-            out.push_str(&format!(
-                r#"<autoFilter ref="{}">{columns}</autoFilter>"#,
-                f.range
-            ));
-        }
+        out.push_str(&filter_xml(f, false, dxfs));
         if let Some(sort) = &f.sort_state {
-            let conditions: String = sort
-                .keys
-                .iter()
-                .map(|(range, descending)| {
-                    let d = if *descending {
-                        r#" descending="1""#
-                    } else {
-                        ""
-                    };
-                    format!(r#"<sortCondition{d} ref="{range}"/>"#)
-                })
-                .collect();
-            out.push_str(&format!(
-                r#"<sortState ref="{}">{conditions}</sortState>"#,
-                sort.range
-            ));
+            out.push_str(&sort_xml(sort, dxfs));
         }
     }
     out.push_str(&format!(r#"<tableColumns count="{}">"#, t.columns.len()));

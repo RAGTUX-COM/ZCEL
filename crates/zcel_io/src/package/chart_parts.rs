@@ -1003,6 +1003,7 @@ fn plot_area(
 /// A whole chart part for `chart`, on `sheet` of `book`; `None` if none
 /// of its plots is of a kind zcel can write.
 pub(crate) fn part(chart: &Chart, book: &Book, sheet: SheetId) -> Option<String> {
+    let _once = crate::charts::ReadOnce::new();
     let xml = part_alone(chart, book, sheet)?;
     let xml = pivot::dressed(&xml, chart, book).unwrap_or(xml);
     let xml = formatted(&xml, chart).unwrap_or(xml);
@@ -1600,6 +1601,7 @@ pub(crate) fn saved(
     sheet: SheetId,
     beside: (u32, Option<u32>),
 ) -> Option<String> {
+    let _once = crate::charts::ReadOnce::new();
     let new = match chart.origin.part() {
         Some(from) => patched(&from.xml, chart, book, sheet, from.palette, from.style)
             .unwrap_or_else(|| from.xml.clone()),
@@ -1821,12 +1823,14 @@ fn reconciled(
             legend_changed,
             !same_plots,
         )?;
+        // Read only when it is another: a part with a label for each of
+        // very many points is long.
+        now = crate::charts::read_like(&out, chart)?;
+        now.palette = chart.palette;
     }
     // Labels, trendlines and error bars the chart was given with a new
     // kind (or before it was first written) go on the plots written.
-    let mut now = crate::charts::read_like(&out, chart)?;
     if !same_plots || !details::same(&now, chart) {
-        now.palette = chart.palette;
         let placed = placed(chart, &out);
         let data = Data {
             chart: &placed,

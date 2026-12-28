@@ -11,13 +11,13 @@ use super::super::super::xml::{Item, Node, Pull};
 use super::super::drawings::picture_type;
 use super::rules::{address, local, part as child};
 use super::shapes::{self, Around};
-use super::{Sheet, Writer, chart, inches, xml_text};
+use super::{Sheet, Writer, inches, xml_text};
 
 /// What goes into the file beside the sheets.
 #[derive(Default)]
 pub(super) struct Objects {
-    /// The `content.xml` of each chart.
-    pub charts: Vec<String>,
+    /// The `content.xml` and the `styles.xml` of each chart.
+    pub charts: Vec<(String, String)>,
     /// Pictures: the part they are and the name they get.
     pub pictures: Vec<(String, String)>,
     /// Pictures that are no part, as patterns become: the name and what is
@@ -71,6 +71,22 @@ impl Objects {
         self.made.push((file.clone(), raster.png()?));
         self.patterns.insert(key, file.clone());
         Some(file)
+    }
+
+    /// Adds a chart with the pictures it has in its own folder, and says
+    /// its number.
+    pub(super) fn add_chart(&mut self, content: String, styles: String, own: Self) -> usize {
+        self.charts.push((content, styles));
+        let number = self.charts.len();
+        let inside = |name: String| format!("Object {number}/{name}");
+        let pictures = own.pictures.into_iter();
+        self.pictures
+            .extend(pictures.map(|(source, name)| (source, inside(name))));
+        let made = own.made.into_iter();
+        self.made
+            .extend(made.map(|(name, data)| (inside(name), data)));
+        self.sizes.extend(own.sizes);
+        number
     }
 
     pub(super) fn picture(&mut self, source: &str) -> Option<String> {
@@ -435,25 +451,13 @@ impl Writer<'_> {
                     .and_then(|d| child(d, "chart"))
                     .and_then(|c| targets.get(c.get("r:id")?))
                     .filter(|l| l.kind == "chart");
-                let chart = target
-                    .and_then(|l| part(self.archive, &l.target))
-                    .and_then(|c| {
-                        chart::document(&c, &self.styles.theme(), size, &|f| self.named(f))
-                    });
-                let Some((xml, less)) = chart else {
+                let Some(number) = target.and_then(|l| self.chart(&l.target, size)) else {
                     self.lost.add("some charts and diagrams");
                     return None;
                 };
-                if less {
-                    self.lost.add("some of what charts show");
-                }
-                self.objects.charts.push(xml);
                 Some(format!(
                     "<draw:object{}{SHOWN}",
-                    attr(
-                        "xlink:href",
-                        format!("Object {}/", self.objects.charts.len())
-                    )
+                    attr("xlink:href", format!("Object {number}/"))
                 ))
             }
             // The newest charts and slicers, the last said by their parts.

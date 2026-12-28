@@ -129,8 +129,8 @@ fn differences(name: &str) -> Vec<String> {
         // Two rows as high as their text, which Excel measured again as it
         // made the twin.
         for (_, xml) in &mut theirs {
-            for height in ["29.25", "58.5"] {
-                *xml = xml.replace(&format!(r#" ht="{height}" customHeight="1""#), "");
+            for height in ["29.15", "58.3"] {
+                *xml = xml.replace(&format!(r#" ht="{height}""#), "");
             }
         }
     }
@@ -236,8 +236,8 @@ fn as_newer_ones(parts: &mut Vec<(String, String)>) {
         if part == "xl/sharedStrings.xml" {
             *xml = xml.replace(r#"<color theme="1"/>"#, "");
         }
-        for height in ["29.25", "58.5", "30.75", "33.75"] {
-            *xml = xml.replace(&format!(r#" ht="{height}" customHeight="1""#), "");
+        for height in ["29.15", "58.3", "30.45", "33.45"] {
+            *xml = xml.replace(&format!(r#" ht="{height}""#), "");
         }
     }
 }

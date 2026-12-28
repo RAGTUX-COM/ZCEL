@@ -169,3 +169,25 @@ fn widths_come_back_from_xlsb_and_ods() {
         assert!((now - was).abs() < 0.08, "{col}: {now} and not {was}");
     }
 }
+
+/// The other columns are as wide as the file says of one nobody sized: on
+/// a scaled screen that is not quite the width at 100%. Columns of any
+/// other width, as some programs write them, say nothing of the rest.
+#[test]
+fn a_column_newly_styled_is_as_wide_as_those_nobody_sized() {
+    let dir = tempfile::tempdir().unwrap();
+    for (width, usual) in [("9.23046875", "9.23046875"), ("30", "9.140625")] {
+        let one = format!(r#"<col min="1" max="1" width="{width}"/>"#);
+        let mut book = zcel_io::load(&made(dir.path(), "", &one)).unwrap().book;
+        let sheet = book.first_sheet();
+        let bold = CellStyle {
+            bold: true,
+            ..CellStyle::default()
+        };
+        book.set_col_style(sheet, 2, Some(bold));
+        let path = dir.path().join("styled.xlsx");
+        zcel_io::save(&book, sheet, &path).unwrap();
+        let styled = cols(&path).pop().unwrap();
+        assert!(styled.contains(&format!("width=\"{usual}\"")), "{styled:?}");
+    }
+}

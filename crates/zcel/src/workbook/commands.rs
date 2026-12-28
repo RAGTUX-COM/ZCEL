@@ -6,8 +6,6 @@
 //! does to the book is in `state/` (`styling.rs`, `sizes.rs`, `notes.rs`,
 //! `print.rs`).
 
-use std::borrow::Cow;
-
 use gpui::{
     Action, Context, Div, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
     actions, div, prelude::*,
@@ -19,6 +17,7 @@ use super::dialog_field::column;
 use super::document::Notice;
 use super::forms::Form;
 use super::{Cancel, Confirm, Workbook, controls, dialog, widgets};
+use crate::state::Again;
 
 actions!(
     zcel,
@@ -334,6 +333,23 @@ pub(super) struct MoveOrCopyDialog {
     copy: bool,
 }
 
+/// Fits the columns selected to the cells selected in them.
+pub(super) fn fit_columns(s: &mut crate::state::GridState, window: &Window) {
+    let steps = s.steps_made();
+    s.fit_selected_cols(|s, at| {
+        let text = if s.show_formulas() {
+            s.formula_in_cell(at)
+        } else {
+            s.display(at)
+        }?;
+        let width = super::text_width(window, &text).ceil();
+        Some(width + crate::state::CELL_CHROME + 1.)
+    });
+    if s.steps_made() != steps {
+        s.can_be_repeated(Again::FitColumns);
+    }
+}
+
 impl Workbook {
     /// The handlers of this file's commands.
     pub(super) fn command_actions(root: Div, cx: &mut Context<Self>) -> Div {
@@ -342,17 +358,7 @@ impl Workbook {
             this.update(cx, |s| s.toggle_rotation(rotation));
         }))
         .on_action(cx.listener(|this, _: &AutoFitColumnWidth, window, cx| {
-            this.update(cx, |s| {
-                s.fit_selected_cols(|s, at| {
-                    let text = if s.show_formulas() {
-                        s.input(at).map(Cow::into_owned)
-                    } else {
-                        s.display(at)
-                    }?;
-                    let width = super::text_width(window, &text).ceil();
-                    Some(width + crate::state::CELL_CHROME + 1.)
-                });
-            });
+            this.update(cx, |s| fit_columns(s, window));
         }))
         .on_action(cx.listener(|this, _: &AutoFitRowHeight, _, cx| {
             this.update(cx, crate::state::GridState::fit_selected_rows);

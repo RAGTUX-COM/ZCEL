@@ -70,24 +70,25 @@ impl Book {
     }
 
     /// What puts a cell's constant in another cell where its text does
-    /// not: text in runs of their own fonts, a picture, and a number with
-    /// more digits than typing keeps.
+    /// not: text in runs of their own fonts, a picture, a number with
+    /// more digits than typing keeps, and text that takes an apostrophe to
+    /// type and was not typed after one.
     pub fn untyped_input(&self, sheet: SheetId, at: CellRef) -> Option<CellInput> {
         let cell = self.cell(Addr { sheet, at })?;
         match &cell.content {
-            Content::Rich(r) => Some(CellInput::Rich(r.text.clone())),
+            Content::Rich(_) => Some(cell.to_input()),
             Content::Value(CellValue::Picture(p)) => Some(CellInput::Picture(p.clone())),
-            Content::Value(CellValue::Number(_)) => match cell.to_input() {
-                number @ CellInput::Number { .. } => Some(number),
-                _ => None,
+            Content::Value(CellValue::Number(_) | CellValue::Text(_)) => match cell.to_input() {
+                CellInput::Typed(_) => None,
+                input => Some(input),
             },
             _ => None,
         }
     }
 
     /// What puts the value a cell shows in another cell where typing it
-    /// does not: a picture, and a number with more digits than typing
-    /// keeps.
+    /// does not: a picture, a number with more digits than typing keeps,
+    /// and text that takes an apostrophe to type and has none.
     pub fn untyped_value(&self, sheet: SheetId, at: CellRef) -> Option<CellInput> {
         if let Some(picture) = self.cell_picture(sheet, at) {
             return Some(CellInput::Picture(picture.clone()));
@@ -99,6 +100,11 @@ impl Book {
                     format: None,
                 })
             }
+            CellValue::Text(_) if self.is_quoted(sheet, at) => None,
+            CellValue::Text(text) => match CellInput::text(text) {
+                CellInput::Typed(_) => None,
+                input => Some(input),
+            },
             _ => None,
         }
     }

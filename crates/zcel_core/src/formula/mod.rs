@@ -24,6 +24,8 @@ pub use editing::{
     CallContext, RefSpan, call_context, function_names, name_prefix_at, reference_spans, signature,
     toggle_absolute,
 };
+#[cfg(test)]
+pub(crate) use eval::METER_SLICE;
 
 pub use arguments::{ArgumentKind, CallText, call_text, call_to_edit};
 pub use catalog::{Category, FunctionInfo, function_info, functions};
@@ -45,9 +47,9 @@ pub use eval::{
     evaluate_copy, pivot_data_at, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,
 };
 pub(crate) use eval::{
-    EqualCounts, Given, Laid, ListCriteria, MAX_NAME_DEPTH, Room, STACK, Spent, call_function,
-    evaluate_areas, is_out, list_headings, spend, text_as_number, wildcard_span, with_stack,
-    within,
+    EqualCounts, Given, Laid, ListCriteria, MAX_NAME_DEPTH, Room, STACK, Spent, alone,
+    call_function, evaluate_areas, is_out, list_headings, spend, text_as_number, wildcard_span,
+    with_stack, within,
 };
 pub use parse::{
     FormulaError, SheetLookup, adjust_references, adjust_series_references, canonical, eta_to_file,
@@ -56,9 +58,10 @@ pub use parse::{
     parse_spanned, parse_with, qualify_references, quote_sheet_name, relative_offsets,
     rename_sheet_references, shift_cells_references, shift_references, shift_references_checked,
     shift_references_wrapping, spill_refs_from_file, spill_refs_to_file, transpose_references,
+    without_implicit,
 };
 pub(crate) use parse::{follow_lines, looks_like_reference, replace_names};
-pub use r1c1::{RefStyle, from_r1c1, to_r1c1};
+pub use r1c1::{A1Text, RefStyle, from_r1c1, to_r1c1};
 pub(crate) use reference_arguments::check_references;
 pub(crate) use relative::RelativeFormula;
 

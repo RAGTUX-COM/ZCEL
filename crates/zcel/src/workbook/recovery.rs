@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{App, Context, Window};
 use zcel_core::{Book, SheetId};
-use zcel_io::SaveOptions;
+use zcel_io::{SaveOptions, Stamp};
 
 use super::document::Notice;
 use super::templates::{Source, prepare};
@@ -84,6 +84,26 @@ fn meta_path(copy: &Path) -> PathBuf {
 /// a line. There is none for a copy that lacks nothing.
 fn lacks_path(copy: &Path) -> PathBuf {
     copy.with_extension("lacks")
+}
+
+/// The sidecar saying which state of the original file the changes in a
+/// recovery copy were made to: somebody may write that file before the
+/// changes are opened again.
+fn seen_path(copy: &Path) -> PathBuf {
+    copy.with_extension("seen")
+}
+
+fn note_seen(copy: &Path, seen: Option<Stamp>) {
+    let path = seen_path(copy);
+    let _ = match seen {
+        Some(seen) => std::fs::write(path, seen.to_line()),
+        None => std::fs::remove_file(path),
+    };
+}
+
+/// The state of the original file [`note_seen`] wrote down for `copy`.
+pub(super) fn seen_of(copy: &Path) -> Option<Stamp> {
+    Stamp::from_line(&std::fs::read_to_string(seen_path(copy)).ok()?)
 }
 
 /// Most things a copy lacks that are written down.
@@ -162,6 +182,7 @@ fn remove(copy: &Path) {
     let _ = std::fs::remove_file(copy.with_extension("xlsx"));
     let _ = std::fs::remove_file(meta_path(copy));
     let _ = std::fs::remove_file(lacks_path(copy));
+    let _ = std::fs::remove_file(seen_path(copy));
 }
 
 /// A window's unsaved changes as it last drew them, for a crash to
@@ -171,6 +192,8 @@ pub(super) struct AtRisk {
     book: Book,
     sheet: SheetId,
     source: Option<Source>,
+    /// That file as the window read or saved it last.
+    seen: Option<Stamp>,
     copy: PathBuf,
     /// The copy is encrypted as the workbook is.
     options: SaveOptions,
@@ -246,6 +269,20 @@ fn meta_of(source: Option<&Source>) -> String {
         .map_or_else(String::new, |p| p.display().to_string())
 }
 
+/// Makes the file for `book` at `path` over what its recovery copy at `copy`
+/// holds, as when the file it came from is gone, with what the copy lacks.
+pub(super) fn prepare_over(
+    book: &Book,
+    sheet: SheetId,
+    path: &Path,
+    copy: &Path,
+    options: SaveOptions,
+) -> Option<(zcel_io::Prepared, Vec<String>)> {
+    let before = Source::Package(std::sync::Arc::new(std::fs::read(copy).ok()?));
+    let made = prepare(book, sheet, path, Some(&before), options).ok()?;
+    (!made.without_source()).then(|| (made, lacks_of(copy)))
+}
+
 /// Writes a recovery copy, under the password of a workbook that has one:
 /// what is encrypted is nowhere on the disk as plain cells. When the file
 /// the workbook came from opens with none of its passwords, the copy holds
@@ -270,10 +307,9 @@ fn write_copy(
         && matches!(source, Some(Source::File(_)));
     let made = made.ok().filter(|file| !file.without_source());
     let made = made.or_else(|| {
-        let before = Source::Package(std::sync::Arc::new(std::fs::read(copy).ok()?));
-        let made = prepare(book, sheet, copy, Some(&before), options.clone()).ok()?;
-        lacks = lacks_of(copy);
-        (!made.without_source()).then_some(made)
+        let (made, before) = prepare_over(book, sheet, copy, copy, options.clone())?;
+        lacks = before;
+        Some(made)
     });
     let file = match made {
         Some(file) => {
@@ -316,6 +352,7 @@ fn write_at_risk<'a>(windows: impl IntoIterator<Item = &'a AtRisk>) {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = std::fs::write(meta_path(&w.copy), meta_of(w.source.as_ref()));
+        note_seen(&w.copy, w.seen);
         let options = w.options.clone();
         write_copy(&w.book, w.sheet, &w.copy, w.source.as_ref(), options);
     }
@@ -371,6 +408,7 @@ impl Workbook {
         let book = self.state.book.clone();
         let sheet = self.state.sheet();
         let source = self.save_source();
+        let seen = self.file_seen;
         let options = self.keys.recovery_options();
         let revision = self.state.revision();
         self.autosaved_revision = revision;
@@ -385,6 +423,7 @@ impl Workbook {
                 }
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::fs::write(meta_path(&copy), meta_of(source.as_ref()));
+                note_seen(&copy, seen);
                 write_copy(&book, sheet, &copy, source.as_ref(), options);
                 // Saved or given up while it was written: nothing would
                 // remove it any more, and the next launch would open it.
@@ -464,6 +503,7 @@ impl Workbook {
                 book: self.state.book.clone(),
                 sheet: self.state.sheet(),
                 source: self.save_source(),
+                seen: self.file_seen,
                 copy,
                 options: self.keys.recovery_options(),
             },
@@ -552,6 +592,7 @@ mod tests {
             book,
             sheet,
             source: Some(Source::File(source.clone())),
+            seen: None,
             copy: copy.clone(),
             options: SaveOptions::default(),
         };

@@ -7,7 +7,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use zcel_core::chart::{Chart, Fade, FormatEdit, Ink, Mark, Part, SeriesPart, Source, layout};
+use zcel_core::chart::{
+    Chart, ChartElement, Fade, FormatEdit, Ink, LabelChoice, Mark, Part, SeriesPart, Source, layout,
+};
 use zcel_core::shape::color::ShapeColor;
 use zcel_core::shape::{Gradient, GradientWay};
 use zcel_core::{Book, DrawingId, DrawingKind, SheetId};
@@ -201,6 +203,40 @@ fn a_look_given_to_the_labels_reaches_one_with_its_own() {
 }
 
 #[test]
+fn a_label_with_its_own_look_keeps_it_among_callouts() {
+    let bold = |c: &mut Chart| {
+        let mut labels = c.plots[0].series[0].labels().cloned().unwrap_or_default();
+        labels.value = true;
+        c.plots[0].series[0].set_labels(Some(labels));
+        let one = Part::DataLabel {
+            series: 0,
+            point: 1,
+        };
+        set(one, FormatEdit::Bold(true))(c);
+    };
+    let call = |c: &mut Chart| {
+        let callout = ChartElement::DataLabels(Some(LabelChoice::Callout));
+        assert!(c.pick_element(callout));
+    };
+    // As in Excel, it stays without a box. `saved` holds that it is drawn
+    // before a save as after it.
+    let both = |c: &mut Chart| {
+        bold(c);
+        call(c);
+    };
+    for steps in [&[&both as Change<'_>][..], &[&bold, &call]] {
+        let xml = saved(BARS, steps);
+        assert!(xml.contains("wedgeRectCallout"), "{xml}");
+        let one = &xml[xml.find("<c:dLbl>").unwrap()..xml.find("</c:dLbl>").unwrap()];
+        assert!(
+            one.contains("<c:spPr><a:noFill/><a:ln><a:noFill/>"),
+            "{one}"
+        );
+        assert!(one.contains(r#" b="1""#), "{one}");
+    }
+}
+
+#[test]
 fn an_automatic_fill_takes_the_place_of_any_other() {
     let automatic = |c: &mut Chart| assert!(c.fill_automatically(0));
     for (name, part) in [(BARS, SERIES), (PIE, POINT)] {
@@ -285,5 +321,8 @@ fn labels_from_cells_are_of_the_points_the_cells_have() {
         let xml = saved(BARS, &[change]);
         assert_eq!(xml.matches("<c:dLbl>").count(), 3);
         assert_eq!(xml.matches(r#"type="CELLRANGE""#).count(), 3);
+        // Excel refuses a workbook with a cache of no cells for them.
+        let ext = &xml[xml.find("<c15:datalabelsRange>").unwrap()..];
+        assert!(!ext.contains(r#"<c:ptCount val="0"/>"#), "{ext}");
     }
 }

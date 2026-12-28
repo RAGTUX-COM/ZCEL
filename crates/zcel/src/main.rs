@@ -57,7 +57,7 @@ fn main() {
         let _ = urls_tx.send(urls);
     });
     app.run(move |cx: &mut App| {
-        cx.bind_keys(workbook::key_bindings());
+        workbook::bind_keys(cx);
         workbook::draw_prompts(cx);
         cx.set_menus(workbook::menus());
         // A launch to open documents (a double-click in Finder, `open -a

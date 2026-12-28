@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use zcel_core::{
-    Axis, Book, CellRange, CellRef, FilterScope, FilterSnapshot, MAX_ROWS, SheetId, StylePatch,
-    Table, TableError, TableStyleDef, TableStyleInfo, TotalsCell, TotalsFunction,
+    Axis, Book, CellInput, CellRange, CellRef, FilterScope, FilterSnapshot, MAX_ROWS, SheetId,
+    StylePatch, Table, TableError, TableStyleDef, TableStyleInfo, TotalsCell, TotalsFunction,
 };
 
 use super::data::DataStep;
@@ -152,7 +152,17 @@ impl GridState {
         let before = self.tables_undo();
         let previous = layers.then(|| FormatLayers::capture(&self.book, self.sheet));
         let edits = f(&mut self.book, self.sheet).map_err(|e| e.message())?;
-        let inverse = self.book.apply(&edits);
+        let edits: Vec<(SheetId, CellRef, CellInput)> = edits
+            .into_iter()
+            .map(|(sheet, at, input)| {
+                let input = match input.starts_with('=') {
+                    true => self.book.rewritten_input(sheet, at, input),
+                    false => CellInput::made(input),
+                };
+                (sheet, at, input)
+            })
+            .collect();
+        let inverse = self.book.apply_inputs(&edits);
         self.revision += 1;
         self.clip = None;
         self.origin = self.clamp_origin(self.origin);
@@ -220,7 +230,7 @@ impl GridState {
             let (anchor, extent, active) = (self.anchor, self.extent, self.active);
             self.select_alone(range.start);
             self.select(CellRef::new(range.start.row, range.end.col), true);
-            let shifted = self.shift_cells(true, Axis::Rows);
+            let shifted = self.as_part(|s| s.shift_cells(true, Axis::Rows));
             (self.anchor, self.extent, self.active) = (anchor, extent, active);
             shifted.map_err(|_| "The cells can't move down to make room for headers")?;
             range.end.row += 1;
@@ -830,8 +840,12 @@ impl GridState {
         if self.book.replace_table(&name, table).is_err() {
             return;
         }
-        let edits: Vec<_> = inputs.into_iter().map(|(c, i)| (sheet, c, i)).collect();
-        let edits = self.book.apply(&edits);
+        // Nobody typed the apostrophe of a heading made text.
+        let edits: Vec<_> = inputs
+            .into_iter()
+            .map(|(c, i)| (sheet, c, CellInput::made(i)))
+            .collect();
+        let edits = self.book.apply_inputs(&edits);
         self.revision += 1;
         self.push_change(Change {
             edits,
@@ -986,6 +1000,22 @@ mod tests {
         assert!(!s.is_row_hidden(2));
     }
 
+    /// A heading given a number to tell it from another is text; the
+    /// apostrophe that keeps it so is not shown, as nobody typed it.
+    #[test]
+    fn a_heading_made_text_shows_no_apostrophe() {
+        let mut s = table_with(&[]);
+        enter(&mut s, "C2", "2024");
+        enter(&mut s, "D2", "2024");
+        assert_eq!(table_range(&s, "Table1"), range("B2", "D5"));
+        let value = s.value(at("D2")).cloned();
+        assert_eq!(value, Some(zcel_core::CellValue::Text("20242".into())));
+        assert_eq!(s.input(at("D2")).as_deref(), Some("20242"));
+        s.undo();
+        let value = s.value(at("D2")).cloned();
+        assert_eq!(value, Some(zcel_core::CellValue::Number(2024.)));
+    }
+
     #[test]
     fn typing_under_a_table_grows_it_and_undo_shrinks_it() {
         let mut s = list();
@@ -1083,6 +1113,45 @@ mod tests {
         assert_eq!(s.display(at("E2")).as_deref(), Some("3"));
         s.undo();
         assert_eq!(s.input(at("E2")).as_deref(), Some("=ROWS(Table1[Score])"));
+    }
+
+    /// A formula entered with Ctrl+Shift+Enter that reads a table stays so
+    /// when the table takes another name or becomes a range, and at undo.
+    #[test]
+    fn array_formulas_reading_a_table_stay_entered_over_their_cells() {
+        for rename in [true, false] {
+            let mut s = list();
+            s.insert_table(range("B2", "C5"), true).unwrap();
+            let sheet = s.sheet();
+            let block = range("E2", "E4");
+            let edits = [(
+                sheet,
+                at("E2"),
+                CellInput::Array {
+                    formula: "=Table1[Score]*2".to_owned(),
+                    rows: 3,
+                    cols: 1,
+                },
+            )];
+            s.book.apply_inputs(&edits);
+            assert_eq!(s.book.fixed_array(sheet, at("E3")), Some(block));
+            s.select(at("B3"), false);
+            if rename {
+                s.rename_table("Scores").unwrap();
+                assert_eq!(s.input(at("E2")).as_deref(), Some("=Scores[Score]*2"));
+            } else {
+                s.convert_table_to_range().unwrap();
+                let input = s.input(at("E2")).unwrap().into_owned();
+                assert!(!input.contains("Table1"), "{input}");
+            }
+            assert_eq!(s.book.fixed_array(sheet, at("E3")), Some(block), "{rename}");
+            assert_eq!(s.display(at("E3")).as_deref(), Some("18"));
+            s.undo();
+            assert_eq!(s.book.fixed_array(sheet, at("E3")), Some(block), "{rename}");
+            assert_eq!(s.input(at("E2")).as_deref(), Some("=Table1[Score]*2"));
+            s.redo();
+            assert_eq!(s.book.fixed_array(sheet, at("E3")), Some(block), "{rename}");
+        }
     }
 
     /// Names and scores in B2:C5 with `extra` cells written first, made a

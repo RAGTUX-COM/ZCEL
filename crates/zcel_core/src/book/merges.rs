@@ -8,7 +8,7 @@ use std::fmt;
 
 use super::sort::SortError;
 use super::{Book, Grid, area};
-use crate::{CellRange, CellRef, LineEdit, SheetId};
+use crate::{CellInput, CellRange, CellRef, LineEdit, SheetId};
 
 /// Merges larger than this are refused (and skipped when loading): a few
 /// whole columns, enough for any heading.
@@ -165,7 +165,7 @@ impl Book {
         sheet: SheetId,
         range: CellRange,
         across: bool,
-    ) -> (Vec<(SheetId, CellRef, String)>, usize) {
+    ) -> (Vec<(SheetId, CellRef, CellInput)>, usize) {
         let mut edits = Vec::new();
         let mut discarded = 0;
         let inputs = self.inputs_in(sheet, range);
@@ -185,10 +185,14 @@ impl Book {
                 range.start
             };
             if *first != anchor {
-                edits.push((sheet, *first, String::new()));
-                edits.push((sheet, anchor, input.to_string()));
+                let input = match self.untyped_input(sheet, *first) {
+                    Some(input) => input,
+                    None => input.as_ref().into(),
+                };
+                edits.push((sheet, *first, "".into()));
+                edits.push((sheet, anchor, input));
             }
-            edits.extend(rest.iter().map(|(at, _)| (sheet, *at, String::new())));
+            edits.extend(rest.iter().map(|(at, _)| (sheet, *at, "".into())));
             discarded += rest.len();
         }
         (edits, discarded)
@@ -311,7 +315,7 @@ mod tests {
         }
         let (edits, discarded) = book.merge_edits(S, range("A1:B2"), false);
         assert_eq!(discarded, 2);
-        let previous = book.apply(&edits);
+        let previous = book.apply_inputs(&edits);
         assert_eq!(book.inputs_in(S, range("A1:C5")).len(), 2);
         assert_eq!(book.input(S, at("A1")).as_deref(), Some("a"));
         book.apply_inputs(&previous);
@@ -321,7 +325,7 @@ mod tests {
         book.set_input(S, at("A1"), "").unwrap();
         let (edits, discarded) = book.merge_edits(S, range("A1:B2"), false);
         assert_eq!(discarded, 1);
-        book.apply(&edits);
+        book.apply_inputs(&edits);
         assert_eq!(book.input(S, at("A1")).as_deref(), Some("b"));
         assert_eq!(book.input(S, at("B1")), None);
         assert_eq!(book.input(S, at("A2")), None);
@@ -333,7 +337,7 @@ mod tests {
         }
         let (edits, discarded) = book.merge_edits(S, range("A3:C4"), true);
         assert_eq!(discarded, 1);
-        book.apply(&edits);
+        book.apply_inputs(&edits);
         let kept = book.inputs_in(S, range("A3:C4"));
         let kept: Vec<(CellRef, &str)> = kept.iter().map(|(at, i)| (*at, &**i)).collect();
         assert_eq!(kept, [(at("A3"), "x"), (at("A4"), "z")]);
@@ -346,7 +350,7 @@ mod tests {
             book.set_input(S, at(cell), input).unwrap();
         }
         let (edits, _) = book.merge_edits(S, range("A1:B1"), false);
-        book.apply(&edits);
+        book.apply_inputs(&edits);
         book.merge(S, range("A1:B1")).unwrap();
         assert_eq!(book.get(S, at("C1")), Some(&CellValue::Number(1.)));
         assert_eq!(book.get(S, at("D1")), Some(&CellValue::Number(0.)));

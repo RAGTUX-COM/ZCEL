@@ -1193,22 +1193,22 @@ pub fn implicit_to_file(src: &str) -> String {
     };
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
-    let mut i = 0;
-    while i < tokens.len() {
-        let (Token::At, start, end) = &tokens[i] else {
-            i += 1;
-            continue;
-        };
-        let Some(last) = operand_end(&tokens, i + 1) else {
-            i += 1;
-            continue;
-        };
-        out.push_str(&src[copied..*start]);
-        out.push_str("SINGLE(");
-        out.push_str(&src[*end..tokens[last].2]);
-        out.push(')');
-        copied = tokens[last].2;
-        i = last + 1;
+    // The last tokens of the operands `i` is in, the innermost's last.
+    let mut ends: Vec<usize> = Vec::new();
+    for (i, (token, start, end)) in tokens.iter().enumerate() {
+        if *token == Token::At
+            && let Some(last) = operand_end(&tokens, i + 1)
+        {
+            out.push_str(&src[copied..*start]);
+            out.push_str("SINGLE(");
+            copied = *end;
+            ends.push(last);
+        }
+        while ends.pop_if(|last| *last == i).is_some() {
+            out.push_str(&src[copied..*end]);
+            out.push(')');
+            copied = *end;
+        }
     }
     out.push_str(&src[copied..]);
     out
@@ -1224,26 +1224,64 @@ pub fn implicit_from_file(src: &str) -> String {
     };
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
-    let mut i = 0;
-    while i < tokens.len() {
-        let single = matches!(&tokens[i].0, Token::Ident(n) if n.eq_ignore_ascii_case("SINGLE"))
-            && tokens.get(i + 1).map(|t| &t.0) == Some(&Token::LParen);
-        let operand = single
-            .then(|| operand_end(&tokens, i + 2))
-            .flatten()
-            .filter(|last| tokens.get(last + 1).map(|t| &t.0) == Some(&Token::RParen));
-        let Some(last) = operand else {
-            i += 1;
+    // The brackets that close the calls `i` is in.
+    let mut closing: Vec<usize> = Vec::new();
+    for (i, (token, start, end)) in tokens.iter().enumerate() {
+        if closing.pop_if(|at| *at == i).is_some() {
+            out.push_str(&src[copied..*start]);
+            copied = *end;
             continue;
-        };
-        out.push_str(&src[copied..tokens[i].1]);
-        out.push('@');
-        out.push_str(&src[tokens[i + 2].1..tokens[last].2]);
-        copied = tokens[last + 1].2;
-        i = last + 2;
+        }
+        let single = matches!(token, Token::Ident(n) if n.eq_ignore_ascii_case("SINGLE"))
+            && tokens.get(i + 1).map(|t| &t.0) == Some(&Token::LParen);
+        if single
+            && let Some(last) = operand_end(&tokens, i + 2)
+            && tokens.get(last + 1).map(|t| &t.0) == Some(&Token::RParen)
+        {
+            out.push_str(&src[copied..*start]);
+            out.push('@');
+            copied = tokens[i + 2].1;
+            closing.push(last + 1);
+        }
     }
     out.push_str(&src[copied..]);
     out
+}
+
+/// What a formula with `@` may have been before dynamic arrays, when none
+/// was written: its text without them, and without the brackets some of
+/// them stand before.
+pub fn without_implicit(src: &str) -> Vec<String> {
+    let Ok(tokens) = tokenize(src) else {
+        return Vec::new();
+    };
+    if !tokens.iter().any(|t| t.0 == Token::At) {
+        return Vec::new();
+    }
+    let without = |brackets: bool| {
+        let mut out = String::with_capacity(src.len());
+        let mut copied = 0;
+        let mut closing: Vec<usize> = Vec::new();
+        for (i, (token, start, end)) in tokens.iter().enumerate() {
+            let opens = brackets && i > 0 && tokens[i - 1].0 == Token::At;
+            let drop = if opens
+                && *token == Token::LParen
+                && let Some(last) = operand_end(&tokens, i)
+            {
+                closing.push(last);
+                true
+            } else {
+                *token == Token::At || closing.pop_if(|at| *at == i).is_some()
+            };
+            if drop {
+                out.push_str(&src[copied..*start]);
+                copied = *end;
+            }
+        }
+        out.push_str(&src[copied..]);
+        out
+    };
+    vec![without(false), without(true)]
 }
 
 /// Every parameter LET and LAMBDA name, with the token indexes the call
@@ -1358,15 +1396,20 @@ pub fn eta_to_file(src: &str) -> String {
     let Ok(tokens) = tokenize(src) else {
         return src.to_owned();
     };
+    let (params, _) = bound_params(&tokens);
     let mut out = String::with_capacity(src.len());
     let mut copied = 0;
     for (i, (token, start, _)) in tokens.iter().enumerate() {
         let Token::Ident(name) = token else {
             continue;
         };
+        // A parameter may be named as a function is, `n` or `t`.
+        let bound = params
+            .iter()
+            .any(|(p, from, to)| p.eq_ignore_ascii_case(name) && i > *from && i < *to);
         let upper = name.to_ascii_uppercase();
         let function =
-            functions::is_function(&upper) && !matches!(upper.as_str(), "TRUE" | "FALSE");
+            !bound && functions::is_function(&upper) && !matches!(upper.as_str(), "TRUE" | "FALSE");
         let argument = i > 0 && matches!(tokens[i - 1].0, Token::LParen | Token::Comma);
         let alone = matches!(
             tokens.get(i + 1).map(|t| &t.0),
@@ -3185,6 +3228,22 @@ mod tests {
         assert_eq!(
             implicit_to_file("@{1,2;3,4}+@(A1:B5 B3:C9)"),
             "SINGLE({1,2;3,4})+SINGLE((A1:B5 B3:C9))"
+        );
+        // One in the operand of another.
+        for (shown, filed) in [
+            ("@TRANSPOSE(@A1:A3)+1", "SINGLE(TRANSPOSE(SINGLE(A1:A3)))+1"),
+            (
+                "@IF(@A1:A3>1,@B1:B3,@(A:A 2:2))",
+                "SINGLE(IF(SINGLE(A1:A3)>1,SINGLE(B1:B3),SINGLE((A:A 2:2))))",
+            ),
+        ] {
+            assert_eq!(implicit_to_file(shown), filed);
+            assert_eq!(implicit_from_file(filed), shown);
+        }
+        // A parameter named as a function is no function.
+        assert_eq!(
+            params_to_file(&eta_to_file("MAP(A1:A3,LAMBDA(n,SUM(n,1)))+MAP(A1:A3,N)")),
+            "MAP(A1:A3,LAMBDA(_xlpm.n,SUM(_xlpm.n,1)))+MAP(A1:A3,_xleta.N)"
         );
         assert_eq!(
             params_to_file("LET(x,2,y,x+1,x*y)+x"),

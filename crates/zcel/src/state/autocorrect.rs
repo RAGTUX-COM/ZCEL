@@ -70,7 +70,7 @@ impl GridState {
         let after = text[e.buffer.cursor()..].chars().next();
         // Entered again as it was, nothing in it was typed.
         let held = self.book.edit_text(e.home.0, e.home.1).unwrap_or_default();
-        if after.is_none_or(|c| !c.is_alphanumeric()) && self.shown_input(&held) != text {
+        if after.is_none_or(|c| !c.is_alphanumeric()) && self.shown_input(&held, e.home.1) != text {
             let correction = self.correction(None);
             if let (Some((range, to)), Some(e)) = (correction, &mut self.editor) {
                 e.buffer.correct(range, &to);
@@ -175,7 +175,9 @@ impl GridState {
         {
             self.take_number_format(sheet, from, at);
         }
-        *text = self.book.placed_into(sheet, at, text);
+        if self.book.keeps_text(sheet, at) && !text.starts_with('\'') {
+            text.insert(0, '\'');
+        }
         Some(before)
     }
 

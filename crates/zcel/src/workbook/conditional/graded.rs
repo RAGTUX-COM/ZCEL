@@ -7,7 +7,8 @@
 
 use zcel_core::formula::FormulaLocale;
 use zcel_core::{
-    CellValue, Color, DataBar, IconSet, IconStyle, Rule, ScalePoint, Threshold, ThresholdKind,
+    CellValue, Color, DataBar, DateSystem, IconSet, IconStyle, Rule, ScalePoint, Threshold,
+    ThresholdKind,
 };
 
 use super::icon_glyph;
@@ -152,8 +153,13 @@ impl Graded {
     }
 
     /// The rule with the values typed in the fields (`texts`, by field,
-    /// formulas in `locale`), or why they will not do.
-    pub(super) fn build(&self, texts: &[&str], locale: FormulaLocale) -> Result<Rule, String> {
+    /// formulas in `locale`, dates as serials in `dates`), or why they will not do.
+    pub(super) fn build(
+        &self,
+        texts: &[&str],
+        locale: FormulaLocale,
+        dates: DateSystem,
+    ) -> Result<Rule, String> {
         let mut out = self.clone();
         let fields: Vec<usize> = self.thresholds().iter().map(|(f, _)| *f).collect();
         for field in fields {
@@ -164,7 +170,7 @@ impl Graded {
             if !t.kind.has_value() {
                 continue;
             }
-            t.value = threshold_value(t.kind, text, locale)?;
+            t.value = threshold_value(t.kind, text, locale, dates)?;
         }
         Ok(out.rule)
     }
@@ -325,6 +331,7 @@ fn threshold_value(
     kind: ThresholdKind,
     typed: &str,
     locale: FormulaLocale,
+    dates: DateSystem,
 ) -> Result<String, String> {
     let what = kind_label(kind).to_lowercase();
     if typed.is_empty() || typed == "=" {
@@ -333,7 +340,8 @@ fn threshold_value(
     if let Some(f) = typed.strip_prefix('=') {
         return Ok(locale.delocalize(f.trim()).into_owned());
     }
-    match CellValue::parse_input(typed) {
+    let value = CellValue::parse_input_in(typed, dates).map(|(value, _)| value);
+    match value {
         Some(CellValue::Number(n)) => {
             let percentage = matches!(kind, ThresholdKind::Percent | ThresholdKind::Percentile);
             if percentage && !(0. ..=100.).contains(&n) {
@@ -405,7 +413,7 @@ mod tests {
     }
 
     fn build(g: &Graded, texts: &[&str]) -> Result<Rule, String> {
-        g.build(texts, EN)
+        g.build(texts, EN, DateSystem::From1900)
     }
 
     #[test]
@@ -696,15 +704,21 @@ mod tests {
         let t = Threshold::new(ThresholdKind::Formula, "MAX(1.5,$A$1)");
         assert_eq!(value_text(&t, de), "=MAX(1,5;$A$1)");
         assert_eq!(
-            threshold_value(ThresholdKind::Formula, "=MAX(1,5;$A$1)", de).unwrap(),
+            threshold_value(
+                ThresholdKind::Formula,
+                "=MAX(1,5;$A$1)",
+                de,
+                DateSystem::From1900
+            )
+            .unwrap(),
             "MAX(1.5,$A$1)"
         );
         assert_eq!(value_text(&Threshold::percent(25.), de), "25");
         assert_eq!(
-            threshold_value(ThresholdKind::Number, "1e3", EN).unwrap(),
+            threshold_value(ThresholdKind::Number, "1e3", EN, DateSystem::From1900).unwrap(),
             "1000"
         );
-        assert!(threshold_value(ThresholdKind::Percent, "-1", EN).is_err());
-        assert!(threshold_value(ThresholdKind::Number, "=", EN).is_err());
+        assert!(threshold_value(ThresholdKind::Percent, "-1", EN, DateSystem::From1900).is_err());
+        assert!(threshold_value(ThresholdKind::Number, "=", EN, DateSystem::From1900).is_err());
     }
 }

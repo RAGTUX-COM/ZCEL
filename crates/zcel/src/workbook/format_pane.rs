@@ -324,7 +324,7 @@ impl Workbook {
             return;
         };
         cx.notify();
-        if typing.text.text() == typing.was || self.is_modal() {
+        if typing.text.text() == typing.was || self.is_held() {
             return;
         }
         let now = self.format_of();

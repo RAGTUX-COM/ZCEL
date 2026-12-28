@@ -123,6 +123,11 @@ does not model and what was not understood, so the user is told once.
   is dropped and prints as `Password(..)`; the window keeps the one for
   the next save and the one that opens the file (`workbook/encryption.rs`),
   and recovery copies are written under them (`workbook/recovery.rs`).
+  Nothing is written over a file that is not the one read or saved last
+  (`zcel_io/src/on_disk.rs`, `workbook/elsewhere.rs`), and while a window
+  has a file others can only read it: the windows on a book share a `Held`,
+  which has the file open and Excel's owner file beside it
+  (`zcel_io/src/owner_file.rs`).
 - **Saving as .xlsb and .ods** goes the reader's way backwards: the
   `.xlsx` package a save would write is made first, whole, and
   `binary/xlsb/write.rs` or `binary/ods/write.rs` writes the other format
@@ -406,6 +411,103 @@ The value of a defined name is kept for the rest of the evaluation it was
 worked out in, for each sheet it is read from, unless it drew a random
 number: Excel works a name out at each use, so with `r` for `RAND()`,
 `=r-r` is not 0.
+
+### Long calculations
+
+A calculation must not keep the window from being used, and Excel's can be
+stopped with Esc. Three ways were weighed:
+
+- *The book calculated on another thread, the window showing it read-only.*
+  The window needs the book for every frame (values, styles, sizes), and
+  for typing, saving and closing. Moving it away means a second one to draw
+  from, or a lock that a frame waits for.
+- *Slices of work between frames.* All the state of a calculation (the
+  queue, what waits on what, arrays that move, circles gone round, the
+  scratch book of a data table) would have to be kept between frames, and
+  edits come in between. It would use one thread, or start and end the
+  others for each slice, and one formula can take longer than a frame.
+- *A copy calculated and put in place.* This is what is done. A book is
+  `Send` and copy-on-write, so a copy costs next to nothing, and the window
+  has its own whole and consistent book all the time. The price is that what
+  was calculated for a book that has changed since is thrown away.
+
+**Stopping.** A `CalcRun` (`calc_run.rs`) is a flag several threads share,
+with a time by which to end if it has one, and counts of formulas for the
+progress. Calculations done inside `CalcRun::watch` belong to it, on the
+threads they start too. The meter gives a formula its steps in slices of about
+a millisecond when there is a run, and asks at the end of each whether to
+stop; loops that spend their steps up front (matrices) ask
+`meter::goes_on()`; the loops of `book/calc.rs` ask between formulas. Without
+a run nothing is asked, and nothing else differs either way: the room of a
+formula and the order of work are the same.
+
+Formulas worked out by themselves (rules for entries and formats) are not
+part of a run: nobody would go on with one (`meter::alone`).
+
+A formula cut short gives nothing. What was worked out before the stop stays,
+and all else goes to `Calc.pending`, as formulas do in manual mode, and to
+`Calc.left` (`book/put_off.rs`), showing its earlier value. A data table or a
+circle is worked out whole or not at all. `Book::go_on_calculating` works out
+`left` alone and does not go through volatile formulas and circles once
+more, so however often a calculation is stopped, the end is that of one
+nobody stopped. The random books of `put_off.rs` hold this, stopped at
+growing numbers of asks, for going on, F9, and an edit and its undoing in
+between. Books in which arrays stand in circles of their own making are left
+out there: what they show depends on the order of edits, stopped or not.
+
+**The window** (`workbook/calculating.rs`). Entering, clearing, undoing,
+filling, pasting, inserting and deleting cells, and F9, run where the window
+is drawn with a run that ends after 300 ms. Nearly all calculations end in
+that, and then everything is as it was before there were runs. When something
+is left, a copy of the book goes on with it on another thread, and
+`Book::take_results` puts the cells and the calculation state of the copy in
+place. It does so only if the revision is the same and the cells are still
+those the copy was made of; otherwise the copy is dropped and the work starts
+again from the book as it is, whose `left` still names everything to do. So
+no edit is lost to a calculation. As soon as the revision is another one the
+copy is stopped: `settle_calculation` looks after each command and each frame.
+
+While a book has something `left`:
+
+- cells can be selected, scrolled and typed in, and undone. These read no
+  value that is not there yet. An entry being typed pauses the calculation,
+  after putting its part in place, so that the entry costs none of it;
+- all other commands wait (sorting, filtering, copying, formats, printing,
+  Goal Seek), as they would work on a book half calculated: `update` refuses,
+  `is_modal` is true, so that no dialog opens, the root has only
+  `calculating_handlers`, and the bars and panes take no press. What asks
+  whether a dialog is open, and not whether commands wait, asks `is_held`;
+- keys that go somewhere or select (Go To, the corners, what a formula reads,
+  the next window) and those for the text of an entry are there too
+  (`on_excel_keys_at_once`). Ctrl+Shift+" puts in no formula's value, as it
+  would stay the earlier one; which formulas have theirs is not known before
+  all are done, since a calculation stopped early lists only what changed;
+- F4 and Ctrl+Y bring back what was undone, and repeat nothing. A repeat made
+  when it is done has a moment like an entry, and is one step however its own
+  calculation ends. Escape lets go of a heading's edge before it ends one;
+- the list of a filter does not open. One that was open stays, with its
+  ticks, until it can be taken;
+- a press on a form control is an entry in its cell, and is let through as
+  one. The end of a drag of a line's edge is too, since the line has its new
+  size by then, but none begins;
+- values are handed on to workbooks linked to this one when it is done;
+- a save waits, and so does closing the window with a save. The recovery copy
+  does not wait: it is calculated when it is opened;
+- Esc clears `left` but not `pending`. The status bar says "Calculate" and
+  every command is there again, as in a workbook calculated manually. F9
+  or the next change that calculates (`Book::calculations`) goes on, also one
+  made before the copy has noticed Esc;
+- of several windows on a workbook the first calculates. Any of them can end
+  it.
+
+A file is opened inside a run without a time limit. Esc leaves the values the
+file has.
+
+Excel 365 (measured over COM, 2026-12-27, build 20625) does not answer its
+window's messages while it calculates. Esc during F9 ended it within 0.3 s
+with 355 of 1,500 formulas done, `CalculationState` pending, and the next F9
+did the rest. `CalculationInterruptKey` starts as "any key". What it does
+after a key in automatic mode was not measured and is not documented.
 
 ### Volatile functions
 

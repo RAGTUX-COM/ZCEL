@@ -54,6 +54,9 @@ pub(super) fn absolute(range: CellRange) -> String {
     }
 }
 
+/// What Excel says of a reference that is none.
+const INVALID: &str = "Reference isn't valid.";
+
 impl GridState {
     /// What the name box shows: a name standing for exactly the selection,
     /// else the selection itself (`B2`, `A1:C3`, `B:D`, `2:5` or `All`).
@@ -64,7 +67,7 @@ impl GridState {
         }
         // Of several areas Excel shows the active cell.
         if self.several_areas() {
-            return self.active.to_string();
+            return self.cell_name(self.active);
         }
         let selection = self.selection();
         if let Some(name) = self.book.name_for_range(self.sheet, selection) {
@@ -72,10 +75,25 @@ impl GridState {
         }
         // A merged cell is named by its anchor.
         if self.selection_is_cell() {
-            return self.active.to_string();
+            return self.cell_name(self.active);
         }
         match self.whole_lines() {
             (true, true) => "All".to_owned(),
+            // Excel writes `C2:C4`, `R2:R5` and `R1C1:R3C3` in R1C1.
+            (columns, rows) if self.is_r1c1() => {
+                let r = selection;
+                let ends = match (columns, rows) {
+                    (true, _) => [r.start.col, r.end.col].map(|c| format!("C{}", c + 1)),
+                    (_, true) => [r.start.row, r.end.row].map(|r| format!("R{}", r + 1)),
+                    _ => [r.start, r.end].map(|at| self.cell_name(at)),
+                };
+                let [first, last] = ends;
+                if first == last {
+                    first
+                } else {
+                    format!("{first}:{last}")
+                }
+            }
             (true, false) => format!(
                 "{}:{}",
                 column_name(selection.start.col),
@@ -95,7 +113,7 @@ impl GridState {
         Result<Expr, zcel_core::FormulaError>,
         Option<(SheetId, CellRange)>,
     ) {
-        let parsed = formula::parse_with(text, &|name| self.book.worksheet_by_name(name));
+        let parsed = self.parse_typed(text);
         let target = match &parsed {
             Ok(Expr::Ref(at)) => Some((self.sheet, CellRange::single(*at))),
             Ok(Expr::Range(r)) => Some((self.sheet, *r)),
@@ -106,20 +124,53 @@ impl GridState {
         (parsed, target)
     }
 
-    /// Go To: selects the cells `text` stands for, a reference or a name,
-    /// on their sheet. Anything else is refused in Excel's words.
+    /// Reads a reference or a name typed where one is asked for.
+    fn parse_typed(&self, text: &str) -> Result<Expr, zcel_core::FormulaError> {
+        formula::parse_with(&self.typed_in_a1(text), &|name| {
+            self.book.worksheet_by_name(name)
+        })
+    }
+
+    /// The cells `text` stands for when it is references or names of
+    /// cells, several joined as a formula joins its arguments
+    /// (`A1,C3:D4,Totals`).
+    fn typed_areas(&self, text: &str) -> Option<(SheetId, Vec<CellRange>)> {
+        // Only in parentheses is a list of references one expression.
+        let list = self.formula_locale.delocalize_list(text);
+        let expr = self
+            .parse_typed(text)
+            .or_else(|_| self.parse_typed(&format!("({list})")))
+            .ok()?;
+        self.book.areas_meant_by(self.sheet, &expr)
+    }
+
+    /// Goes to `areas` of `sheet`, the first cell of the first the active
+    /// one.
+    fn go_to_typed(&mut self, (sheet, areas): (SheetId, Vec<CellRange>)) -> Result<(), String> {
+        match areas[..] {
+            [] => Err(INVALID.to_owned()),
+            [_] if self.book.sheet_visibility(sheet) != zcel_core::SheetVisibility::Visible => {
+                Err(INVALID.to_owned())
+            }
+            [range] => {
+                self.switch_sheet(sheet);
+                self.select_range(range);
+                Ok(())
+            }
+            [first, ..] => Ok(self.go_to_areas(sheet, areas, first.start)?),
+        }
+    }
+
+    /// Go To: selects the cells `text` stands for, references or names, on
+    /// their sheet. Anything else is refused in Excel's words.
     pub fn go_to_reference(&mut self, text: &str) -> Result<(), String> {
         let text = text.trim();
         if !self.commit() {
             return Ok(());
         }
-        match self.reference_target(text).1 {
-            Some((sheet, range)) => {
-                self.switch_sheet(sheet);
-                self.select_range(range);
-                Ok(())
-            }
-            None => Err("Reference isn't valid.".to_owned()),
+        match self.typed_areas(text) {
+            Some(target) => self.go_to_typed(target),
+            None => Err(INVALID.to_owned()),
         }
     }
 
@@ -158,26 +209,28 @@ impl GridState {
         self.name_list()
             .into_iter()
             .filter(|n| n.scope.is_none_or(|s| s == sheet))
-            .filter(|n| self.book.name_target(self.sheet, &n.name).is_some())
+            .filter(|n| {
+                let name = Expr::Name(n.name.as_str().into());
+                self.book.areas_meant_by(self.sheet, &name).is_some()
+            })
             .map(|n| n.name)
             .collect()
     }
 
     /// Acts on text typed in the name box: a reference (`C7`, `B2:D9`,
-    /// `Sheet2!A1`) or a name standing for cells selects them, on their
-    /// sheet; a name not yet defined is defined, for the whole book, as the
-    /// selection. Returns why nothing happened otherwise.
+    /// `Sheet2!A1`), a name standing for cells, or several of them with
+    /// commas (`A1,C3`) selects them, on their sheet; a name not yet
+    /// defined is defined, for the whole book, as the selection. Returns
+    /// why nothing happened otherwise.
     pub fn name_box_enter(&mut self, text: &str) -> Result<(), String> {
         let text = text.trim();
         if text.is_empty() || !self.commit() {
             return Ok(());
         }
-        let (parsed, target) = self.reference_target(text);
-        if let Some((sheet, range)) = target {
-            self.switch_sheet(sheet);
-            self.select_range(range);
-            return Ok(());
+        if let Some(target) = self.typed_areas(text) {
+            return self.go_to_typed(target);
         }
+        let (parsed, _) = self.reference_target(text);
         let exists = [Some(self.sheet), None]
             .into_iter()
             .any(|scope| self.book.name_formula(text, scope).is_some());
@@ -401,6 +454,84 @@ mod tests {
             "There is no sheet named \"Nope\""
         );
         assert!(!s.can_undo(), "going somewhere is not an edit");
+    }
+
+    #[test]
+    fn several_areas_are_gone_to_with_names_among_them() {
+        let mut s = state();
+        let other = s.book.add_sheet(Some("Data"), None).unwrap();
+        s.define_name("Totals", None, "Sheet1!$F$2:$F$9").unwrap();
+        s.define_name("Apart", None, "Sheet1!$H$1,Sheet1!$J$1:$J$3")
+            .unwrap();
+        s.define_name("There", None, "Data!$B$2,Data!$D$2").unwrap();
+        s.go_to_reference("A1,C3:D4").unwrap();
+        let areas = [range("A1", "A1"), range("C3", "D4")];
+        assert_eq!(s.areas(), areas);
+        assert_eq!(s.active(), at("A1"));
+        s.name_box_enter("c5, totals,Apart").unwrap();
+        assert_eq!(
+            s.areas(),
+            [
+                range("C5", "C5"),
+                range("F2", "F9"),
+                range("H1", "H1"),
+                range("J1", "J3")
+            ]
+        );
+        assert_eq!(s.active(), at("C5"));
+        assert!(s.go_to_names().contains(&"Apart".to_owned()));
+        s.go_to_reference("2:2,D:D").unwrap();
+        assert!(s.areas()[0].is_whole_rows() && s.areas()[1].is_whole_columns());
+        // On another sheet, and never on two.
+        s.go_to_reference("There").unwrap();
+        assert_eq!(s.sheet(), other);
+        assert_eq!(s.areas(), [range("B2", "B2"), range("D2", "D2")]);
+        for wrong in ["A1,Sheet1!B2", "A1,,B2", "A1,Nowhere", "A1,5", ""] {
+            assert_eq!(s.go_to_reference(wrong).unwrap_err(), INVALID, "{wrong}");
+        }
+        assert_eq!(s.areas(), [range("B2", "B2"), range("D2", "D2")]);
+        assert!(s.name_box_enter("A1,Nowhere").is_err());
+        // One area alone leaves no others behind.
+        s.go_to_reference("B7").unwrap();
+        assert_eq!(s.areas(), [range("B7", "B7")]);
+    }
+
+    #[test]
+    fn a_table_is_gone_to_by_its_name_alone_and_in_a_list() {
+        let mut s = state();
+        for (cell, input) in [("F1", "Region"), ("G1", "Units"), ("F2", "North")] {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s.insert_table(range("F1", "G3"), true).unwrap();
+        let name = s.book.tables()[0].name.clone();
+        let steps = s.undo_len();
+        s.define_name("Data", None, &name).unwrap();
+        s.select(at("A9"), false);
+        s.name_box_enter(&name.to_lowercase()).unwrap();
+        assert_eq!(s.areas(), [range("F2", "G3")]);
+        assert_eq!(s.undo_len(), steps + 1, "no name is defined");
+        s.go_to_reference(&format!("A1,{name}")).unwrap();
+        assert_eq!(s.areas(), [range("A1", "A1"), range("F2", "G3")]);
+        s.go_to_reference(&format!("{name}[Units]")).unwrap();
+        assert_eq!(s.areas(), [range("G2", "G3")]);
+        s.go_to_reference("Data").unwrap();
+        assert_eq!(s.areas(), [range("F2", "G3")]);
+        assert!(s.go_to_names().contains(&"Data".to_owned()));
+    }
+
+    #[test]
+    fn names_that_multiply_are_given_up_on() {
+        let mut s = state();
+        s.define_name("N_0", None, "Sheet1!$A$1,Sheet1!$C$1")
+            .unwrap();
+        for i in 1..60 {
+            let of = format!("N_{},N_{}", i - 1, i - 1);
+            s.define_name(&format!("N_{i}"), None, &of).unwrap();
+        }
+        assert!(s.go_to_reference("N_59").is_err());
+        s.go_to_reference("N_3").unwrap();
+        assert_eq!(s.areas().len(), 16);
+        assert!(!s.go_to_names().contains(&"N_59".to_owned()));
     }
 
     #[test]

@@ -337,8 +337,8 @@ impl GridState {
                 CellRef::new(data.end.row, col),
             );
             filter.sort_state = Some(zcel_core::SortState {
-                range: data,
-                keys: vec![(key, descending)],
+                keys: vec![zcel_core::SortCondition::by_value(key, descending)],
+                ..zcel_core::SortState::new(data)
             });
             self.book.set_filter_in(self.sheet, scope, Some(filter));
         }
@@ -393,15 +393,9 @@ impl GridState {
         Ok(())
     }
 
-    /// The values a filter column can show, and whether it has blanks.
-    #[cfg(test)]
-    pub fn filter_values(&self, col: u32) -> (Vec<String>, bool) {
-        self.book.filter_values(self.sheet, col)
-    }
-
-    /// `Self::filter_values` for the filter `scope` names.
-    pub fn filter_values_in(&self, scope: &FilterScope, col: u32) -> (Vec<String>, bool) {
-        self.book.filter_values_in(self.sheet, scope, col)
+    /// What the filter menu of `col` lists, with its ticks.
+    pub fn filter_list_in(&self, scope: &FilterScope, col: u32) -> zcel_core::FilterList {
+        self.book.filter_list_in(self.sheet, scope, col)
     }
 
     /// The fill colours, font colours and icons the column's cells show,
@@ -627,13 +621,14 @@ mod tests {
         s.toggle_filter().unwrap();
         let filter = s.auto_filter().unwrap().clone();
         assert_eq!(filter.range.to_string(), "B2:C5");
-        assert_eq!(
-            s.filter_values(1),
-            (vec!["Ant".into(), "bee".into(), "cat".into()], false)
-        );
+        let list = s.filter_list_in(&FilterScope::Sheet, 1);
+        let all = |v: &str| (v.to_owned(), true);
+        assert_eq!(list.values, [all("Ant"), all("bee"), all("cat")]);
+        assert_eq!(list.blanks, None);
         s.set_column_filter(
             1,
             Some(ColumnFilter {
+                dates: Vec::new(),
                 values: vec!["cat".into(), "bee".into()],
                 blanks: false,
                 criteria: None,

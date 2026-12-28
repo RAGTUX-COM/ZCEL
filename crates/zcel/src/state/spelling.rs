@@ -550,17 +550,18 @@ fn cell_input(book: &Book, sheet: SheetId, at: CellRef, edits: &Edits) -> Option
         for (range, with) in edits.iter().rev() {
             buffer.replace(range.clone(), with);
         }
-        return buffer.rich_text().map(CellInput::Rich);
+        let quoted = book.is_quoted(sheet, at);
+        return buffer
+            .rich_text()
+            .map(|rich| CellInput::Rich(rich).marked(quoted));
     }
     let text = Place::Cell(sheet, at).text(book)?;
     let mark = match book.input(sheet, at)?.strip_suffix(text.as_str()) {
         Some("'") => "'",
         _ => "",
     };
-    Some(CellInput::Typed(format!(
-        "{mark}{}",
-        replaced(&text, edits)
-    )))
+    let input = CellInput::Typed(format!("{mark}{}", replaced(&text, edits)));
+    Some(input.marked(book.is_quoted(sheet, at)))
 }
 
 impl GridState {

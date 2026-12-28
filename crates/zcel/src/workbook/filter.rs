@@ -20,11 +20,12 @@ use zcel_core::{
 use super::a11y_shell::{Access, Press, on_expand, on_press};
 use super::dialog_field::{column, framed, row};
 use super::document::Notice;
+use super::filter_dates::{DateTree, Tick};
 use super::sort_warning::Asking;
 use super::text_input::TextTarget;
 use super::{
-    Cancel, Confirm, MoveDown, MoveLeft, MoveRight, MoveUp, TabNext, TabPrev, Workbook, colors,
-    controls, dialog, flyout, sheet_look, widgets,
+    Cancel, Confirm, MoveDown, MoveLeft, MoveRight, MoveUp, TabNext, TabPrev, Workbook, chrome,
+    colors, controls, dialog, flyout, sheet_look, widgets,
 };
 use crate::state::FilterKind;
 use crate::workbook::tokens::{self, TokenStyle};
@@ -42,6 +43,10 @@ const INSET_R: f32 = 7.;
 const SEARCH_H: f32 = 22.;
 const ROW_H: f32 = 18.;
 const LIST_H: f32 = 251.;
+/// Each level of the tree of dates stands this far in from the one above,
+/// beside the button that opens it.
+const LEVEL_X: f32 = 11.;
+const OPENER_W: f32 = 14.;
 /// The least of the list a short window leaves: four rows.
 const LIST_MIN_H: f32 = 4. * ROW_H;
 /// What the flyout holds besides its menu rows and its list: the search
@@ -92,6 +97,8 @@ pub(super) struct FilterMenu {
     scope: FilterScope,
     col: u32,
     kind: FilterKind,
+    /// The column's dates, listed as a tree before its other values.
+    dates: DateTree,
     values: Vec<String>,
     checked: Vec<bool>,
     /// Whether empty cells show; `None` when the column has none.
@@ -128,9 +135,14 @@ pub(super) struct FilterMenu {
 }
 
 impl FilterMenu {
+    /// What is searched for, in lower case.
+    fn needle(&self) -> String {
+        self.search.text().trim().to_lowercase()
+    }
+
     /// The indices of the values the search leaves showing.
     fn shown(&self) -> Vec<usize> {
-        let needle = self.search.text().trim().to_lowercase();
+        let needle = self.needle();
         self.values
             .iter()
             .enumerate()
@@ -142,6 +154,7 @@ impl FilterMenu {
     fn all_checked(&self) -> bool {
         let shown = self.shown();
         shown.iter().all(|&i| self.checked[i])
+            && self.dates.ticks(&self.needle()).all(|on| on)
             && (self.blanks.unwrap_or(true) || !self.search.text().is_empty())
     }
 
@@ -150,6 +163,7 @@ impl FilterMenu {
         for i in self.shown() {
             self.checked[i] = on;
         }
+        self.dates.set_all(&self.needle(), on);
         if self.search.text().is_empty()
             && let Some(b) = &mut self.blanks
         {
@@ -159,7 +173,9 @@ impl FilterMenu {
 
     /// The filter the ticks describe, `None` when everything shows.
     fn filter(&self) -> Option<ColumnFilter> {
-        let every = self.checked.iter().all(|c| *c) && self.blanks.unwrap_or(true);
+        let every = self.checked.iter().all(|c| *c)
+            && self.dates.ticks("").all(|on| on)
+            && self.blanks.unwrap_or(true);
         (!every).then(|| ColumnFilter {
             values: self
                 .values
@@ -168,6 +184,7 @@ impl FilterMenu {
                 .filter(|(_, c)| **c)
                 .map(|(v, _)| v.clone())
                 .collect(),
+            dates: self.dates.ticked(),
             blanks: self.blanks.unwrap_or(false),
             criteria: None,
             bounds: None,
@@ -529,6 +546,8 @@ enum Sub {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ListRow {
     All,
+    /// A year, month and so on of the tree of dates.
+    Date(usize),
     Value(usize),
     Blanks,
 }
@@ -658,11 +677,17 @@ impl FilterMenu {
         picks
     }
 
-    /// The rows of the checked list: (Select All), the values the search
-    /// leaves, and (Blanks) when the column has empty cells and nothing
+    /// The rows of the checked list: (Select All), the dates and the other
+    /// values the search leaves, and (Blanks) when the column has empty cells and nothing
     /// is searched for.
     fn rows(&self) -> Vec<ListRow> {
         let mut rows = vec![ListRow::All];
+        rows.extend(
+            self.dates
+                .shown(&self.needle())
+                .into_iter()
+                .map(ListRow::Date),
+        );
         rows.extend(self.shown().into_iter().map(ListRow::Value));
         if self.blanks.is_some() && self.search.text().is_empty() {
             rows.push(ListRow::Blanks);
@@ -673,6 +698,7 @@ impl FilterMenu {
     fn list_label(&self, row: ListRow) -> SharedString {
         match row {
             ListRow::All => "(Select All)".into(),
+            ListRow::Date(node) => self.dates.label(node).into(),
             ListRow::Value(i) => self.values[i].clone().into(),
             ListRow::Blanks => "(Blanks)".into(),
         }
@@ -681,8 +707,39 @@ impl FilterMenu {
     fn list_checked(&self, row: ListRow) -> bool {
         match row {
             ListRow::All => self.all_checked(),
+            ListRow::Date(node) => self.dates.tick(node) == Tick::On,
             ListRow::Value(i) => self.checked[i],
             ListRow::Blanks => self.blanks.unwrap_or(false),
+        }
+    }
+
+    /// The tick of a row, which for (Select All) and a group of dates may
+    /// stand for a part.
+    fn list_tick(&self, row: ListRow) -> Tick {
+        match row {
+            ListRow::Date(node) => self.dates.tick(node),
+            ListRow::All => {
+                let needle = self.needle();
+                let blanks = self.blanks.filter(|_| self.search.text().is_empty());
+                let values = self.shown().into_iter().map(|i| self.checked[i]);
+                Tick::of(values.chain(self.dates.ticks(&needle)).chain(blanks))
+            }
+            row => Tick::of([self.list_checked(row)]),
+        }
+    }
+
+    /// Opens or closes the group of dates at the list's row `at`, as Right
+    /// and Left do; Left on a closed one goes to the group it is in.
+    fn open_dates(&mut self, at: usize, open: bool) {
+        let rows = self.rows();
+        let Some(ListRow::Date(node)) = rows.get(at).copied() else {
+            return;
+        };
+        if self.dates.is_open(node) == Some(!open) {
+            self.dates.set_open(node, open);
+        } else if !open && let Some(parent) = self.dates.parent(node) {
+            let at = rows.iter().position(|r| *r == ListRow::Date(parent));
+            self.zone = at.map_or(self.zone, Zone::List);
         }
     }
 
@@ -690,6 +747,7 @@ impl FilterMenu {
     fn toggle(&mut self, row: ListRow) {
         match row {
             ListRow::All => self.set_all(!self.all_checked()),
+            ListRow::Date(node) => self.dates.toggle(node),
             ListRow::Value(i) => self.checked[i] = !self.checked[i],
             ListRow::Blanks => {
                 if let Some(b) = &mut self.blanks {
@@ -803,6 +861,9 @@ impl FilterMenu {
             (Zone::List(0), Step::Up) => self.enter_search(),
             (Zone::List(row), Step::Up) => self.zone = Zone::List(row - 1),
             (Zone::List(row), Step::Down) => self.zone = Zone::List((row + 1).min(last_row)),
+            (Zone::List(row), Step::Left | Step::Right) => {
+                self.open_dates(row, step == Step::Right);
+            }
             (Zone::List(row), Step::Space) => {
                 if let Some(row) = self.rows().get(row).copied() {
                     self.toggle(row);
@@ -964,7 +1025,7 @@ impl Workbook {
             for col in cols
                 .iter()
                 .copied()
-                .filter(|col| (first..=last).contains(col))
+                .filter(|col| (first..=last).contains(col) && !filter.buttonless.contains_key(col))
             {
                 let filtered = filter.columns.contains_key(&col);
                 buttons.push(self.filter_button_at(scope.clone(), col, row_h, filtered, cx));
@@ -1023,7 +1084,11 @@ impl Workbook {
         let scope = self
             .state
             .filter_at(active)
-            .filter(|(_, f)| f.header_row() == active.row && f.range.contains_col(active.col))
+            .filter(|(_, f)| {
+                f.header_row() == active.row
+                    && f.range.contains_col(active.col)
+                    && !f.buttonless.contains_key(&active.col)
+            })
             .map(|(scope, _)| scope);
         let in_header = scope.is_some();
         if let Some(scope) = scope {
@@ -1039,6 +1104,10 @@ impl Workbook {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // It lists values, which a calculation under way may still change.
+        if self.is_calculating() {
+            return;
+        }
         // Nothing filters in a group, in Excel either.
         if self.state.is_grouped() {
             self.notice = Some(Notice::error(super::sheet_group::NOT_IN_GROUP));
@@ -1048,17 +1117,13 @@ impl Workbook {
         if !self.state.commit() {
             return;
         }
-        let (values, has_blanks) = self.state.filter_values_in(&scope, col);
+        let list = self.state.filter_list_in(&scope, col);
         let current = self
             .state
             .filter_in(&scope)
             .and_then(|f| f.columns.get(&col))
             .cloned();
-        let checked = values
-            .iter()
-            .map(|v| current.as_ref().is_none_or(|f| f.matches(Some(v))))
-            .collect();
-        let blanks = has_blanks.then(|| current.as_ref().is_none_or(|f| f.blanks));
+        let (values, checked) = list.values.into_iter().unzip();
         let criteria = current
             .as_ref()
             .and_then(|f| f.criteria.as_ref())
@@ -1074,9 +1139,10 @@ impl Workbook {
             kind: self.state.filter_column_kind_in(&scope, col),
             scope,
             col,
+            dates: DateTree::new(list.dates),
             values,
             checked,
-            blanks,
+            blanks: list.blanks,
             criteria,
             pane: Pane::Values,
             search: TextBuffer::default(),
@@ -1124,6 +1190,11 @@ impl Workbook {
         let Some((scope, col)) = self.filter_menu.as_ref().map(|m| (m.scope.clone(), m.col)) else {
             return;
         };
+        // One begun under the menu: what was ticked stays, to be taken
+        // after it.
+        if self.is_calculating() {
+            return;
+        }
         self.close_filter_menu(window, cx);
         self.update(cx, |s| s.set_column_filter_in(&scope, col, filter));
     }
@@ -1331,6 +1402,7 @@ impl Workbook {
             return;
         };
         match row {
+            MenuRow::SortAscending | MenuRow::SortDescending if self.is_calculating() => {}
             MenuRow::SortAscending | MenuRow::SortDescending => {
                 let descending = row == MenuRow::SortDescending;
                 self.close_filter_menu(window, cx);
@@ -1534,19 +1606,19 @@ impl Workbook {
                     return Vec::new();
                 };
                 let rows = menu.rows();
-                range
-                    .filter_map(|r| rows.get(r).map(|row| (r, *row)))
-                    .map(|(r, row)| {
-                        Self::filter_check_row(
-                            r,
-                            row,
-                            menu.list_label(row),
-                            menu.list_checked(row),
-                            list_focus == Some(r),
-                            cx,
-                        )
-                    })
-                    .collect()
+                // The list is drawn after the menu around it, and its first
+                // row is also made alone, to measure it: that one is not
+                // where the keyboard is.
+                let measured = range == (0..1) && rows.len() > 1;
+                super::keyboard::drawing(super::keyboard::Part::Menu, || {
+                    range
+                        .filter_map(|r| rows.get(r).map(|row| (r, *row)))
+                        .map(|(r, row)| {
+                            let focused = list_focus == Some(r) && !measured;
+                            Self::filter_check_row(r, row, menu, focused, cx)
+                        })
+                        .collect()
+                })
             }),
         )
         .track_scroll(&menu.scroll)
@@ -1654,11 +1726,20 @@ impl Workbook {
     fn filter_check_row(
         at: usize,
         row: ListRow,
-        label: SharedString,
-        checked: bool,
+        menu: &FilterMenu,
         focused: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let label = menu.list_label(row);
+        let tick = menu.list_tick(row);
+        let level = match row {
+            ListRow::Date(node) => menu.dates.level(node),
+            _ => 0,
+        };
+        let open = match row {
+            ListRow::Date(node) => menu.dates.is_open(node),
+            _ => None,
+        };
         let toggle: Press = Rc::new(move |this, _, cx| {
             this.edit_filter_menu(cx, |m| {
                 m.toggle(row);
@@ -1667,10 +1748,19 @@ impl Workbook {
                 m.sub = None;
             });
         });
-        let el = Access::new(Role::CheckBox, label.clone())
-            .toggled(checked)
-            .current(focused)
-            .apply(div().id(("filter-value", at)));
+        let mut access = Access::new(Role::CheckBox, label.clone())
+            .toggled(tick == Tick::On)
+            .current(focused);
+        if tick == Tick::Some {
+            access.toggled = Some(gpui::accesskit::Toggled::Mixed);
+        }
+        if let ListRow::Date(_) = row {
+            access = access.level(level + 1);
+        }
+        if let Some(open) = open {
+            access = access.expanded(open);
+        }
+        let el = access.apply(div().id(("filter-value", at)));
         let el = on_press(el, cx, toggle.clone()).on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -1679,16 +1769,55 @@ impl Workbook {
                 toggle(this, window, cx);
             }),
         );
-        controls::marked(
-            el,
-            controls::check_mark(checked, false),
-            label,
-            focused,
-            false,
-        )
-        .h(px(ROW_H))
-        .w_full()
-        .overflow_hidden()
+        let mark = if tick == Tick::Some {
+            controls::part_mark()
+        } else {
+            controls::check_mark(tick == Tick::On, false)
+        };
+        // Beside a tree every row leaves room for the button that opens a
+        // group, a press of which ticks nothing.
+        let mark = if menu.dates.is_empty() {
+            mark
+        } else {
+            let opener = div()
+                .w(px(OPENER_W))
+                .h(px(ROW_H))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when_some(open, |d, open| {
+                    let icon = if open {
+                        "chevron_down"
+                    } else {
+                        "chevron_right"
+                    };
+                    d.child(chrome::icon(icon, 10., colors::fg2()))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                window.focus(&this.filter_focus, cx);
+                                this.edit_filter_menu(cx, |m| {
+                                    m.zone = Zone::List(at);
+                                    m.ring = false;
+                                    m.sub = None;
+                                    m.open_dates(at, !open);
+                                });
+                            }),
+                        )
+                });
+            div()
+                .pl(px(LEVEL_X * level as f32))
+                .flex()
+                .items_center()
+                .child(opener)
+                .child(mark)
+        };
+        controls::marked(el, mark, label, focused, false)
+            .h(px(ROW_H))
+            .w_full()
+            .overflow_hidden()
     }
 
     /// The open submenu of the flyout, beside the row that opens it: the
@@ -2047,6 +2176,7 @@ mod tests {
             scope: FilterScope::Sheet,
             col: 0,
             kind,
+            dates: DateTree::default(),
             values: Vec::new(),
             checked: Vec::new(),
             blanks: None,
@@ -2460,6 +2590,60 @@ mod tests {
                 hidden, 1,
                 "pear is hidden; fig, which the search left out, keeps its tick"
             );
+        }
+
+        #[gpui::test]
+        fn dates_are_a_tree_the_keys_open_and_tick(cx: &mut TestAppContext) {
+            let (wb, vcx) = open(cx, 0);
+            wb.update_in(vcx, |wb, window, cx| {
+                wb.close_filter_menu(window, cx);
+                let dates = ["2024-01-05", "2024-02-29", "2025-03-01"];
+                for (r, date) in (1..).zip(dates) {
+                    wb.state.set_cell(CellRef::new(r, 0), date).unwrap();
+                }
+                wb.open_filter_menu(FilterScope::Sheet, 0, window, cx);
+            });
+            vcx.run_until_parked();
+            let labels = |vcx: &mut VisualTestContext| {
+                wb.read_with(vcx, |wb, _| {
+                    let menu = wb.filter_menu.as_ref().unwrap();
+                    let rows = menu.rows();
+                    rows.iter()
+                        .map(|r| menu.list_label(*r).to_string())
+                        .collect::<Vec<_>>()
+                })
+            };
+            assert_eq!(labels(vcx), ["(Select All)", "2025", "2024"]);
+            assert_eq!(of(Role::CheckBox, "2024").expanded, Some(false));
+            // To 2024, Right opens it, and January loses its tick.
+            keys(vcx, "down down down right");
+            assert_eq!(
+                labels(vcx),
+                ["(Select All)", "2025", "2024", "January", "February"]
+            );
+            assert_eq!(of(Role::CheckBox, "2024").expanded, Some(true));
+            keys(vcx, "down space");
+            assert_eq!(of(Role::CheckBox, "2024").toggled, Some(Toggled::Mixed));
+            assert_eq!(of(Role::CheckBox, "January").toggled, Some(Toggled::False));
+            // Left goes to the year, and once more closes it.
+            keys(vcx, "left");
+            assert!(of(Role::CheckBox, "2024").current);
+            keys(vcx, "left");
+            assert_eq!(labels(vcx), ["(Select All)", "2025", "2024"]);
+            keys(vcx, "enter");
+            wb.update_in(vcx, |wb, window, cx| {
+                let filter = wb.state.auto_filter().unwrap().columns[&0].clone();
+                let group = zcel_core::DateGroup::new;
+                assert_eq!(filter.dates, [group(2025, vec![]), group(2024, vec![2])]);
+                assert!(filter.values.is_empty());
+                let hidden = [1, 2, 3].map(|r| wb.state.is_row_hidden(r));
+                assert_eq!(hidden, [true, false, false]);
+                // The menu comes back with the ticks it made.
+                wb.open_filter_menu(FilterScope::Sheet, 0, window, cx);
+            });
+            vcx.run_until_parked();
+            assert_eq!(of(Role::CheckBox, "2024").toggled, Some(Toggled::Mixed));
+            assert_eq!(of(Role::CheckBox, "2025").toggled, Some(Toggled::True));
         }
 
         #[gpui::test]

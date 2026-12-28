@@ -76,6 +76,17 @@ impl Cells {
         self.len
     }
 
+    /// Whether these are the cells of a copy, neither changed since. Cells
+    /// that are equal but in rows of their own do not count.
+    pub fn is_shared_with(&self, other: &Self) -> bool {
+        let same = |(a, b): (&Option<Arc<Page>>, &Option<Arc<Page>>)| match (a, b) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        self.pages.len() == other.pages.len() && self.pages.iter().zip(&other.pages).all(same)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -499,9 +510,10 @@ mod tests {
 
     fn cell(n: u32) -> Cell {
         Cell {
-            text: n.to_string(),
+            text: n.to_string().into(),
             content: Content::Value(CellValue::Number(f64::from(n))),
             implicit: None,
+            quoted: false,
         }
     }
 

@@ -557,3 +557,40 @@ fn a_copy_of_a_deleted_sheet_keeps_its_shapes(cx: &mut TestAppContext) {
         assert_eq!(book.drawings(last).count(), count, "{round}");
     }
 }
+
+/// A workbook whose file was deleted meanwhile is saved without what only
+/// the file held, which is asked first.
+#[gpui::test]
+fn saving_after_the_file_went_away_asks_first(cx: &mut TestAppContext) {
+    let (_dir, file) = file_in("gone", "Plan.xlsx");
+    let mut book = Book::new();
+    let sheet = book.first_sheet();
+    let _ = book.set_input(sheet, zcel_core::CellRef::new(0, 0), "7");
+    zcel_io::save_as(&book, sheet, &file, None).unwrap();
+    let (window, vcx) = open(cx);
+    vcx.update(|_, cx| cx.reset_prompt_builder());
+    let _ = window.update(vcx, |wb, window, cx| {
+        wb.load_in_place(file.clone(), window, cx);
+    });
+    vcx.run_until_parked();
+    std::fs::remove_file(&file).unwrap();
+    let save = |vcx: &mut VisualTestContext| {
+        let _ = window.update(vcx, |wb, window, cx| {
+            wb.save(false, window, cx).detach();
+        });
+        vcx.run_until_parked();
+    };
+    save(vcx);
+    let (question, detail) = vcx.pending_prompt().unwrap();
+    assert!(question.contains("can no longer read"), "{question}");
+    assert!(detail.contains("macros"), "{detail}");
+    vcx.simulate_prompt_answer("No");
+    vcx.run_until_parked();
+    assert!(!file.exists());
+    save(vcx);
+    vcx.simulate_prompt_answer("Yes");
+    vcx.run_until_parked();
+    assert!(file.exists());
+    save(vcx);
+    assert!(!vcx.has_pending_prompt());
+}

@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use gpui::{KeyBinding, KeybindingKeystroke, Menu, MenuItem};
+use zcel_core::SpecialCells;
 
 /// What changes on macOS. Keep this in step with the `cfg!(target_os =
 /// "macos")` branches of the key bindings.
@@ -29,6 +30,19 @@ Shortcuts use Cmd where the tables show Ctrl, with these exceptions:
 - Strikethrough is <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>, as in \
 Excel for Mac, instead of <kbd>Ctrl</kbd>+<kbd>5</kbd>.
 - Delete the previous word is <kbd>Alt</kbd>+<kbd>Backspace</kbd>.
+- Find Next is <kbd>Cmd</kbd>+<kbd>G</kbd>, Find Previous is \
+<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>, Zoom Out is \
+<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>-</kbd> and Go To is <kbd>F5</kbd>.
+- <kbd>Cmd</kbd>+<kbd>-</kbd> and \
+<kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>=</kbd> delete and insert whole rows \
+or columns, <kbd>Cmd</kbd>+<kbd>A</kbd> selects everything, and \
+<kbd>Cmd</kbd>+<kbd>Q</kbd> quits.
+- <kbd>Cmd</kbd>+<kbd>Shift</kbd> with <kbd>2</kbd>, <kbd>3</kbd> and \
+<kbd>4</kbd> gives the time, date and currency formats of the Format menu.
+- These keys of Excel for Windows are not there: End mode, the ones for \
+precedents and dependents, for what stands above the cell, for borders, \
+for names to paste, for the corners of the selection and for the special \
+selections, and the ones for windows and for a screen to the side.
 - Search is <kbd>Cmd</kbd>+<kbd>Ctrl</kbd>+<kbd>U</kbd>, as in Excel for \
 Mac, instead of <kbd>Alt</kbd>+<kbd>Q</kbd>.
 ";
@@ -41,18 +55,38 @@ struct Command {
     keys: Vec<String>,
 }
 
+/// What a command that says more than its name is called.
+fn named(binding: &KeyBinding) -> Option<&'static str> {
+    let action = binding.action().as_any();
+    if action.is::<super::format_cells::FormatCellsOn>() {
+        return Some("Format Cells, Font page");
+    }
+    let select = action.downcast_ref::<super::special_dialog::SelectSpecial>()?;
+    Some(match select.what {
+        SpecialCells::CurrentRegion => "Select current region",
+        SpecialCells::CurrentArray => "Select current array",
+        SpecialCells::RowDifferences => "Select row differences",
+        SpecialCells::ColumnDifferences => "Select column differences",
+        SpecialCells::VisibleOnly => "Select visible cells only",
+        SpecialCells::Notes => "Select cells with notes",
+        _ => return None,
+    })
+}
+
 fn render() -> String {
     let labels = menu_labels(&super::menus());
     let mut commands: Vec<Command> = Vec::new();
     for binding in super::key_bindings() {
         let action = short_name(binding.action().name());
         let keys = keys(&binding);
-        match commands.iter_mut().find(|c| c.action == action) {
+        let named = named(&binding);
+        let same = |c: &&mut Command| c.action == action && named.is_none_or(|n| c.label == n);
+        match commands.iter_mut().find(same) {
             Some(command) => command.keys.push(keys),
             None => {
                 let (menu, label) = match labels.iter().find(|(_, _, a)| *a == action) {
                     Some((menu, label, _)) => (Some(menu.clone()), label.clone()),
-                    None => (None, sentence(action)),
+                    None => (None, named.map_or_else(|| sentence(action), str::to_owned)),
                 };
                 commands.push(Command {
                     action,
@@ -206,6 +240,7 @@ fn key_name(key: &str) -> String {
         "pagedown" => "Page Down".to_owned(),
         "escape" => "Esc".to_owned(),
         "|" => "\\|".to_owned(),
+        "menu" => "Menu".to_owned(),
         key if key.len() > 1 && key.starts_with('f') => key.to_ascii_uppercase(),
         key => {
             let mut chars = key.chars();
@@ -220,12 +255,12 @@ fn key_name(key: &str) -> String {
 /// Some platforms report Shift+1 as `!`, so a shortcut on a shifted key is
 /// bound both ways. The page lists only the Shift form.
 fn drop_shifted_aliases(keys: &mut Vec<String>) {
-    const SHIFTED: &str = "~!@#$%^&*()_+:<>";
+    const SHIFTED: &str = "~!@#$%^&*()_+:<>{}|\"";
     let has_shift_form = keys.iter().any(|k| k.contains("<kbd>Shift</kbd>"));
     if has_shift_form {
         keys.retain(|k| {
             let last = k.rsplit("<kbd>").next().unwrap_or("");
-            let key = last.trim_end_matches("</kbd>");
+            let key = last.trim_end_matches("</kbd>").trim_start_matches('\\');
             !(key.chars().count() == 1 && SHIFTED.contains(key) && !k.contains("Shift"))
         });
     }

@@ -443,7 +443,7 @@ mod tests {
         // The window's file, which has changed since it was read.
         wb.update_in(vcx, |wb, window, cx| {
             wb.path = Some(path.clone());
-            wb.file_modified = None;
+            wb.file_seen = None;
             wb.watch_file(window, cx);
         });
         let mut answer = vcx.update(|window, cx| {

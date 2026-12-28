@@ -140,6 +140,9 @@ impl Workbook {
         let Some((rule, at)) = self.task_panes.access.open else {
             return;
         };
+        if self.is_calculating() {
+            return;
+        }
         let Some(issue) = self.issues_of(rule).into_iter().nth(at) else {
             return;
         };
@@ -219,6 +222,9 @@ impl Workbook {
         let Some((sheet, id)) = self.task_panes.access.alt_of else {
             return;
         };
+        if self.is_calculating() {
+            return;
+        }
         let text = self.task_panes.access.alt.text().trim().to_owned();
         self.apply(cx, |s| {
             if s.sheet() != sheet {
