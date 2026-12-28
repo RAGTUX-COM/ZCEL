@@ -25,6 +25,8 @@ pub(super) struct Printing {
     pub margins: String,
     pub page: String,
     pub header_footer: String,
+    /// Where the picture behind the cells is.
+    pub background: Option<String>,
 }
 
 impl Pages {
@@ -162,6 +164,11 @@ impl Pages {
             page.scale = scale.round().clamp(10., 400.) as u32;
         }
         out.page = page.xml();
+        out.background = properties
+            .and_then(|p| p.child("style:background-image"))
+            .and_then(|b| b.get("xlink:href"))
+            .filter(|href| !href.is_empty())
+            .map(str::to_owned);
         let centered = get("style:table-centering").unwrap_or_default();
         let printed = |what: &str| {
             get("style:print").is_some_and(|p| p.split_ascii_whitespace().any(|w| w == what))

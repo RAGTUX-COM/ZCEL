@@ -229,6 +229,12 @@ ordinary code changes meet the optimised build before a tag.
   has no place for something in the workbook, zcel says what and asks
   before it writes the file. Checkboxes in cells and the view and page
   setup of chart sheets are now read from `.xlsb` files too.
+- `.ods` files hold shapes, text boxes, connectors and groups, with their
+  fills, lines, text, shadows, places, turns and flips, and how pictures
+  are cropped, turned, outlined, lightened and shaded. zcel opens them
+  from files of Excel and LibreOffice and saves them; before, both left
+  them out. So do links on empty cells and pictures behind the cells of a
+  sheet.
 - Shape Format > Shape Effects gives the selected shapes, lines and
   groups a shadow, a reflection, a glow or soft edges, each shown on the
   shape before it is chosen, and WordArt Styles > Text Fill colours a

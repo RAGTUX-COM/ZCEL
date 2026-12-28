@@ -14,6 +14,9 @@ mod looks;
 mod numbers;
 mod page;
 mod rules;
+mod shapes;
+
+pub(super) use shapes::natural_size;
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -23,6 +26,7 @@ use std::rc::Rc;
 
 use zcel_core::DateSystem;
 use zcel_core::formula::{StructuredRef, map_structured, quote_sheet_name};
+use zcel_core::shape::ShapeTheme;
 
 use super::super::model::attr;
 use super::super::source::{
@@ -517,6 +521,8 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         theme.as_deref(),
     );
     drop(style_root);
+    let shape_theme = shapes::theme(theme.as_deref());
+    let colors = styles.theme();
     let strings = Strings::read(&archive);
     if strings.phonetic {
         lost.add("phonetic guides");
@@ -563,6 +569,9 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         formats: HashMap::new(),
         objects: drawings::Objects::default(),
         shown: 0,
+        linked: 0,
+        shapes: shape_theme,
+        colors,
         names: &names,
         sheet_names: sheets.iter().map(|s| s.name.as_str()).collect(),
     };
@@ -663,6 +672,10 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
         zip.start_file(name.as_str(), packed).map_err(failed)?;
         let copied = archive.stream(source, |r| std::io::copy(r, &mut zip));
         copied.transpose()?;
+    }
+    for (name, data) in &objects.made {
+        zip.start_file(name.as_str(), stored).map_err(failed)?;
+        zip.write_all(data)?;
     }
     let mut listed = String::new();
     let objects = objects.listed();
@@ -783,9 +796,6 @@ fn unsaid(archive: &Archive, sheets: &[Sheet], lost: &mut Lost) {
         if setup.is_some_and(|p| is_set(p, "blackAndWhite", false)) {
             lost.add("printing in black and white");
         }
-        if sheet.root.child("picture").is_some() {
-            lost.add("the backgrounds of sheets");
-        }
         if sheet.root.child("legacyDrawingHF").is_some() {
             lost.add("pictures in headers and footers");
         }
@@ -848,8 +858,14 @@ struct Writer<'a> {
     pages: page::Pages,
     formats: HashMap<u32, Rc<cells::Shown>>,
     objects: drawings::Objects,
-    /// How many pictures and charts there were.
+    /// How many drawings there were.
     shown: usize,
+    /// How many empty cells have links.
+    linked: u32,
+    /// What of the theme shapes take, and its colours in the order files
+    /// number them.
+    shapes: ShapeTheme,
+    colors: [u32; 12],
     names: &'a [Name],
     sheet_names: Vec<&'a str>,
 }

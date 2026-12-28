@@ -6038,10 +6038,11 @@ found") come back from zcel's save with nothing dropped, and
   repeated is kept as runs and written out up to about three million cells
   (`MAX_REPEATED`), where Excel fills all 32 million of a test file in
   six seconds; past that zcel says that cells were left out. Left: links
-  to other files (the values stay), shapes, text boxes and form controls,
+  to other files (the values stay), form controls,
   PivotTables, tracked changes, what-if tables
   (`MULTIPLE.OPERATIONS`; the values stay), macros, passwords of
   protection, files with a password to open.
+  Shapes and text boxes: done 2026-12-27, see "Saving as `.ods`" below.
 
 ### 0.4-C. Everyday editing
 
@@ -8586,7 +8587,7 @@ under "Not planned" with its reason.
   lists what does not come back. The 500,000 cells take 5.9 s and no
   more memory than an `.xlsx`. Decided: saving in place asks each time,
   in Excel's words; Save As asks only when something is left out, and
-  says what. Left, and mostly beyond Excel's own `.ods` too: shapes,
+  says what. Left, and mostly beyond Excel's own `.ods` too:
   form controls, PivotTables, sparklines, links to other files, macros
   and the rest listed in `docs/limitations.md`; LibreOffice shows
   `#NAME?` for a name of another sheet used in a formula. Reviewed
@@ -8603,6 +8604,33 @@ under "Not planned" with its reason.
   (`tests/save_xlsb.rs`); a chart series reading a name is written in the
   `.ods` with its cells or its values; the questions name the rest. Left:
   phonetic guides in notes of an `.xlsb` are not named.
+  Shapes and pictures: done 2026-12-27. `ods/write/shapes.rs` writes
+  shapes, text boxes, connectors, groups and the looks of pictures;
+  `ods/shapes.rs` and `ods/outline.rs` read them. Excel 365 was asked
+  first what it keeps of its own `.ods`: all of these but the links of
+  shapes, their glows and the like, vertical text and hidden shapes, and
+  every preset but the rectangle comes back to it as a freeform. zcel says
+  which preset a shape is, in LibreOffice's words (`ooxml-star5`), beside
+  the path Excel draws, so that a file of zcel's has its presets again.
+  The formulas of paths are worked out once, for the size the shape has.
+  Excel opened zcel's files of 13 fixtures with shapes, WordArt, equations
+  and pictures, and files made again of Excel's, without repair.
+  Decided: a gradient's strength is read and written as its transparency,
+  as Excel does and the standard does not; where a file is LibreOffice's,
+  zcel reads what Excel passes over (gradients of several colours, blurred
+  shadows, hatches, hidden shapes, sizes of arrowheads). Tests:
+  `ods_shapes.rs` compares the shapes of `shapes.xlsx` and the
+  pictures of `pictures.xlsx` with what comes back from zcel's `.ods` and
+  from Excel's (`make-ods-drawings.ps1`), reads shapes written in
+  LibreOffice's way by hand, and files made to ask for more than there is.
+  Links on empty cells and pictures behind a sheet's cells are written
+  and read too; Excel reads the first and writes the second, so each has
+  its form. Decided: what Excel's own `.ods` does not hold stays out and
+  named: screen tips, pictures in headers, the company and the manager,
+  split panes, patterns and gradients of cells, links of shapes.
+  LibreOffice itself was not at hand to open zcel's files. Left: shapes
+  that LibreOffice has and Excel does not are freeforms; the text on a
+  line.
 - **XL** Saving as `.xls` (BIFF8 in a compound file, with Excel's
   compatibility losses reported first as Excel's checker does). Split
   before starting.

@@ -1,13 +1,16 @@
-//! Pictures and charts of a sheet, each in the cell its corner is in: the
-//! other way round from `ods/drawings.rs`.
+//! The drawings of a sheet, each in the cell its corner is in: the other
+//! way round from `ods/drawings.rs`.
 
 use std::collections::{BTreeMap, HashMap};
+
+use zcel_core::shape::color::Rgba;
 
 use super::super::super::model::attr;
 use super::super::super::source::{is_set, links, part};
 use super::super::super::xml::{Item, Node, Pull};
 use super::super::drawings::picture_type;
 use super::rules::{local, part as child};
+use super::shapes::{self, Around};
 use super::{Sheet, Writer, chart, inches, xml_text};
 
 /// What goes into the file beside the sheets.
@@ -17,7 +20,15 @@ pub(super) struct Objects {
     pub charts: Vec<String>,
     /// Pictures: the part they are and the name they get.
     pub pictures: Vec<(String, String)>,
+    /// Pictures that are no part, as patterns become: the name and what is
+    /// in it.
+    pub made: Vec<(String, Vec<u8>)>,
+    /// How large pictures are of themselves, by their parts.
+    pub sizes: HashMap<String, Option<(f64, f64)>>,
     known: HashMap<String, usize>,
+    patterns: HashMap<(String, u32, u32), String>,
+    /// How many sheets had drawings.
+    count: usize,
 }
 
 impl Objects {
@@ -32,14 +43,37 @@ impl Objects {
             out.push((format!("Object {i}/content.xml"), "text/xml"));
             out.push((format!("Object {i}/styles.xml"), "text/xml"));
         }
-        for (_, name) in &self.pictures {
+        let made = self.made.iter().map(|(name, _)| name);
+        for name in self.pictures.iter().map(|(_, name)| name).chain(made) {
             let end = name.rsplit_once('.').map_or("", |(_, end)| end);
             out.push((name.clone(), picture_type(end)));
         }
         out
     }
 
-    fn picture(&mut self, source: &str) -> Option<String> {
+    /// The tile of the pattern `name`, in its two colours.
+    pub(super) fn pattern(&mut self, name: &str, ink: Rgba, ground: Rgba) -> Option<String> {
+        let key = (name.to_owned(), bits(ink), bits(ground));
+        if let Some(file) = self.patterns.get(&key) {
+            return Some(file.clone());
+        }
+        let rows = zcel_core::shape::pattern::tile(name);
+        let dots = (0..64).map(|i| rows[i / 8] & (0x80 >> (i % 8)) != 0);
+        let raster = crate::raster::Raster {
+            width: 8,
+            height: 8,
+            rect: [0., 0., 8., 8.],
+            rgba: dots
+                .flat_map(|set| bits(if set { ink } else { ground }).to_be_bytes())
+                .collect(),
+        };
+        let file = format!("media/pattern{}.png", self.made.len() + 1);
+        self.made.push((file.clone(), raster.png()?));
+        self.patterns.insert(key, file.clone());
+        Some(file)
+    }
+
+    pub(super) fn picture(&mut self, source: &str) -> Option<String> {
         let place = match self.known.get(source) {
             Some(place) => *place,
             None => {
@@ -56,6 +90,11 @@ impl Objects {
         };
         Some(self.pictures[place].1.clone())
     }
+}
+
+/// Red, green, blue and opacity in one number.
+fn bits(color: Rgba) -> u32 {
+    color.rgb << 8 | (color.alpha * 255.).round() as u32
 }
 
 /// How wide columns and how high rows are, in inches.
@@ -152,7 +191,7 @@ fn corner(node: &Node) -> Option<(u32, u32, f64, f64)> {
 }
 
 impl Writer<'_> {
-    /// The pictures and charts of a sheet, by their cells.
+    /// The drawings of a sheet, by their cells.
     pub(super) fn drawings(&mut self, sheet: &Sheet) -> Vec<((u32, u32), String)> {
         let mut out = Vec::new();
         let Some(link) = sheet
@@ -167,6 +206,8 @@ impl Writer<'_> {
         };
         let targets = links(self.archive, &link.target);
         let sizes = Sizes::read(self, sheet);
+        self.objects.count += 1;
+        let around = Around::new(&drawing, &targets, self.objects.count);
         for anchor in drawing.nodes() {
             let Some(object) = anchor.nodes().find(|n| {
                 !matches!(
@@ -213,13 +254,16 @@ impl Writer<'_> {
                     (length(ext, "cx"), length(ext, "cy"))
                 }
             };
+            let object = shapes::chosen(object).unwrap_or(object);
+            if matches!(local(object), "sp" | "cxnSp" | "pic" | "grpSp") {
+                let shape = self.shape(object, [x, y, width, height], &around);
+                out.extend(shape.map(|shape| ((row, col), shape)));
+                continue;
+            }
             let Some(inside) = self.object(object, &targets, (width, height)) else {
                 continue;
             };
-            let about = object
-                .nodes()
-                .find(|n| local(n).starts_with("nv"))
-                .and_then(|n| child(n, "cNvPr"));
+            let about = shapes::about(object);
             let about = |name: &str| about.and_then(|a| a.get(name)).unwrap_or_default();
             let style = self.styles.other(
                 "gr",
@@ -229,8 +273,9 @@ impl Writer<'_> {
             );
             self.shown += 1;
             let frame = format!(
-                "<draw:frame{}{}{}{}{}{}{}>{inside}<svg:title>{}</svg:title><svg:desc>{}</svg:desc></draw:frame>",
+                "<draw:frame{}{}{}{}{}{}{}{}>{inside}<svg:title>{}</svg:title><svg:desc>{}</svg:desc></draw:frame>",
                 attr("draw:z-index", self.shown),
+                attr("draw:id", around.id(about("id"))),
                 attr("draw:style-name", style),
                 attr("draw:name", about("name")),
                 attr("svg:x", inches(x)),
@@ -245,8 +290,8 @@ impl Writer<'_> {
         out
     }
 
-    /// The picture or chart in a frame; `None` for what has no form here,
-    /// which is noted.
+    /// The chart in a frame; `None` for what has no form here, which is
+    /// noted.
     fn object(
         &mut self,
         object: &Node,
@@ -255,40 +300,6 @@ impl Writer<'_> {
     ) -> Option<String> {
         const SHOWN: &str = r#" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#;
         match local(object) {
-            "pic" => {
-                let picture = child(object, "blipFill")
-                    .and_then(|b| child(b, "blip"))
-                    .and_then(|b| targets.get(b.get("r:embed")?))
-                    .filter(|l| !l.external)
-                    .and_then(|l| self.objects.picture(&l.target));
-                if picture.is_none() {
-                    self.lost.add("some pictures");
-                }
-                if child(object, "blipFill")
-                    .is_some_and(|b| child(b, "srcRect").is_some_and(|r| !r.tag.attrs.is_empty()))
-                {
-                    self.lost.add("how pictures are cropped");
-                }
-                // Only where it lies and how large it is are written.
-                let turned = child(object, "spPr").is_some_and(|look| {
-                    let moved = child(look, "xfrm").is_some_and(|x| {
-                        ["rot", "flipH", "flipV"].iter().any(|a| x.get(a).is_some())
-                    });
-                    moved || child(look, "ln").is_some() || child(look, "effectLst").is_some()
-                });
-                // What its colours are put through is said inside the blip.
-                let tinted = child(object, "blipFill")
-                    .and_then(|b| child(b, "blip"))
-                    .is_some_and(|b| b.nodes().any(|n| local(n) != "extLst"));
-                if turned || tinted {
-                    self.lost
-                        .add("how pictures are turned, recolored, outlined and given effects");
-                }
-                Some(format!(
-                    "<draw:image{}{SHOWN}",
-                    attr("xlink:href", picture?)
-                ))
-            }
             "graphicFrame" => {
                 let target = child(object, "graphic")
                     .and_then(|g| child(g, "graphicData"))
@@ -316,13 +327,9 @@ impl Writer<'_> {
                     )
                 ))
             }
-            // Slicers and the newest charts, which are said by their parts.
-            "AlternateContent" => {
-                self.lost.add("some charts, shapes and slicers");
-                None
-            }
+            // The newest charts and slicers, the last said by their parts.
             _ => {
-                self.lost.add("shapes and text boxes");
+                self.lost.add("some charts, shapes and slicers");
                 None
             }
         }

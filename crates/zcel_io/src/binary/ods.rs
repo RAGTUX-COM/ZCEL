@@ -12,8 +12,10 @@ mod drawings;
 mod formula;
 mod looks;
 mod numbers;
+mod outline;
 mod page;
 mod rules;
+mod shapes;
 mod text;
 mod write;
 
@@ -41,6 +43,7 @@ use formula::Foreign;
 use looks::{Format, Looks, inches};
 use page::Pages;
 use rules::{Conditional, Rect, Regions};
+use shapes::{Ids, Reader, Shapes};
 
 pub(crate) use write::write;
 
@@ -272,8 +275,11 @@ struct Sheet {
     listed: Option<Node>,
     notes: Vec<Note>,
     frames: Vec<Frame>,
+    ids: Ids,
     links: String,
     relations: String,
+    /// Where the picture behind the cells is.
+    background: Option<String>,
     link_count: usize,
     /// The merged cells that go on below, by their first column: the last
     /// column, the last row and the style.
@@ -302,6 +308,7 @@ struct Name {
 struct Converter {
     settings: Settings,
     looks: Looks,
+    shapes: Shapes,
     pages: Pages,
     lost: Lost,
     /// There is a spreadsheet in the file, whatever is in it.
@@ -559,8 +566,7 @@ impl Converter {
                     "table:table-row" => self.row(&mut sheet, pull, &tag),
                     "table:shapes" => {
                         for node in pull.node(tag).nodes() {
-                            let frame = Frame::read(node, None, &mut self.lost);
-                            sheet.frames.extend(frame);
+                            self.drawing(&mut sheet, node, None);
                         }
                     }
                     "table:named-expressions" => {
@@ -943,15 +949,13 @@ impl Converter {
         }
         self.merge(sheet, node, (row, first), &parts[0].2);
         let format = parts[0].2.clone();
-        let (value, formula) = self.held(sheet, node, (row, first, last), &format);
+        let (value, formula) = self.held(sheet, node, [row, row + rows - 1, first, last], &format);
         for child in node.nodes() {
             match child.tag.name.as_str() {
                 "office:annotation" => self.note(sheet, child, (row, first)),
                 name if name.starts_with("draw:") => {
-                    let frame = Frame::read(child, Some((row, first)), &mut self.lost);
-                    sheet.frames.extend(frame);
+                    self.drawing(sheet, child, Some((row, first)));
                 }
-                "table:shapes" => self.lost.add("shapes and text boxes"),
                 _ => {}
             }
         }
@@ -966,6 +970,13 @@ impl Converter {
                 formula: formula.clone(),
             });
         }
+    }
+
+    /// Something drawn, in a cell or without one on the sheet.
+    fn drawing(&mut self, sheet: &mut Sheet, node: &Node, cell: Option<(u32, u32)>) {
+        let (shapes, lost, ids) = (&mut self.shapes, &mut self.lost, &mut sheet.ids);
+        let reader = Reader::new(shapes, &self.looks, lost, ids, cell);
+        sheet.frames.extend(reader.read(node));
     }
 
     fn merge(
@@ -1008,7 +1019,7 @@ impl Converter {
         &mut self,
         sheet: &mut Sheet,
         node: &Node,
-        (row, first, last): (u32, u32, u32),
+        [row, bottom, first, last]: Rect,
         format: &Format,
     ) -> (Value, Option<CellFormula>) {
         let mut words = text::paragraphs(node);
@@ -1019,7 +1030,12 @@ impl Converter {
             self.lost.add("all but the first link of some cells");
         }
         if let Some(link) = words.link.take() {
-            self.link(sheet, &link, &words.text, range_text(row, row, first, last));
+            self.link(
+                sheet,
+                &link,
+                &words.text,
+                range_text(row, bottom, first, last),
+            );
         }
         let formula = node.get("table:formula").and_then(|text| {
             let text = match formula::translate(text) {
@@ -1654,6 +1670,7 @@ impl Converter {
             sheet.xml.margins = printing.margins;
             sheet.xml.page = printing.page;
             sheet.xml.header_footer = printing.header_footer;
+            sheet.background = printing.background;
         }
         let filtered = flag("filterMode", sheet.filtered && sheet.has_filter);
         if !properties.is_empty() || !filtered.is_empty() {
@@ -1789,12 +1806,30 @@ impl Converter {
                 );
                 sheet.xml.legacy_drawing = r#"<legacyDrawing r:id="boxes"/>"#.into();
             }
-            if let Some(d) = drawings.sheet(archive, &sheet.frames, &mut self.lost) {
+            if let Some(d) = drawings.sheet(
+                archive,
+                &mut sheet.frames,
+                &sheet.ids,
+                (&column, &row),
+                &mut self.lost,
+            ) {
                 let _ = write!(
                     links,
                     r#"<Relationship Id="drawing" Type="{OFFICE}drawing" Target="../drawings/drawing{d}.xml"/>"#
                 );
                 sheet.xml.drawing = r#"<drawing r:id="drawing"/>"#.into();
+            }
+            if let Some(href) = &sheet.background {
+                match drawings.image(archive, href) {
+                    Some(image) => {
+                        let _ = write!(
+                            links,
+                            r#"<Relationship Id="background" Type="{OFFICE}image" Target="../media/{image}"/>"#
+                        );
+                        sheet.xml.picture = r#"<picture r:id="background"/>"#.into();
+                    }
+                    None => self.lost.add("some pictures"),
+                }
             }
             if !links.is_empty() {
                 files.push((

@@ -100,47 +100,54 @@ worksheet functions zcel computes, see [functions.md](functions.md).
 - **Data-loss risk: what the `.xlsb` question does not name.** Phonetic
   guides in notes are left out of an `.xlsb` without a word.
 - **Data-loss risk: saving as `.ods`.** Much of a workbook has no place in
-  the format, for Excel either. Not in the file are: shapes, text boxes,
-  form controls and embedded objects, PivotTables, slicers and what-if
-  tables (their cells stay, as plain values), charts of the newest kinds
-  and diagrams, sparklines, macros, scenarios, data connections, links to
-  other files (the values of formulas with one stay) and names for them,
-  pictures and data types in cells, errors such as `#SPILL!` (which
-  become `#VALUE!`), backgrounds of sheets, the styles of
-  tables, patterns and gradients of fills, how pictures are cropped,
-  turned, recoloured, outlined and given effects, pictures in headers and
+  the format, for Excel either. Not in the file are: form controls and
+  embedded objects, PivotTables, slicers and what-if tables (their cells
+  stay, as plain values), charts of the newest kinds and diagrams,
+  sparklines, macros, scenarios, data connections, links to other files (the
+  values of formulas with one stay) and names for them, pictures and data
+  types in cells, errors such as `#SPILL!` (which become `#VALUE!`), the
+  styles of tables, patterns and gradients of fills, pictures in headers and
   footers, checkboxes in cells (which stay `TRUE` and `FALSE`), a link's
-  screen tip, links on empty cells, the company and the manager among the
-  properties, the advice to open the workbook read-only and the password
-  to modify it, manual calculation, whether an outline's summary rows are
-  above, phonetic guides, custom views, the sort a table or sheet remembers, panes that
-  are split and not frozen, and the ranges of a protected sheet that may
-  be edited. Names of tables in formulas become cells, conditional formats
-  stop at the first rule that holds, formulas that spill become arrays of
-  the size they had, threads of comments become notes, and a sheet only a
-  macro can show becomes a hidden one. Colour scales,
-  data bars and icon sets are written in LibreOffice's way, which Excel
-  does not read. Saving in place asks each time, as Excel does; Save As
-  asks only when something is left out, and names each of the things
-  above that the workbook has, where Excel does not ask. Not named in the
-  question, since nearly every workbook has them or little is lost: theme
-  colours become plain ones; what of a chart is neither its kind, its
-  cells, its titles, its legend, its axes nor its colours is left out; a
-  chart series that reads a name reads the cells the name stands for, or
-  keeps its last values where the name is of no cells, as in Excel's
-  `.ods`. A cell with an error is written as Excel writes it, with a kind
-  of value (`error`) that ODF does not list. A workbook with a password, to open it or on a
-  protected sheet, is refused, as in Excel.
+  screen tip, links on empty cells past 50,000 of them, the company and the
+  manager among the properties, the advice to open the workbook read-only and
+  the password to modify it, manual calculation, whether an outline's summary
+  rows are above, phonetic guides, custom views, the sort a table or sheet
+  remembers, panes that are split and not frozen, and the ranges of a
+  protected sheet that may be edited. Of shapes these are left out: glows,
+  reflections, soft edges and 3-D looks, lines of several strokes, WordArt's
+  forms and the outlines and gradients of its letters, columns of text, the
+  links of shapes and pictures, and the cell a shape takes its text from; an
+  equation becomes text. Of pictures, the form one is cut to and recolouring
+  other than brightness, contrast, greyscale and black and white at the half
+  are left out. Names of tables in formulas become cells, conditional formats
+  stop at the first rule that holds, formulas that spill become arrays of the
+  size they had, threads of comments become notes, and a sheet only a macro
+  can show becomes a hidden one. Colour scales, data bars and icon sets are
+  written in LibreOffice's way, which Excel does not read. Saving in place
+  asks each time, as Excel does; Save As asks only when something is left
+  out, and names each of the things above that the workbook has, where Excel
+  does not ask. Not named in the question, since nearly every workbook has
+  them or little is lost: theme colours become plain ones; a pattern in a
+  shape becomes a picture of it; a shape no longer grows with the cells under
+  it; what of a chart is neither its kind, its cells, its titles, its legend,
+  its axes nor its colours is left out; a chart series that reads a name
+  reads the cells the name stands for, or keeps its last values where the
+  name is of no cells, as in Excel's `.ods`. A cell with an error is written
+  as Excel writes it, with a kind of value (`error`) that ODF does not list.
+  Pictures behind the cells of a sheet are written as Excel writes them,
+  though Excel does not read them again. A workbook with a password, to open
+  it or on a protected sheet, is refused, as in Excel.
 - **Data-loss risk: converting `.ods` to `.xlsx`.** An `.ods` workbook is
   read much like the `.xlsx` Excel saves of it, except for these, which the
-  `.xlsx` you save does not contain: shapes, text boxes and form controls,
-  PivotTables and what-if tables (their cells stay, as plain values), links
-  to other files (the last values stay), macros, tracked changes and the
-  passwords of protected sheets, which are then protected without one. The
-  message shown on opening names those the file has. Cells past Excel's
-  last row or column are left out, and of cells that a file only repeats,
-  those past about three million. An `.ods` file with a password to open
-  is refused.
+  `.xlsx` you save does not contain: form controls, the links of shapes and
+  pictures, the text of lines, PivotTables and what-if tables (their cells
+  stay, as plain values), links to other files (the last values stay),
+  macros, tracked changes and the passwords of protected sheets, which are
+  then protected without one. The message shown on opening names those the
+  file has. Cells past Excel's last row or column are left out, and of cells
+  that a file only repeats, those past about three million. An `.ods` file
+  with a password to open is refused. A shape that is neither one of Excel's
+  presets by name nor a rectangle becomes a freeform, as in Excel.
 - **Data-loss risk: converting `.xls` to `.xlsx`.** An `.xls` workbook is
   read like the `.xlsx` Excel saves of it, except for these, which the
   `.xlsx` you save does not contain: charts and chart sheets, pictures,
