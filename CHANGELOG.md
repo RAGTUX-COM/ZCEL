@@ -863,6 +863,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- On a scaled screen columns are as wide as Excel's: at 175% a column
+  nobody has resized is 7% wider than before, and amounts that fit in
+  Excel no longer show as hashes. The widths in your files are not
+  changed.
 - A press on a locked object of a protected sheet does nothing and says
   nothing; the message comes only when a change is tried, as in Excel.
 - Pictures inserted together, or dropped together on the window, are one
@@ -1017,6 +1021,9 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- Column widths of Excel files saved on a scaled screen are written back as
+  they were read; zcel rounded them to the pixels of a screen at 100%, and
+  dropped the ones as wide as a default column there.
 - The galleries of the Table Design, Sparkline and Equation tabs no longer
   draw their last pictures below the gallery at some scales.
 - The boxes of Page Layout > Scale to Fit end at one edge, a title too

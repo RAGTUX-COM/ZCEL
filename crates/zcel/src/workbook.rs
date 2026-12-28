@@ -2587,7 +2587,8 @@ impl Workbook {
     ) -> impl IntoElement + use<> {
         // Columns are counted in the widest digit of the book's default
         // font and rows are as tall as a line of it, as it is drawn here.
-        self.state.set_font_metrics(styling::book_font_metrics());
+        self.state
+            .set_font_metrics(styling::book_font_metrics(), window.scale_factor());
         if self.state.on_chart_sheet() {
             let height = f32::from(window.viewport_size().height)
                 - self.grid_top()

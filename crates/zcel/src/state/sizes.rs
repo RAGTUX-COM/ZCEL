@@ -144,21 +144,21 @@ impl GridState {
         let set: Vec<f32> = self
             .book
             .col_widths_in(self.sheet, cols)
-            .map(|(_, w)| stored_to_chars(w, self.digit_width))
+            .map(|(_, w)| stored_to_chars(w, self.digit()))
             .collect();
         let mut all = set.clone();
         if (set.len() as u32) < count {
-            all.push(stored_to_chars(self.default_col_stored(), self.digit_width));
+            all.push(stored_to_chars(self.default_col_stored(), self.digit()));
         }
         same(&all)
     }
 
     /// The width a file would store for a column nobody has resized.
     fn default_col_stored(&self) -> f32 {
-        let digit = self.digit_width;
+        let digit = self.digit();
         match self.book.default_col_width(self.sheet).width {
             Some(width) => width,
-            None => metrics::px_to_stored(self.default_col_px(), digit),
+            None => metrics::px_to_stored(self.default_col_px(digit), digit),
         }
     }
 
@@ -247,7 +247,7 @@ impl GridState {
             self.hide_for_size(Axis::Cols, cols);
             return;
         }
-        let stored = chars_to_stored(chars, self.digit_width);
+        let stored = chars_to_stored(chars, self.digit());
         let setting = (stored != self.default_col_stored()).then_some(stored);
         let view = self.view();
         let before: Vec<(u32, Option<ColWidth>)> = cols
@@ -267,7 +267,7 @@ impl GridState {
     /// The width of the sheet's columns that have none of their own, in
     /// characters, as Excel's Standard Width dialog offers it.
     pub fn default_col_chars(&self) -> f32 {
-        stored_to_chars(self.default_col_stored(), self.digit_width)
+        stored_to_chars(self.default_col_stored(), self.digit())
     }
 
     /// Format > Default Width: the columns nobody has sized are `chars`
@@ -290,7 +290,7 @@ impl GridState {
             return Ok(());
         }
         let before = self.book.default_col_width(self.sheet);
-        let stored = chars_to_stored(chars, self.digit_width);
+        let stored = chars_to_stored(chars, self.digit());
         let now = zcel_core::DefaultColWidth {
             width: Some(stored),
             ..before

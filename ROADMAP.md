@@ -9156,7 +9156,7 @@ German Excel does. The language of the interface is not part of it.
 Exit: a workbook opened beside Excel shows the same numbers in the same
 places at every scale.
 
-- **M** C1. Column widths of the screen's scale. At 175% Excel's default
+- **M** ~~C1. Column widths of the screen's scale. At 175% Excel's default
   column is 120 device pixels and zcel's 112, so amounts that fit in
   Excel are hashes in zcel. Needs: widths worked out from the digit
   of the default font at the screen's scale (7, 9, 11, 13, 15 pixels at
@@ -9164,7 +9164,22 @@ places at every scale.
   PDF pages laid out apart from the screen. Test: `Range.Text` and
   `Range.Width` of Excel for a sheet of widths and amounts against
   zcel's fit at each scale. Only 175% can be measured here. Files:
-  `zcel/src/state/metrics.rs`, `state/sizes.rs`, `state/view.rs`.
+  `zcel/src/state/metrics.rs`, `state/sizes.rs`, `state/view.rs`.~~ Done
+  2026-12-27 for columns and the row headers' width: `GridState` counts
+  them in the digit of the screen (`set_font_metrics` takes its scale)
+  and gives them in logical pixels. Decision 12 of `docs/design.md` says
+  what that costs. Widths read from a file are written back as they are
+  (`with_widths` in `zcel_io/src/outline.rs`; the writer rounded them to
+  sevenths of a digit). Pages,
+  Page Layout view and pictures of cells do not follow the screen. Held
+  by `columns_are_whole_pixels_of_the_screen_as_wide_as_excels` (widths
+  read from Excel at 175%), `a_screen_changes_no_width_but_one_that_is_dragged`
+  and `paper_and_pictures_are_laid_out_alike_on_every_screen`. Left: rows
+  (35 pixels at 175% where Excel has 34; the default height is kept in
+  the book in points, so rounding it by the screen must first be kept
+  apart from what is saved); hashes at 100% to 150% where the text is a
+  hair wider than its column, as zcel's digits are not whole pixels; and
+  a measurement of Excel at any scale but 175%.
 - **M** C2. Turned and stacked text on the grid. Excel draws it turned,
   spills it over borders at an angle, and grows the row to fit. zcel draws
   it level, though its PDF pages turn it, and does not grow the row, so

@@ -199,6 +199,94 @@ fn mark_rows(xml: &str, rows: impl Iterator<Item = u32>, mark: &str, hidden: u32
     out
 }
 
+/// The `<col>` elements of a worksheet part, and where in it the element
+/// around them starts and ends: where it belongs, if there is none.
+fn col_elements(xml: &str) -> Option<(usize, usize, Vec<Tag>)> {
+    if let (Some(start), Some(close)) = (xml.find("<cols>"), xml.find("</cols>")) {
+        let end = close + "</cols>".len();
+        let elements = children(&xml[start..end])
+            .iter()
+            .filter_map(|c| Tag::parse(&c.xml))
+            .collect();
+        return Some((start, end, elements));
+    }
+    let at = xml.find("<sheetData")?;
+    Some((at, at, Vec::new()))
+}
+
+/// The columns a `<col>` is for, numbered from 1.
+fn span(tag: &Tag) -> Option<(u32, u32)> {
+    let number = |key: &str| tag.get(key).and_then(|v| v.parse::<u32>().ok());
+    number("min").zip(number("max"))
+}
+
+/// Whether the writer, which counts widths in pixels of a 7-pixel digit
+/// and leaves out the default's 64, writes `width` as it is.
+pub(crate) fn writes_width(width: f32) -> bool {
+    let pixels = (f64::from(width) * 7.).round();
+    pixels != 64. && (pixels * 256. / 7.).floor() / 256. == f64::from(width)
+}
+
+/// The part with exactly these widths (in characters) on these columns,
+/// which come in order. A `<col>` covering columns of several widths is
+/// split, and a column with no `<col>` gets one.
+pub(crate) fn with_widths(xml: &str, widths: &[(u32, f32)]) -> String {
+    let Some((start, end, elements)) = col_elements(xml) else {
+        return xml.to_owned();
+    };
+    let mut out: Vec<Tag> = Vec::with_capacity(elements.len() + widths.len());
+    let piece = |from: &Tag, min: u32, max: u32, width: Option<f32>| {
+        let mut tag = from.clone();
+        tag.set("min", min.to_string());
+        tag.set("max", max.to_string());
+        if let Some(width) = width {
+            // Files have widths to a 256th, which `f64` prints in full;
+            // any other is printed as short as it was read.
+            let text = if (width * 256.).fract() == 0. {
+                f64::from(width).to_string()
+            } else {
+                width.to_string()
+            };
+            tag.set("width", text);
+            tag.set("customWidth", "1");
+        }
+        tag
+    };
+    let bare = Tag {
+        name: "col".to_owned(),
+        attrs: Vec::new(),
+    };
+    // From 1, as the file numbers them.
+    let mut left = widths.iter().map(|(c, w)| (c + 1, *w)).peekable();
+    for element in &elements {
+        let Some((min, max)) = span(element) else {
+            out.push(element.clone());
+            continue;
+        };
+        while let Some((col, width)) = left.next_if(|(c, _)| *c < min) {
+            out.push(piece(&bare, col, col, Some(width)));
+        }
+        let mut next = min;
+        while let Some((col, width)) = left.next_if(|(c, _)| *c <= max) {
+            if next < col {
+                out.push(piece(element, next, col - 1, None));
+            }
+            let mut last = col;
+            while last < max && left.next_if_eq(&(last + 1, width)).is_some() {
+                last += 1;
+            }
+            out.push(piece(element, col, last, Some(width)));
+            next = last + 1;
+        }
+        if next <= max {
+            out.push(piece(element, next, max, None));
+        }
+    }
+    out.extend(left.map(|(col, width)| piece(&bare, col, col, Some(width))));
+    let inner: String = out.iter().map(|t| t.to_xml("")).collect();
+    format!("{}<cols>{inner}</cols>{}", &xml[..start], &xml[end..])
+}
+
 /// The part with `key="1"` on each of `cols`. A `<col>` covering
 /// more than the column is split, and a column with no `<col>` gets one,
 /// without a width: it keeps the sheet's default.
@@ -206,25 +294,8 @@ fn mark_cols(xml: &str, cols: &[u32], key: &str) -> String {
     if cols.is_empty() {
         return xml.to_owned();
     }
-    let (start, end, mut elements) = match (xml.find("<cols>"), xml.find("</cols>")) {
-        (Some(start), Some(close)) => {
-            let end = close + "</cols>".len();
-            let elements: Vec<Tag> = children(&xml[start..end])
-                .iter()
-                .filter_map(|c| Tag::parse(&c.xml))
-                .collect();
-            (start, end, elements)
-        }
-        _ => {
-            let Some(at) = xml.find("<sheetData") else {
-                return xml.to_owned();
-            };
-            (at, at, Vec::new())
-        }
-    };
-    let span = |tag: &Tag| -> Option<(u32, u32)> {
-        let number = |key: &str| tag.get(key).and_then(|v| v.parse::<u32>().ok());
-        number("min").zip(number("max"))
+    let Some((start, end, mut elements)) = col_elements(xml) else {
+        return xml.to_owned();
     };
     for &col in cols {
         // Columns are numbered from 1 in the file.
@@ -324,6 +395,25 @@ pub(crate) fn with_summary_sides(inner: &str, built: Option<&Tag>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn widths_are_put_on_their_columns_as_they_are() {
+        let xml = r#"<worksheet><cols><col min="2" max="5" width="9.14" style="1"/></cols><sheetData/></worksheet>"#;
+        let widths = [(0, 3.2), (2, 9.152_344), (3, 9.152_344), (5, 9.140_625)];
+        assert_eq!(
+            with_widths(xml, &widths),
+            concat!(
+                r#"<worksheet><cols><col min="1" max="1" width="3.2" customWidth="1"/>"#,
+                r#"<col min="2" max="2" width="9.14" style="1"/>"#,
+                r#"<col min="3" max="4" width="9.15234375" style="1" customWidth="1"/>"#,
+                r#"<col min="5" max="5" width="9.14" style="1"/>"#,
+                r#"<col min="6" max="6" width="9.140625" customWidth="1"/></cols>"#,
+                r#"<sheetData/></worksheet>"#
+            )
+        );
+        assert!(writes_width(8.710_937_5) && writes_width(12.));
+        assert!(!writes_width(9.140_625) && !writes_width(9.152_344));
+    }
 
     fn collapsed(xml: &str, rows: &[u32]) -> String {
         mark_rows(xml, rows.iter().copied(), " collapsed=\"1\"", u32::MAX)

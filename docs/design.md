@@ -1632,9 +1632,7 @@ Only 175% was measured. What follows is derived and marked so.
   100%; by the rule in 3.7, 80 d at 125% (digit 9, padding 6), 96 d at
   150% (digit 11, padding 7), 120 d at 175% (measured), 136 d at 200%
   (digit 15, padding 10). In logical pixels that is 64, 64, 64, 68.6
-  and 68. zcel works in logical pixels and should keep 64 at every
-  scale; at 175% and 200% its columns are then 6% narrower on screen
-  than Excel's. Record that in `docs/limitations.md` when F3 lands.
+  and 68. zcel does the same (decision 12).
 - The default row was 34 d at 175% (19.4 px); 20 d at 100% is derived.
 
 ## 10. Decisions
@@ -1660,7 +1658,39 @@ Each is made here and can be reversed by whoever disagrees.
    `windows-registry`, because `unsafe` is denied (7).
 10. The sheet stays white in the dark theme, as in Excel (2.3).
 11. Menus stay inside the window (6.5).
-12. The default column is 64 logical pixels at every scale (9).
+12. Columns are whole device pixels, counted in the default font's digit
+    rounded on the screen they are shown on, as in Excel (9). Changed
+    2026-12-27; until then a default column was 64 logical pixels at every
+    scale, because the grid is laid out in logical pixels and one width
+    for all screens was simpler. That made columns 7% narrower at 175%
+    than Excel's while the text was as wide, so amounts that fit in Excel
+    were hashes. Measured in Excel at 175% (digit 13 d): a default column
+    is 120 d, and stored widths of 9.140625, 8.7109375, 12 and 20 are 119,
+    113, 156 and 260 d, by the formula of decision 13 with the digit of
+    the screen. What the change costs:
+    - A file opened on another screen shows up to 7% more or fewer
+      columns, and a window moved between screens is laid out again. The
+      stored widths stay as they are: opening and saving writes what was
+      read (until this change the writer rounded widths to sevenths of a
+      digit and left out those of 64 pixels at 100%), where Excel writes its screen's pixels back (9.140625 comes
+      out of Excel at 175% as 9.15234375). Only a column that is resized
+      or fitted is stored in the digit of the screen it is done on, as
+      in Excel, and so may be a pixel off on another.
+    - Pages do not follow the screen: PDF pages have a geometry of
+      their own, and Page Layout view and pictures of cells count
+      columns as a 100% screen does. Going to Page Layout view at 175%
+      therefore narrows the columns a little.
+    - Frozen panes and splits need nothing: they are lines, and the
+      columns' sums. A split bar kept in twips may stand a few pixels off
+      when the file is opened at another scale.
+    - A drawing anchored to two cells is stretched with its columns; one
+      anchored to one cell keeps its size. Excel does both.
+    - Widths are no longer whole logical pixels (68.57 at 175%), so tests
+      of `GridState` count at a scale of 1, which is the default there;
+      a window under test has a scale of 2.
+    Rows still are whole logical pixels: 35 d at 175% where Excel has 34.
+    Their height is kept in the book in points, so rounding it on the
+    screen would change files.
 13. The grid's arithmetic is Excel's at 100% (measured through COM on a
     175% screen and reduced; `crates/zcel/src/state/metrics.rs` holds
     the rules and the tables): a row of a font is
@@ -1671,7 +1701,8 @@ Each is made here and can be reversed by whoever disagrees.
     + 1`; a height from a file is cut down to whole pixels unless it is
     within an eighth of the next one; the row headers are three digits
     wide, or as many as the last row on screen has, plus a column's
-    padding. Zoom and the screen's scale multiply the result.
+    padding. Zoom multiplies the result, and so does the screen's scale
+    for rows; for columns the digit is one of the screen (12).
 14. Cell text is padded 2 px from the cell's left edge and 2 px from
     the gridline on its right, with no padding above or below: a line
     is as tall as the row Excel gives its font and stands on the cell's

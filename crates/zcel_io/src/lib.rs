@@ -1901,6 +1901,8 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
     // Package entries of the sheets with groups, and what of them the
     // writer does not write; see `outline`.
     let mut collapsed_sheets: Vec<(String, outline::Collapsed)> = Vec::new();
+    // Widths the writer would round, by the worksheet's part.
+    let mut width_sheets: Vec<(String, Vec<(u32, f32)>)> = Vec::new();
     // And of the sheets hidden from some row on, with that row.
     let mut hidden_rests: Vec<(String, u32)> = Vec::new();
     // Package entries of the sheets with data tables, which are declared
@@ -1959,11 +1961,21 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             }
         }
         for (col, width) in book.col_widths(sheet) {
-            // The writer stores widths as pixels of a 7-pixel digit, so a
-            // width that is a whole number of sevenths is written exactly.
+            // The writer stores widths as pixels of a 7-pixel digit, so
+            // only a whole number of sevenths is written exactly.
             // MAX_COLS is 16 384, so every column fits in a u16.
             let pixels = (f64::from(width) * 7.).round() as u32;
             worksheet.set_column_width_pixels(col as u16, pixels)?;
+        }
+        // The others are put in as they are: a file opened and saved
+        // keeps its widths, whichever screen they were made on.
+        let mut exact: Vec<(u32, f32)> = book
+            .col_widths(sheet)
+            .filter(|(_, width)| !outline::writes_width(*width))
+            .collect();
+        if !exact.is_empty() {
+            exact.sort_unstable_by_key(|(col, _)| *col);
+            width_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), exact));
         }
         // Hidden after the widths, which the writer keeps for them.
         for col in book.hidden_cols(sheet) {
@@ -2244,6 +2256,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, m)| m);
+        let widths = width_sheets.iter().find(|(s, _)| s == name).map(|(_, w)| w);
         let tables = data_table_sheets
             .iter()
             .find(|(s, _)| s == name)
@@ -2263,6 +2276,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             None if flags.is_some()
                 || col_default.is_some()
                 || marks.is_some()
+                || widths.is_some()
                 || rest.is_some()
                 || numbered
                 || tables.is_some() =>
@@ -2277,6 +2291,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         };
         let xml = match flags {
             Some(flags) => with_view_flags(&xml, flags),
+            None => xml,
+        };
+        let xml = match widths {
+            Some(widths) => outline::with_widths(&xml, widths),
             None => xml,
         };
         let xml = match marks {

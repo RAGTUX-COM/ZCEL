@@ -882,19 +882,20 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   so right-aligned or long headers run under them.
 - **Formatting gaps.** Pattern fills are painted in one colour, the
   pattern's blended into the fill's, on screen and on paper. There is no UI to edit custom
-  fill-series lists. The Row Height and
-  Column Width dialogs work in the 96 dpi pixels of the book's font
-  whatever the screen: Excel rounds to its screen's pixels, so on a
-  scaled screen it reads 18.8 points where zcel wrote 18.5, and stores
-  other widths than zcel for the same characters. Sizing every column
+  fill-series lists. The Row Height
+  dialog works in 96 dpi pixels whatever the screen: Excel rounds to its
+  screen's pixels, so on a scaled screen it reads 18.8 points where zcel
+  wrote 18.5. Sizing every column
   sets each column, not the sheet's default width.
-- **Sizes of the grid.** Rows and columns are sized from the default
-  font by Excel's rules at 100% and multiplied by the screen's scale and
-  the zoom; Excel rounds the font's digit and line in the pixels of the
-  screen and of the zoom. A default column is therefore 64 logical
-  pixels at every scale, where Excel's is 68.6 at 175% and 68 at 200%
-  (6% wider), and zoomed sheets differ from Excel's by a pixel here and
-  there. Row heights follow Excel's rule over the font's own tables
+- **Sizes of the grid.** Columns are sized from the default font's digit
+  in the pixels of the screen, as in Excel; this was measured at 175%
+  and follows Excel's rule at other scales. Rows are sized at 100% and
+  multiplied by the screen's scale, so a default row is 35 pixels at
+  175% where Excel's is 34. Zoomed sheets differ from Excel's by a pixel
+  here and there. zcel's text is not fitted to whole pixels, so at 100%,
+  125% and 150% an amount that just fills its column can be hashes
+  (`1,000.00 €` in a column nobody has resized). Page Layout view and
+  pictures of cells count columns as a screen at 100% does. Row heights follow Excel's rule over the font's own tables
   where the font's file is found; the fonts Office downloads when a
   workbook names them (Aptos among them) and fonts that are not
   installed are measured as the system draws them, and may come out a

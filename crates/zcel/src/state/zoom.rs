@@ -1,7 +1,7 @@
 //! Zoom to Selection: the largest whole percentage at which the selection
 //! and the headings fit in the window, as Excel picks it.
 
-use super::{GridState, MAX_COLS, MAX_ROWS, MAX_ZOOM, MIN_ROW_H, MIN_ZOOM, metrics};
+use super::{GridState, MAX_COLS, MAX_ROWS, MAX_ZOOM, MIN_ROW_H, MIN_ZOOM};
 use zcel_core::{Axis, CellRef};
 
 /// What Excel leaves free at the edge: a selection that fills the area to
@@ -63,11 +63,10 @@ impl GridState {
         }
         let r = self.selection();
         let headings = f32::from(u8::from(self.show_headings()));
-        let digits = metrics::header_px(self.header_digits, self.digit_width);
         let across = (!rows).then(|| {
             let room = width + self.header_width() - EDGE;
             largest_fit(room, |zoom| {
-                let header = headings * (digits * zoom).round();
+                let header = headings * self.header_width_at(zoom);
                 self.span_at(Axis::Cols, r.start.col, r.end.col, zoom, header, room)
             })
         });
