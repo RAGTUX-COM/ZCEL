@@ -24,6 +24,7 @@ use crate::{CellError, CellRange, CellRef, CellValue, NumberFormat, SheetId};
 
 const LOCALE: EntryLocale = EntryLocale::EN_US;
 const MONEY: &str = LOCALE.currency_formats[1];
+const WHOLE_MONEY: &str = LOCALE.currency_formats[0];
 /// The locale's short date, which files have as the built-in format 14.
 const DATE: &str = LOCALE.short_date;
 const DATE_AND_TIME: &str = LOCALE.date_and_time;
@@ -163,10 +164,14 @@ fn decimals_of(format: &NumberFormat) -> usize {
 }
 
 /// `format` with `decimals` decimals. The built-in formats of money stay as
-/// they are.
+/// they are, but that the one without decimals becomes the one with two.
 fn with_decimals(format: &NumberFormat, decimals: usize) -> NumberFormat {
     if format.code().contains("[Red]") {
-        return format.clone();
+        let whole = crate::format::unquoted_currency(format.code()) == WHOLE_MONEY;
+        return match whole && decimals > 0 {
+            true => NumberFormat::new(MONEY),
+            false => format.clone(),
+        };
     }
     let format = match Kind::of(format) {
         Kind::Number | Kind::Percent => without_text(format),
@@ -433,6 +438,21 @@ fn negated(e: &Expr) -> Option<&Expr> {
     }
 }
 
+/// The format a formula gives its cell, and whether it is `weak`: made by
+/// the second rule, and so for cells in General alone. Any other format a
+/// cell has stays when such a formula is entered.
+#[derive(Debug)]
+pub(super) struct Entered {
+    pub format: NumberFormat,
+    pub weak: bool,
+}
+
+impl Entered {
+    const fn weak(format: NumberFormat) -> Self {
+        Self { format, weak: true }
+    }
+}
+
 /// Whether an error leaves the second rule its say: those a function finds
 /// nothing with do, and those no value came out of do not.
 const fn carries_on(error: CellError) -> bool {
@@ -627,8 +647,12 @@ impl Reader<'_> {
         }
     }
 
-    fn entered(&self, expr: &Expr, value: &CellValue) -> Option<NumberFormat> {
+    fn entered(&self, expr: &Expr, value: &CellValue) -> Option<Entered> {
         let written = self.written(expr).format.ok();
+        let strong = |format| Entered {
+            format,
+            weak: false,
+        };
         let mut last = expr;
         if written.is_none() {
             if let Expr::Unary(UnaryOp::Percent, inner) = last
@@ -644,30 +668,45 @@ impl Reader<'_> {
             }
         }
         let Expr::Binary(op, l, r) = last else {
-            return written.or_else(|| self.put_together(last));
+            return written.or_else(|| self.put_together(last)).map(strong);
         };
         if *op == BinaryOp::Concat {
             // Text, which shows the same in any format.
             return match (self.carried(l), self.carried(r)) {
-                (Some(Carried::Format(l)), Some(Carried::Format(r))) if l == r => Some(l),
+                (Some(Carried::Format(l)), Some(Carried::Format(r))) if l == r => {
+                    Some(Entered::weak(l))
+                }
                 _ => None,
             };
         }
         if !is_arithmetic(*op) || matches!(value, CellValue::Error(e) if !carries_on(*e)) {
-            return written;
+            return written.map(strong);
         }
         let Some(Carried::Format(carried)) = self.carried(last) else {
-            return written;
+            return written.map(strong);
         };
         let kind = Kind::of(&carried);
         if !matches!(kind, Kind::Number | Kind::Percent) {
-            return Some(carried);
+            // Both rules may say the same, but money that is given more
+            // decimals than it shows is the second's.
+            let weak = written.is_none_or(|w| {
+                w != carried
+                    || (kind == Kind::Money && self.decimals_in(expr, true) > decimals_of(&w))
+            });
+            let format = match kind {
+                Kind::Money if weak && carried.code().contains("[Red]") => {
+                    let decimals = self.decimals_in(expr, true);
+                    with_decimals(&carried, decimals.max(decimals_of(&carried)))
+                }
+                _ => carried,
+            };
+            return Some(Entered { format, weak });
         }
         if let Some(written) = &written
             && Kind::of(written) == kind
             && decimals_of(written) >= self.decimals_in(expr, true)
         {
-            return Some(written.clone());
+            return Some(strong(written.clone()));
         }
         let decimals = match value {
             CellValue::Number(n) => decimals_of_value(*n),
@@ -678,7 +717,7 @@ impl Reader<'_> {
         } else {
             decimals
         };
-        Some(with_decimals(&carried, decimals))
+        Some(Entered::weak(with_decimals(&carried, decimals)))
     }
 }
 
@@ -687,7 +726,7 @@ impl Book {
     /// calculated as it is now; `None` for General, and for a cell without
     /// a formula. Only entering a formula asks for it: a file, a paste,
     /// a calculation and undo leave cells the formats they have.
-    pub fn entered_format(&self, sheet: SheetId, at: CellRef) -> Option<NumberFormat> {
+    pub(super) fn entered_format(&self, sheet: SheetId, at: CellRef) -> Option<Entered> {
         let cell = self.cell(Addr { sheet, at })?;
         let formula = cell.formula()?;
         let reader = Reader {
@@ -695,8 +734,19 @@ impl Book {
             sheet,
             at,
         };
-        let format = reader.entered(&formula.expr(), cell.value())?;
-        (!format.is_plain_general()).then_some(format)
+        let entered = reader.entered(&formula.expr(), cell.value())?;
+        (!entered.format.is_plain_general()).then_some(entered)
+    }
+
+    /// Whether entering the formula in a cell again, as it is, would give
+    /// the cell another format than it has.
+    pub fn would_give_format(&self, sheet: SheetId, at: CellRef) -> bool {
+        let Some(given) = self.entered_format(sheet, at) else {
+            return false;
+        };
+        self.format_at(sheet, at).is_none_or(|now| {
+            now.is_plain_general() || (!given.weak && !now.outlasts(Some(&given.format)))
+        })
     }
 }
 
@@ -720,7 +770,7 @@ mod tests {
         let sheet = book.first_sheet();
         let other = book.add_sheet(Some("Other"), None).unwrap();
         let lines = file("../../tools/oracle/windows/formula-format-cases/book.txt");
-        for line in lines.lines().filter(|l| !l.starts_with('#')) {
+        for line in lines.lines().filter(|l| l.contains('\t')) {
             let fields: Vec<&str> = line.split('\t').collect();
             match fields[..] {
                 ["name", name, formula] => {
@@ -787,7 +837,7 @@ mod tests {
                 continue;
             };
             let got = reader.entered(&expr, &value(shown));
-            let got = got.as_ref().map_or("General", NumberFormat::code);
+            let got = got.as_ref().map_or("General", |g| g.format.code());
             if got != wanted {
                 wrong.push(format!("{entry}: {got}, not {wanted}"));
             }

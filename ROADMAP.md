@@ -9475,6 +9475,12 @@ Excel does without saying so.
   gives `d-mmm-yy`, Ctrl+; types the short date, and the menus have Short
   Date. Left: the 25, other locales than English (United States), and
   what Excel's own commands give the formulas they write.
+  Read again 2026-12-28: a thousand more entries over cells with a format
+  (`typed-over.txt`) showed that what the operators give is for cells in
+  General alone, and which built-in formats give way; F2 and Enter gives
+  the format too; AutoSum, table columns and Subtotal were watched in
+  Excel. Files of all three Excel kinds were opened in Excel and show the
+  formats.
 - **M** ~~A12. Workbook settings a file carries. Excel follows a file's
   Precision as displayed (`fullPrecision`), R1C1 references (`refMode`)
   and 1904 dates, and Options changes them. zcel calculates 1904 dates,

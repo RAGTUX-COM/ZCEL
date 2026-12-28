@@ -134,14 +134,20 @@ ordinary code changes meet the optimised build before a tag.
   before they part cells from the data beside them, as in Excel. In the
   Sort dialog No Cell Color, Automatic and No Cell Icon sort too, and the
   colours conditional formats paint count wherever a sort goes by colour.
+  Excel reads the font colour a saved filter was sorted by, which it took
+  for black.
 - A formula typed into a cell gives it the format Excel gives it. Money
   times a number is money, two times subtracted are a time, a date and a
   time added are both, a percentage or a number with decimals shows those
   its value has; PMT, PV, NPV and the depreciation functions give currency,
   IRR and RATE a percentage, TIME `h:mm AM/PM`, and TODAY, DATE and NOW the
   short date, which was `yyyy-mm-dd`. EDATE, EOMONTH and WORKDAY give none.
-  Only entering a formula does this: a paste, undo, a calculation and
-  opening a file leave each cell the format it had.
+  Only entering a formula does this, F2 and Enter over one that is there
+  too: a paste, undo, a calculation and opening a file leave each cell the
+  format it had. A cell that has a format already keeps it from money
+  times a number and the like, and gives it up for `=TODAY()` or a cell
+  read, where it is one of Excel's own for percentages, dates, times,
+  fractions or money.
 - Ctrl+Shift+3 formats as `d-mmm-yy` and Ctrl+; types the short date
   (`11/9/2026`), as in Excel; both had `yyyy-mm-dd`. The Number Format box
   has Short Date for `m/d/yyyy`.

@@ -698,7 +698,7 @@ impl GridState {
             .book
             .totals_input(&name, index, function)
             .map_err(|e| e.message())?;
-        self.apply_formulas(vec![(self.sheet, at, CellInput::Typed(input))], None);
+        self.apply_entry(vec![(self.sheet, at, CellInput::Typed(input))], None);
         Ok(())
     }
 
@@ -747,7 +747,7 @@ impl GridState {
             return;
         }
         let view = self.view();
-        self.apply_formulas(edits, None);
+        self.apply_entry(edits, None);
         // Kept as parts: the cells are emptied before the rows go.
         self.fold_steps(self.undo.len() - undo_len, view);
     }
@@ -852,11 +852,14 @@ impl GridState {
             .map(|(c, i)| (sheet, c, CellInput::made(i)))
             .collect();
         let cells: Vec<_> = edits.iter().map(|(sheet, at, _)| (*sheet, *at)).collect();
+        let had = self.formats_had(cells.iter().copied());
         let edits = self.book.apply_inputs(&edits);
-        self.book.imply_formats(&cells);
+        let weak = self.book.imply_formats(&cells);
+        let formats = self.settle_formats(had, &weak);
         self.revision += 1;
         self.push_change(Change {
             edits,
+            formats: formats.map(FormatStep::Layers),
             data: Some(DataStep::Tables(Box::new(before))),
             ..Change::at(self.view())
         });

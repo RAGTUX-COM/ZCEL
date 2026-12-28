@@ -2365,23 +2365,30 @@ impl Book {
     /// `formula_format.rs`). Writing a formula otherwise gives it none: a
     /// file says what its formulas are shown in, a paste and undo bring
     /// their own, and a calculation changes no format.
-    pub fn imply_formats(&mut self, cells: &[(SheetId, CellRef)]) {
+    /// Returns the cells whose formula gives a format to cells in General
+    /// alone: whatever else they had stays.
+    pub fn imply_formats(&mut self, cells: &[(SheetId, CellRef)]) -> HashSet<(SheetId, CellRef)> {
         let mut given = Vec::new();
+        let mut weak = HashSet::new();
         for &(sheet, at) in cells {
-            if let Some(format) = self.entered_format(sheet, at) {
+            if let Some(entered) = self.entered_format(sheet, at) {
                 let addr = Addr { sheet, at };
-                self.set_implied_format(addr, Some(format));
+                self.set_implied_format(addr, Some(entered.format));
                 given.push(addr);
+                if entered.weak {
+                    weak.insert((sheet, at));
+                }
             }
         }
         if given.is_empty() {
-            return;
+            return weak;
         }
         if self.precision_as_displayed {
             self.recalculate(&given);
         } else {
             self.appearance_changed();
         }
+        weak
     }
 
     /// The format applied to a cell, or stored for it, its row or its

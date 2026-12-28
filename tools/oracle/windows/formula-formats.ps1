@@ -11,7 +11,8 @@
 # and the answer adds the format of the cell after it and what the cell then
 # holds. A line Excel did not take is named in the log and left out. Several entries one
 # after the other into the same cell have ` | ` between them. Lines that
-# begin with `#` stay. `book.txt` says what the workbook holds: a cell of a
+# begin with `#` and have no tab stay (a format may begin with `#` too).
+# `book.txt` says what the workbook holds: a cell of a
 # sheet, its format and what is in it, names (`name`, a tab, what it refers
 # to) and tables (`table`, its name, its cells), which get a row of totals.
 #
@@ -88,7 +89,7 @@ try {
         $result = [Collections.Generic.List[string]]::new()
         $n = 0; $k = 0
         foreach ($line in [IO.File]::ReadAllLines("$Cases\$name.txt")) {
-            if (-not $line -or $line[0] -eq '#') { $result.Add($line); continue }
+            if (-not $line -or ($line[0] -eq '#' -and $line -notmatch "`t")) { $result.Add($line); continue }
             $f = $line -split "`t"
             if ($k++ % $Every) { continue }
             [void] $s.Range('H20:N40').Clear()

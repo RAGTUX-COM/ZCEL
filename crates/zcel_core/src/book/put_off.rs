@@ -352,6 +352,62 @@ mod tests {
         METER_SLICE.set(None);
     }
 
+    /// The format an entered formula gives its cell is chosen when it is
+    /// entered, worked out or not, and never from what the cell showed
+    /// before; going on, or a stop later, leaves it what it is.
+    #[test]
+    fn a_formula_put_off_gives_a_format_that_stays() {
+        METER_SLICE.set(Some(50));
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.apply(&[
+            (s, at("A1"), "50%".to_owned()),
+            (s, at("A2"), "$5.00".to_owned()),
+            // An error and decimals, for the formulas below to replace.
+            (s, at("B1"), "=0.123456".to_owned()),
+            (s, at("B2"), "=1/0".to_owned()),
+        ]);
+        let slow = "SUM(SEQUENCE(500))*0";
+        let entered = [
+            ("B1", format!("=A1+{slow}+0.005"), "0%"),
+            (
+                "B2",
+                format!("=A2*({slow}+2)"),
+                "$#,##0.00_);[Red]($#,##0.00)",
+            ),
+        ];
+        let code = |book: &Book, cell: &str| {
+            let format = book.format_at(s, at(cell));
+            format
+                .map_or("General", crate::NumberFormat::code)
+                .to_owned()
+        };
+        let edits = entered.clone().map(|(cell, input, _)| (s, at(cell), input));
+        let cells = entered.clone().map(|(cell, ..)| (s, at(cell)));
+        let mut half = stopped(&book, 1, |b| {
+            b.apply(&edits);
+            b.imply_formats(&cells);
+        })
+        .unwrap();
+        assert!(half.is_put_off(super::Addr {
+            sheet: s,
+            at: at("B1")
+        }));
+        for (cell, _, format) in &entered {
+            assert_eq!(code(&half, cell), *format, "{cell} put off");
+        }
+        half.go_on_calculating();
+        assert_eq!(half.get(s, at("B1")), Some(&CellValue::Number(0.505)));
+        for (cell, _, format) in &entered {
+            assert_eq!(code(&half, cell), *format, "{cell} worked out");
+        }
+        let change = [(s, at("A1"), "7".to_owned())];
+        let mut later = stopped(&half, 1, |b| drop(b.apply(&change))).unwrap();
+        later.go_on_calculating();
+        assert_eq!(code(&later, "B1"), "0%");
+        METER_SLICE.set(None);
+    }
+
     #[test]
     fn a_data_table_is_worked_out_whole_or_not_at_all() {
         METER_SLICE.set(Some(50));

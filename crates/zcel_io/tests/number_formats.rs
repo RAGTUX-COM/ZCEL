@@ -128,7 +128,7 @@ fn the_formats_formulas_give_are_excels_own_in_every_file() {
     // A formula in a file with no format: opening it gives it none.
     book.apply_inputs(&[(sheet, at(7), "=A1+1".into())]);
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    for kind in ["xlsx", "xlsb", "ods"] {
+    for kind in ["xlsx", "xlsb", "xls", "ods"] {
         let path = dir.join(format!("formula-formats.{kind}"));
         let _ = std::fs::remove_file(&path);
         zcel_io::save(&book, sheet, &path).unwrap();

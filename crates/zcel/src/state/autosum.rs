@@ -123,7 +123,7 @@ impl GridState {
             cells.map(move |(at, formula)| (sheet, *at, CellInput::Typed(formula.clone())))
         });
         let edits = edits.collect();
-        self.apply_formulas(edits, None);
+        self.apply_entry(edits, None);
     }
 }
 

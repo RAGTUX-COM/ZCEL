@@ -670,7 +670,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   a function's result inside a quotient or beside a sum. The dates and
   currency are those of English (United States). Formulas that commands
   write (AutoSum, Fill of a table's column, Consolidate, Subtotal) follow
-  the same rules, which was not compared with Excel for them.
+  the same rules; Excel was seen to do so for all of these but
+  Consolidate. A formula put off by a calculation that was stopped gives
+  the format it would with a value of 0, where Excel goes by the value
+  calculated from cells that are out of date. F2 and Enter over a formula
+  is a step to undo only where it changes the cell's format; in Excel it
+  always is one.
 - **R1C1 reference style** is each workbook's own. Excel has one style for
   all that are open, the first one's, and writes it into every file it
   saves. The formula bar, the cells, the name box, Go To, the Name Manager
