@@ -1422,6 +1422,7 @@ impl GridState {
             self.refuse(e.message());
             return;
         }
+        self.settle_columns(&mut change);
         self.settle_arrows(&change);
         self.touch_links(&change);
         if !self.on_chart_sheet() {
@@ -3533,6 +3534,7 @@ impl GridState {
         }
         let view = self.view();
         let frozen = self.frozen();
+        let undo_len = self.undo.len();
         let undo = self.book.edit_lines(self.sheet, edit)?;
         self.revision += 1;
         self.follow_split(frozen);
@@ -3543,6 +3545,14 @@ impl GridState {
             lines: Some(LinesStep::Undo(Box::new(undo))),
             ..Change::at(view)
         });
+        if edit.insert && edit.axis == Axis::Rows {
+            let last = (edit.start + edit.count).min(MAX_ROWS) - 1;
+            let rows = CellRange::new(
+                CellRef::new(edit.start, 0),
+                CellRef::new(last, MAX_COLS - 1),
+            );
+            self.fill_new_rows(rows, undo_len);
+        }
         Ok(())
     }
 

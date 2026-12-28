@@ -35,6 +35,9 @@ pub struct Unlist {
     /// Names whose definitions read the table, with their new definitions:
     /// name, scope and definition.
     pub names: Vec<(String, Option<SheetId>, String)>,
+    /// The formulas other tables have for their columns, for
+    /// [`Book::set_column_formulas`] while this table is still there.
+    pub columns: Vec<(usize, usize, Option<String>)>,
 }
 
 /// What renaming a table changes, from [`Book::plan_rename`].
@@ -154,12 +157,9 @@ pub fn valid_table_name(name: &str) -> bool {
     if !chars.all(|c| c.is_alphanumeric() || c == '_' || c == '.') {
         return false;
     }
-    let upper = name.to_ascii_uppercase();
-    !(upper == "R" || upper == "C" || formula::parse(&upper).is_ok_and(|e| is_reference(&e)))
-}
-
-fn is_reference(expr: &Expr) -> bool {
-    matches!(expr, Expr::Ref(_) | Expr::Range(_))
+    // Neither `A1`, `R1C1` or `R` nor `TRUE`, as for a defined name.
+    let boolean = name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE");
+    !(boolean || formula::looks_like_reference(name))
 }
 
 /// A cell reference as text, with `$` before the column and row asked.
@@ -255,6 +255,11 @@ impl Book {
             })
             .collect();
         let mut table = Table::new(sheet, &self.fresh_table_name(), range, columns);
+        if let Some(data) = table.data_range() {
+            for (col, c) in (range.start.col..).zip(&mut table.columns) {
+                c.calculated_formula = self.joining_formula(sheet, col, data);
+            }
+        }
         table.style = Some(TableStyleInfo {
             name: self.default_table_style().to_owned(),
             first_column: false,
@@ -387,22 +392,7 @@ impl Book {
                 }
                 let mut t = table.clone();
                 t.range.end.row = dest.end.row;
-                let mut inputs = Vec::new();
-                for i in 0..t.columns.len() {
-                    let Some(src) = self.column_formula(table, i) else {
-                        continue;
-                    };
-                    let first = r.start.row + table.header_rows;
-                    let col = r.start.col + i as u32;
-                    for row in added.start.row..=added.end.row {
-                        let cell = CellRef::new(row, col);
-                        if !self.is_occupied(sheet, cell)
-                            && let Some(input) = column_input(&src, first, row)
-                        {
-                            inputs.push((cell, input));
-                        }
-                    }
-                }
+                let inputs = self.plan_new_cells(&t, added);
                 return Some((t, inputs));
             }
             if beside {
@@ -430,8 +420,10 @@ impl Book {
                     if t.header_rows > 0 && shown != name {
                         inputs.push((header, text_input(&name)));
                     }
+                    let data = table.data_range()?;
                     t.columns.push(TableColumn {
                         name,
+                        calculated_formula: self.joining_formula(sheet, col, data),
                         ..TableColumn::default()
                     });
                     t.range.end.col = col;
@@ -630,55 +622,104 @@ impl Book {
         ))
     }
 
-    /// The formula every data cell of column `index` holds, when they all
-    /// hold the same one (a calculated column), without `=`: as it is for
-    /// the first data row, the way a file keeps it. Formulas are the same
-    /// when they are copies of one another (`B2*2` in row 2, `B3*2` in row
-    /// 3).
-    pub fn calculated_formula(&self, table: &Table, index: usize) -> Option<String> {
-        let data = table.data_range()?;
-        let col = table.range.start.col + index as u32;
-        self.one_formula(table.sheet, col, data.start.row..=data.end.row)
-            .map(|(_, src)| src)
-    }
-
     /// The formula the cells of `col` in `rows` hold, when they all hold
     /// the same one: the first of the rows, and the formula as it is there,
-    /// without `=`.
+    /// without `=`. Formulas are the same when they are copies of one
+    /// another (`B2*2` in row 2, `B3*2` in row 3).
     fn one_formula(
         &self,
         sheet: SheetId,
         col: u32,
-        rows: impl Iterator<Item = u32> + Clone,
+        mut rows: impl Iterator<Item = u32>,
     ) -> Option<(u32, String)> {
-        let mut rest = rows.clone();
-        let top = CellRef::new(rest.next()?, col);
-        let first = self.input(sheet, top)?;
+        let top = rows.next()?;
+        let first = self.input(sheet, CellRef::new(top, col))?;
         let src = first.strip_prefix('=')?;
-        let relative = formula::to_r1c1(&first, top);
+        self.all_hold(sheet, col, rows, src, top)
+            .then(|| (top, src.to_owned()))
+    }
+
+    /// Whether every cell of `col` in `rows` holds a copy of `src`, a
+    /// formula without `=` as it is in row `from`.
+    fn all_hold(
+        &self,
+        sheet: SheetId,
+        col: u32,
+        mut rows: impl Iterator<Item = u32>,
+        src: &str,
+        from: u32,
+    ) -> bool {
+        let first = format!("={src}");
+        let relative = formula::to_r1c1(&first, CellRef::new(from, col));
         // Most columns read by structured references, whose text is the
         // same in every row.
-        let same_text = formula::to_r1c1(&first, CellRef::new(top.row + 1, col)) == relative;
-        rest.all(|row| {
+        let next = if from + 1 < MAX_ROWS {
+            from + 1
+        } else {
+            from - 1
+        };
+        let same_text = formula::to_r1c1(&first, CellRef::new(next, col)) == relative;
+        let table = self.table_at(sheet, CellRef::new(from, col));
+        let table = table.map(|t| t.name.as_str());
+        // `[@Qty]` and `Sales[[#This Row],[Qty]]` are one reference.
+        let same = |a: &str, b: &str| {
+            a == b
+                || (a.contains('[')
+                    && b.contains('[')
+                    && formula::structured_to_file(a, table)
+                        == formula::structured_to_file(b, table))
+        };
+        rows.all(|row| {
             let at = CellRef::new(row, col);
             self.input(sheet, at).is_some_and(|input| {
-                if same_text {
-                    input == first
-                } else {
-                    input.starts_with('=') && formula::to_r1c1(&input, at) == relative
-                }
+                input.starts_with('=')
+                    && if same_text {
+                        same(&input, &first)
+                    } else {
+                        same(&formula::to_r1c1(&input, at), &relative)
+                    }
             })
         })
-        .then(|| (top.row, src.to_owned()))
+    }
+
+    /// The formula a table takes for a column that joins it with cells
+    /// already in it, as it is for the first of the `rows`: one that most of
+    /// them hold, as Excel was seen to take it. With more than one cell of
+    /// another formula there is none.
+    fn joining_formula(&self, sheet: SheetId, col: u32, rows: CellRange) -> Option<String> {
+        // Each formula met, the first row it is in and in how many.
+        let mut met: Vec<(String, u32, u32)> = Vec::new();
+        for row in rows.start.row..=rows.end.row {
+            let at = CellRef::new(row, col);
+            let Some(input) = self.input(sheet, at).filter(|i| i.starts_with('=')) else {
+                continue;
+            };
+            let relative = formula::to_r1c1(&input, at);
+            match met.iter_mut().find(|(r, ..)| *r == relative) {
+                Some((.., count)) => *count += 1,
+                None => met.push((relative, row, 1)),
+            }
+            if met.len() > 2 || met.iter().filter(|(.., count)| *count > 1).count() > 1 {
+                return None;
+            }
+        }
+        let (_, from, count) = met.into_iter().max_by_key(|(.., count)| *count)?;
+        if count * 2 <= rows.rows() {
+            return None;
+        }
+        let input = self.input(sheet, CellRef::new(from, col))?;
+        let first = column_input(input.strip_prefix('=')?, from, rows.start.row)?;
+        first.strip_prefix('=').map(str::to_owned)
     }
 
     /// The formula rows added to `table` get in column `index`, as it is
-    /// for the first data row, without `=`: the one all its cells hold, or
-    /// else the one the table remembers for the column, whatever was typed
-    /// over its cells since, as in Excel.
+    /// for the first data row, without `=`: the one the table remembers,
+    /// whatever was typed over its cells since. As in Excel, a column whose
+    /// cells merely happen to hold one formula is not calculated.
     pub fn column_formula(&self, table: &Table, index: usize) -> Option<String> {
-        self.calculated_formula(table, index)
-            .or_else(|| table.columns.get(index)?.calculated_formula.clone())
+        let src = table.columns.get(index)?.calculated_formula.clone()?;
+        // One of a file that zcel cannot read would be entered as text.
+        self.check_formula(&src).is_ok().then_some(src)
     }
 
     /// What a cell of the calculated column `index` in row `row` is given,
@@ -688,6 +729,33 @@ impl Book {
     pub fn calculated_input(&self, table: &Table, index: usize, row: u32) -> Option<String> {
         let src = self.column_formula(table, index)?;
         column_input(&src, table.data_range()?.start.row, row)
+    }
+
+    /// The empty cells of `cells` that calculated columns of `table` have,
+    /// with the columns' formulas for them: what rows just added get.
+    pub fn plan_new_cells(&self, table: &Table, cells: CellRange) -> Vec<TableInput> {
+        let Some(data) = table.data_range() else {
+            return Vec::new();
+        };
+        let Some(new) = data.intersection(&cells) else {
+            return Vec::new();
+        };
+        let mut inputs = Vec::new();
+        for col in new.start.col..=new.end.col {
+            let index = (col - table.range.start.col) as usize;
+            let Some(src) = self.column_formula(table, index) else {
+                continue;
+            };
+            for row in new.start.row..=new.end.row {
+                let at = CellRef::new(row, col);
+                if !self.is_occupied(table.sheet, at)
+                    && let Some(input) = column_input(&src, data.start.row, row)
+                {
+                    inputs.push((at, input));
+                }
+            }
+        }
+        inputs
     }
 
     /// The table over `range` instead, as Resize Table makes it: the header
@@ -747,6 +815,20 @@ impl Book {
         }
         t.columns = columns;
         t.range = range;
+        if let Some(data) = t.data_range() {
+            for (i, col) in (range.start.col..=range.end.col).enumerate() {
+                if !old.range.contains_col(col) {
+                    t.columns[i].calculated_formula = self.joining_formula(old.sheet, col, data);
+                }
+            }
+            // Rows it is made longer by get the columns' formulas.
+            if let Some(was) = old.data_range()
+                && was.end.row < data.end.row
+            {
+                let start = CellRef::new(was.end.row + 1, data.start.col);
+                inputs.extend(self.plan_new_cells(&t, CellRange::new(start, data.end)));
+            }
+        }
         Ok((t, inputs))
     }
 
@@ -781,15 +863,10 @@ impl Book {
                 return None;
             }
             t.range.end.row += 1;
-            for (i, _) in t.columns.iter().enumerate() {
-                let cell = CellRef::new(at.row, r.start.col + i as u32);
-                if cell != at
-                    && !self.is_occupied(sheet, cell)
-                    && let Some(input) = self.calculated_input(table, i, at.row)
-                {
-                    inputs.push((cell, input));
-                }
-            }
+            // The cell typed into is taken.
+            let row = |col| CellRef::new(at.row, col);
+            let added = CellRange::new(row(r.start.col), row(r.end.col));
+            inputs = self.plan_new_cells(&t, added);
         } else {
             if at.col + 1 >= MAX_COLS
                 || self.tables_on(sheet).any(|o| {
@@ -820,6 +897,9 @@ impl Book {
             }
             t.columns.push(TableColumn {
                 name,
+                calculated_formula: table
+                    .data_range()
+                    .and_then(|data| self.joining_formula(sheet, at.col, data)),
                 ..TableColumn::default()
             });
             t.range.end.col += 1;
@@ -828,13 +908,15 @@ impl Book {
     }
 
     /// The columns that follow the formulas just entered in `cells`, data
-    /// cells of one table: a column whose other cells are all empty, or all
-    /// hold one formula, is filled with the formula entered, its relative
-    /// references moved to each row, hidden rows too. As in Excel, a column
-    /// where a value or another formula was put over one of the others
-    /// keeps them all, and nothing is filled when a reference would leave
-    /// the sheet in one of the rows. Returns the table with the columns'
-    /// formulas, and the cells filled with them.
+    /// cells of one table. As in Excel, a column is filled with the formula
+    /// entered, its relative references moved to each row, hidden rows too,
+    /// when its other cells are all empty, or all hold the formula the
+    /// table has for the column: one where a value or another formula was
+    /// put over any of the others keeps them all, and so does one whose
+    /// cells hold one formula that the table does not know of. Nothing is
+    /// filled when a reference would leave the sheet in one of the rows, or
+    /// where an array or merged cells lie in the column. Returns the table
+    /// with the columns' formulas, and the cells filled with them.
     pub fn plan_calculated_columns(
         &self,
         sheet: SheetId,
@@ -848,18 +930,23 @@ impl Book {
         let mut t = table.clone();
         let mut inputs = Vec::new();
         for col in entered.start.col..=entered.end.col {
-            let here = entered.start.row..=entered.end.row;
-            let Some((from, src)) = self.one_formula(sheet, col, here) else {
+            let Some((from, src)) =
+                self.one_formula(sheet, col, entered.start.row..=entered.end.row)
+            else {
                 continue;
             };
+            let index = (col - t.range.start.col) as usize;
+            let known = t.columns[index].calculated_formula.as_deref();
             let others =
                 (data.start.row..entered.start.row).chain(entered.end.row + 1..=data.end.row);
-            let empty = !others
-                .clone()
-                .any(|r| self.is_occupied(sheet, CellRef::new(r, col)));
-            if others.clone().next().is_none()
-                || !empty && self.one_formula(sheet, col, others.clone()).is_none()
-            {
+            let filled = |r| self.is_occupied(sheet, CellRef::new(r, col));
+            let follows = match known {
+                Some(known) if others.clone().any(filled) => {
+                    self.all_hold(sheet, col, others.clone(), known, data.start.row)
+                }
+                _ => !others.clone().any(filled),
+            };
+            if !follows || self.array_or_merge_in(sheet, col, data, entered) {
                 continue;
             }
             let Some(first) = column_input(&src, from, data.start.row) else {
@@ -873,34 +960,39 @@ impl Book {
             };
             // The column's own formula put back over an odd cell.
             filled.retain(|(at, input)| self.input(sheet, *at).as_deref() != Some(input.as_str()));
-            let index = (col - t.range.start.col) as usize;
             if filled.is_empty() {
                 continue;
             }
             t.columns[index].calculated_formula = first.strip_prefix('=').map(str::to_owned);
+            t.columns[index].calculated_array = false;
             inputs.extend(filled);
         }
         (!inputs.is_empty()).then_some((t, inputs))
     }
 
-    /// The table around `at`, just entered over, remembering the formula
-    /// the column's other cells all hold, when it does not yet: with the
-    /// entry the column is one with an exception, and rows added to it
-    /// still get the formula.
-    pub fn plan_column_exception(&self, sheet: SheetId, at: CellRef) -> Option<Table> {
-        let table = self.table_at(sheet, at)?;
-        let data = table.data_range().filter(|d| d.contains(at))?;
-        let others = (data.start.row..=data.end.row).filter(|r| *r != at.row);
-        let (from, src) = self.one_formula(sheet, at.col, others)?;
-        let first = column_input(&src, from, data.start.row)?;
-        let first = first.strip_prefix('=')?;
-        let index = (at.col - table.range.start.col) as usize;
-        if table.columns[index].calculated_formula.as_deref() == Some(first) {
-            return None;
-        }
-        let mut t = table.clone();
-        t.columns[index].calculated_formula = Some(first.to_owned());
-        Some(t)
+    /// Whether cells of `col` in `data`, but for those `entered`, are merged
+    /// or take the results of an array that is not one of those entered:
+    /// they look empty and are not free.
+    fn array_or_merge_in(
+        &self,
+        sheet: SheetId,
+        col: u32,
+        data: CellRange,
+        entered: CellRange,
+    ) -> bool {
+        let column = CellRange::new(
+            CellRef::new(data.start.row, col),
+            CellRef::new(data.end.row, col),
+        );
+        let in_way = |r: &CellRange| r.intersection(&column).is_some();
+        self.merges_in(sheet, column).next().is_some()
+            || self
+                .fixed_arrays_in(sheet, column)
+                .iter()
+                .any(|r| !r.is_single())
+            || self
+                .spill_areas(sheet)
+                .any(|r| in_way(&r) && !entered.contains(r.start))
     }
 
     /// The table renamed, and the formulas that name it rewritten to.
@@ -957,6 +1049,28 @@ impl Book {
                 ours.then(|| plain(sref, (table.sheet == sheet).then_some(at)))
             })
         });
+        // So do the formulas other tables have for their columns.
+        let mut columns = Vec::new();
+        for (ti, other) in self.tables.iter().enumerate() {
+            let Some(data) = other.data_range().filter(|_| other.id != table.id) else {
+                continue;
+            };
+            for (i, c) in other.columns.iter().enumerate() {
+                let Some(src) = &c.calculated_formula else {
+                    continue;
+                };
+                let at = CellRef::new(data.start.row, data.start.col + i as u32);
+                let new = formula::map_table_names(src, &mut |n| alone(n));
+                let new = formula::map_structured(&new, &mut |sref| {
+                    let of = sref.table.as_ref();
+                    of.is_some_and(|t| t.eq_ignore_ascii_case(name))
+                        .then(|| plain(sref, (table.sheet == other.sheet).then_some(at)))
+                });
+                if new != *src {
+                    columns.push((ti, i, Some(new)));
+                }
+            }
+        }
         // A name has no row of its own, so one reading this row of the
         // table is left as it is.
         let names = self.rewrite_names(|src| {
@@ -1009,6 +1123,7 @@ impl Book {
             inputs,
             formats,
             names,
+            columns,
         })
     }
 
@@ -1053,43 +1168,102 @@ impl Book {
         out
     }
 
-    /// After the cells in `changed` were written in one go: a column whose
-    /// data cells are all among them, and where none holds the formula the
-    /// table remembers for it, is calculated no more, as in Excel.
-    pub(super) fn forget_overwritten_columns(&mut self, changed: &[Addr]) {
-        let mut gone = Vec::new();
+    /// The formulas of the columns whose data cells were all written in one
+    /// go, `cells` among others: as in Excel such a column is calculated by
+    /// the formula all its cells now hold, or, where none holds the one the
+    /// table has for it, no more. Gives what changes of the tables, by the
+    /// place of each and of its column.
+    pub fn plan_written_columns(
+        &self,
+        cells: impl Iterator<Item = (SheetId, CellRef)> + Clone,
+    ) -> Vec<(usize, usize, Option<String>)> {
+        let mut out = Vec::new();
         for (ti, t) in self.tables.iter().enumerate() {
             let Some(data) = t.data_range() else {
                 continue;
             };
-            if changed.len() < data.rows() as usize {
-                continue;
+            // How many times each column was written to; a cell written
+            // twice only has the column looked at in vain.
+            let mut written = vec![0_u64; t.columns.len()];
+            for (sheet, at) in cells.clone() {
+                if sheet == t.sheet && data.contains(at) {
+                    written[(at.col - data.start.col) as usize] += 1;
+                }
             }
             for (i, c) in t.columns.iter().enumerate() {
-                let Some(kept) = &c.calculated_formula else {
+                if written[i] < u64::from(data.rows()) {
                     continue;
-                };
+                }
                 let col = data.start.col + i as u32;
-                let written: HashSet<u32> = changed
-                    .iter()
-                    .filter(|a| {
-                        a.sheet == t.sheet && a.at.col == col && data.contains_row(a.at.row)
+                let here: HashSet<u32> = cells
+                    .clone()
+                    .filter(|(sheet, at)| {
+                        *sheet == t.sheet && at.col == col && data.contains_row(at.row)
                     })
-                    .map(|a| a.at.row)
+                    .map(|(_, at)| at.row)
                     .collect();
-                let holds = |row| {
-                    let input = self.input(t.sheet, CellRef::new(row, col));
-                    input.is_some()
-                        && input.as_deref() == column_input(kept, data.start.row, row).as_deref()
+                if here.len() < data.rows() as usize {
+                    continue;
+                }
+                let known = &c.calculated_formula;
+                let rows = data.start.row..=data.end.row;
+                let now = match self.one_formula(t.sheet, col, rows.clone()) {
+                    Some((_, src)) => Some(src),
+                    None => known.clone().filter(|known| {
+                        rows.into_iter().any(|row| {
+                            let input = self.input(t.sheet, CellRef::new(row, col));
+                            input.is_some()
+                                && input.as_deref()
+                                    == column_input(known, data.start.row, row).as_deref()
+                        })
+                    }),
                 };
-                if written.len() == data.rows() as usize && !written.into_iter().any(holds) {
-                    gone.push((ti, i));
+                if now != *known {
+                    out.push((ti, i, now));
                 }
             }
         }
-        for (ti, i) in gone {
-            self.tables[ti].columns[i].calculated_formula = None;
+        out
+    }
+
+    /// Gives the tables' columns the formulas `plan` has for them, by the
+    /// place of each table and column; their cells stay as they are.
+    pub fn set_column_formulas(&mut self, plan: Vec<(usize, usize, Option<String>)>) {
+        for (ti, i, formula) in plan {
+            if let Some(c) = self.tables.get_mut(ti).and_then(|t| t.columns.get_mut(i)) {
+                c.calculated_formula = formula;
+                c.calculated_array = false;
+            }
         }
+    }
+
+    /// What moving cells does to the formulas the tables have for their
+    /// columns, as [`Book::set_column_formulas`] takes it: `moved` rewrites
+    /// a formula on the sheet given. One that would change in some rows of
+    /// its column and not in others stays.
+    pub fn plan_moved_columns(
+        &self,
+        moved: impl Fn(&str, SheetId) -> String,
+    ) -> Vec<(usize, usize, Option<String>)> {
+        let mut out = Vec::new();
+        for (ti, t) in self.tables.iter().enumerate() {
+            let Some(data) = t.data_range() else {
+                continue;
+            };
+            let (first, last) = (data.start.row, data.end.row);
+            for (i, c) in t.columns.iter().enumerate() {
+                let Some(src) = &c.calculated_formula else {
+                    continue;
+                };
+                let now = moved(src, t.sheet);
+                let at_end = column_input(src, first, last)
+                    .map(|end| format!("={}", moved(&end[1..], t.sheet)));
+                if now != *src && at_end == column_input(&now, first, last) {
+                    out.push((ti, i, Some(now)));
+                }
+            }
+        }
+        out
     }
 
     /// Writes the column names of inserted table columns into their header
@@ -1159,20 +1333,21 @@ impl Book {
                 formula::rename_in_structured(src, &table_name, inside, None, Some((&old, &wanted)))
             });
             self.tables[ti].columns[index].name = wanted.clone();
-            for c in &mut self.tables[ti].columns {
-                for f in [&mut c.calculated_formula, &mut c.totals_formula]
-                    .into_iter()
+            for (i, t) in self.tables.iter_mut().enumerate() {
+                for f in t
+                    .columns
+                    .iter_mut()
+                    .flat_map(|c| [&mut c.calculated_formula, &mut c.totals_formula])
                     .flatten()
                 {
-                    *f = formula::rename_in_structured(
-                        f,
-                        &table_name,
-                        true,
-                        None,
-                        Some((&old, &wanted)),
-                    );
+                    let column = Some((old.as_str(), wanted.as_str()));
+                    *f = formula::rename_in_structured(f, &table_name, i == ti, None, column);
                 }
             }
+            self.rewrite_definitions(|src| {
+                let column = Some((old.as_str(), wanted.as_str()));
+                formula::rename_in_structured(src, &table_name, false, None, column)
+            });
             for (sheet, at, input) in rewrites {
                 let addr = Addr { sheet, at };
                 self.write_input(addr, &input);
@@ -1182,6 +1357,7 @@ impl Book {
         }
         if renamed {
             out.extend(self.relink_structured());
+            out.extend(self.relink_name_users());
         }
         out
     }
@@ -1446,9 +1622,9 @@ mod tests {
         assert_eq!(inputs, [(at("C1"), "Column1".to_owned())]);
         book.replace_table("Table1", t).unwrap();
         apply(&mut book, s, inputs);
-        for cell in ["C3", "C4"] {
-            book.set_input(s, at(cell), "=[@Count]*10").unwrap();
-        }
+        let (t, inputs) = book.plan_calculated_columns(s, range("C2", "C2")).unwrap();
+        book.replace_table("Table1", t).unwrap();
+        apply(&mut book, s, inputs);
         assert_eq!(show(&book, s, "C3"), "50");
         // A row typed under it joins, with the calculated column filled.
         book.set_input(s, at("A5"), "kiwi").unwrap();
@@ -1486,7 +1662,7 @@ mod tests {
         apply(&mut book, s, inputs);
         let table = book.table_named("Table1").unwrap();
         assert_eq!(
-            book.calculated_formula(table, 2).as_deref(),
+            book.column_formula(table, 2).as_deref(),
             Some("B2*2+$B$2+B1+H8")
         );
         // A row typed or pasted under it reads its own cells.
@@ -1502,11 +1678,10 @@ mod tests {
             ]
         );
         // The same text in every row is not one formula.
-        for cell in ["C2", "C3", "C4"] {
-            book.set_input(s, at(cell), "=B2*2").unwrap();
-        }
+        let same = ["C2", "C3", "C4"].map(|c| (s, at(c), "=B2*2".to_owned()));
+        write(&mut book, &same);
         let table = book.table_named("Table1").unwrap();
-        assert_eq!(book.calculated_formula(table, 2), None);
+        assert_eq!(book.column_formula(table, 2), None);
         // Nor is a column filled where a row would read off the sheet.
         for cell in ["C2", "C3", "C4"] {
             book.set_input(s, at(cell), "").unwrap();
@@ -1529,13 +1704,170 @@ mod tests {
 
     /// Enters `input` and does to the table what follows.
     fn enter(book: &mut Book, s: SheetId, cell: &str, input: &str) {
-        book.apply(&[(s, at(cell), input.to_owned())]);
+        write(book, &[(s, at(cell), input.to_owned())]);
         if let Some((t, inputs)) = book.plan_calculated_columns(s, range(cell, cell)) {
             book.replace_table("Table1", t).unwrap();
             apply(book, s, inputs);
-        } else if let Some(t) = book.plan_column_exception(s, at(cell)) {
-            book.replace_table("Table1", t).unwrap();
         }
+    }
+
+    /// Writes `edits` in one go.
+    fn write(book: &mut Book, edits: &[(SheetId, CellRef, String)]) {
+        book.apply(edits);
+        let plan = book.plan_written_columns(edits.iter().map(|(s, at, _)| (*s, *at)));
+        book.set_column_formulas(plan);
+    }
+
+    /// A column whose cells all hold one formula the table does not know
+    /// is not calculated: a cell changed changes alone, a row gets none.
+    #[test]
+    fn a_column_the_table_has_no_formula_for_is_left_alone() {
+        let (mut book, s) = doubled();
+        book.set_column_formulas(vec![(0, 2, None)]);
+        enter(&mut book, s, "C3", "=B3*3");
+        assert_eq!(column_c(&book, s), ["=B2*2", "=B3*3", "=B4*2"]);
+        enter(&mut book, s, "C3", "=B3*2");
+        book.set_input(s, at("A5"), "kiwi").unwrap();
+        assert!(book.plan_growth(s, at("A5")).unwrap().1.is_empty());
+        // Nor by the formula of others than the one it has.
+        let (mut book, s) = doubled();
+        write(
+            &mut book,
+            &[
+                (s, at("C2"), "=B2*3".to_owned()),
+                (s, at("C3"), "=B3*3".to_owned()),
+            ],
+        );
+        enter(&mut book, s, "C4", "=B4*5");
+        assert_eq!(column_c(&book, s), ["=B2*3", "=B3*3", "=B4*5"]);
+        // Written whole in one go it is.
+        let all = [2, 3, 4].map(|r| (s, at(&format!("C{r}")), format!("=B{r}*7")));
+        write(&mut book, &all);
+        enter(&mut book, s, "C4", "=B4*5");
+        assert_eq!(column_c(&book, s), ["=B2*5", "=B3*5", "=B4*5"]);
+    }
+
+    /// Files name the table in what a formula typed leaves out.
+    #[test]
+    fn a_formula_is_the_same_with_its_tables_name_and_without() {
+        let (mut book, s) = fruit();
+        book.set_input(s, at("C1"), "Dbl").unwrap();
+        let (t, _) = book.plan_growth(s, at("C1")).unwrap();
+        book.replace_table("Table1", t).unwrap();
+        enter(&mut book, s, "C2", "=Table1[[#This Row],[Count]]*2");
+        enter(&mut book, s, "C3", "7");
+        write(&mut book, &[(s, at("C3"), "=[@Count]*2".to_owned())]);
+        enter(&mut book, s, "C4", "=[@Count]*3");
+        assert_eq!(column_c(&book, s), ["=[@Count]*3"; 3]);
+    }
+
+    /// Cells that look empty and are not free: merged ones, and those an
+    /// array's results are in.
+    #[test]
+    fn a_fill_writes_over_no_array_and_no_merged_cells() {
+        let base = || {
+            let (mut book, s) = fruit();
+            book.set_input(s, at("C1"), "Dbl").unwrap();
+            let (t, _) = book.plan_growth(s, at("C1")).unwrap();
+            book.replace_table("Table1", t).unwrap();
+            (book, s)
+        };
+        let (mut book, s) = base();
+        enter(&mut book, s, "C2", "=B2*2");
+        assert_eq!(column_c(&book, s), ["=B2*2", "=B3*2", "=B4*2"]);
+        // An array over C3:D4 from beside the table spills into it.
+        let (mut book, s) = base();
+        book.set_array_formula(s, range("C3", "C4"), "=B3:B4*9")
+            .unwrap();
+        book.set_input(s, at("C2"), "=B2*2").unwrap();
+        assert!(book.plan_calculated_columns(s, range("C2", "C2")).is_none());
+        let (mut book, s) = base();
+        book.set_merges(s, vec![range("C3", "C4")]);
+        book.set_input(s, at("C2"), "=B2*2").unwrap();
+        assert!(book.plan_calculated_columns(s, range("C2", "C2")).is_none());
+    }
+
+    /// As Excel 365 took them of a range made a table: the formula most of
+    /// the cells hold.
+    #[test]
+    fn a_table_made_over_formulas_has_calculated_columns() {
+        for (cells, formula) in [
+            (["=B2*2", "=B3*2", "=B4*2", "=B5*2", "=B6*2"], Some("B2*2")),
+            (["=B2*2", "=B3*2", "7", "=B5*2", "=B6*2"], Some("B2*2")),
+            (["7", "=B3*2", "=B4*2", "=B5*2", "=B6*2"], Some("B2*2")),
+            (["", "=B3*2", "=B4*2", "=B5*2", "=B6*2"], Some("B2*2")),
+            (["=B2*3", "=B3*2", "=B4*2", "=B5*2", "=B6*2"], Some("B2*2")),
+            (["=B2*2", "=B3*2", "=B4*3", "=B5*3", "=B6*3"], None),
+            (["=B2*2", "=B3*2", "7", "8", "9"], None),
+            (["7", "8", "9", "9", "=B6*2"], None),
+            (["=B2*2", "", "", "", ""], None),
+        ] {
+            let mut book = Book::new();
+            let s = book.first_sheet();
+            for (row, input) in (2..).zip(cells) {
+                book.set_input(s, at(&format!("B{row}")), "1").unwrap();
+                book.set_input(s, at(&format!("C{row}")), input).unwrap();
+            }
+            let (t, _) = book.plan_table(s, range("A1", "C6"), true).unwrap();
+            assert_eq!(
+                t.columns[2].calculated_formula.as_deref(),
+                formula,
+                "{cells:?}"
+            );
+            assert_eq!(t.columns[1].calculated_formula, None);
+        }
+    }
+
+    /// What reads another table follows that table, in the formula a
+    /// column has as in its cells, and a sheet put back is read again.
+    #[test]
+    fn a_columns_formula_follows_the_other_table_it_reads() {
+        let two = || {
+            let (mut book, s) = doubled();
+            let on = book.add_sheet(Some("Data"), None).unwrap();
+            for (cell, input) in [("A1", "Q"), ("A2", "4"), ("A3", "5")] {
+                book.set_input(on, at(cell), input).unwrap();
+            }
+            let (mut t, _) = book.plan_table(on, range("A1", "A3"), true).unwrap();
+            t.name = "Other".into();
+            t.display_name = "Other".into();
+            book.add_table(t).unwrap();
+            enter(
+                &mut book,
+                s,
+                "C2",
+                "=B2*SUM(Other[Q])+ROWS(Other)+Data!$A$2",
+            );
+            enter(&mut book, s, "C3", "7");
+            (book, s, on)
+        };
+        let kept = |book: &Book| {
+            let t = book.table_named("Table1").unwrap();
+            t.columns[2].calculated_formula.clone().unwrap()
+        };
+        let (mut book, _, on) = two();
+        let plan = book.plan_unlist("Other").unwrap();
+        book.set_column_formulas(plan.columns);
+        book.remove_table("Other");
+        assert_eq!(
+            kept(&book),
+            "B2*SUM(Data!$A$2:$A$3)+ROWS(Data!$A$2:$A$3)+Data!$A$2"
+        );
+        let removed = book.take_sheet(on).unwrap();
+        assert!(!kept(&book).contains("Data"), "{}", kept(&book));
+        book.restore_sheet(removed);
+        assert_eq!(
+            kept(&book),
+            "B2*SUM(Data!$A$2:$A$3)+ROWS(Data!$A$2:$A$3)+Data!$A$2"
+        );
+        // A heading of the other table renamed, which names follow too.
+        let (mut book, s, on) = two();
+        book.define_name("Part", None, "=SUM(Other[Q])").unwrap();
+        book.set_input(s, at("F1"), "=Part").unwrap();
+        book.set_input(on, at("A1"), "Quantity").unwrap();
+        assert_eq!(show(&book, s, "F1"), "9");
+        assert_eq!(book.names()[0].formula(), "SUM(Other[Quantity])");
+        assert_eq!(kept(&book), "B2*SUM(Other[Quantity])+ROWS(Other)+Data!$A$2");
     }
 
     fn column_c(book: &Book, s: SheetId) -> [String; 3] {
@@ -1582,7 +1914,7 @@ mod tests {
         for over in ["", "7"] {
             let (mut book, s) = doubled();
             let all = ["C2", "C3", "C4"].map(|c| (s, at(c), over.to_owned()));
-            book.apply(&all);
+            write(&mut book, &all);
             book.set_input(s, at("A5"), "kiwi").unwrap();
             assert!(book.plan_growth(s, at("A5")).unwrap().1.is_empty());
         }
@@ -1703,6 +2035,9 @@ mod tests {
             TableError::BadName
         );
         assert!(valid_table_name("_Sales.2026"));
+        for name in ["R1C1", "r2", "RC", "C5", "R", "TRUE", "false"] {
+            assert!(!valid_table_name(name), "{name}");
+        }
     }
 
     #[test]

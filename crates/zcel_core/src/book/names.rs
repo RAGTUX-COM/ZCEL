@@ -515,6 +515,17 @@ impl Book {
         }
     }
 
+    /// Rewrites the definitions zcel understands by `f`.
+    pub(super) fn rewrite_definitions(&mut self, f: impl Fn(&str) -> String) {
+        for i in 0..self.names.len() {
+            let text = f(&self.names[i].formula);
+            if !self.names[i].opaque && text != self.names[i].formula {
+                self.names[i].formula = text;
+                self.reparse_name(i);
+            }
+        }
+    }
+
     /// Moves references in definitions for rows or columns inserted or
     /// deleted on `sheet`. Unqualified references move only in names that
     /// belong to that sheet.

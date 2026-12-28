@@ -70,6 +70,7 @@ fn made_in_zcel() -> (Book, SheetId) {
         book.set_input(s, at(&format!("D{row}")), "=[@Sales]*2")
             .unwrap();
     }
+    book.set_column_formulas(vec![(0, 2, Some("[@Sales]*2".to_owned()))]);
     let (table, inputs) = book.plan_totals_row("Table1", true).unwrap();
     book.replace_table("Table1", table).unwrap();
     apply(&mut book, s, inputs);
@@ -112,6 +113,87 @@ fn a_calculated_columns_formula_is_written_for_its_first_row() {
     let table = &entries(&path)["xl/tables/table1.xml"];
     let written = "<calculatedColumnFormula>C4*2</calculatedColumnFormula>";
     assert!(table.contains(written), "{table}");
+}
+
+/// The formula read back is the one the column's cells are read to hold,
+/// or a change of one of them would not go down the column. One that works
+/// on arrays says so, as Excel's own files do: without `array="1"` Excel
+/// puts an `@` in the rows it adds.
+#[test]
+fn a_calculated_columns_formula_comes_back_as_its_cells_have_it() {
+    for (formula, written) in [
+        (
+            "Table1[[#This Row],[Sales]]*2",
+            "<calculatedColumnFormula>Table1[[#This Row],[Sales]]*2<",
+        ),
+        ("ROWS(Table1)", "<calculatedColumnFormula>ROWS(Table1[])<"),
+        (
+            "XLOOKUP(1,F3,G3)",
+            "<calculatedColumnFormula>_xlfn.XLOOKUP(1,F3,G3)<",
+        ),
+        (
+            "SUM(F3:F4*2)",
+            "<calculatedColumnFormula array=\"1\">SUM(F3:F4*2)<",
+        ),
+        (
+            "MAX(SEQUENCE(2))",
+            "<calculatedColumnFormula array=\"1\">MAX(_xlfn.SEQUENCE(2))<",
+        ),
+        ("@F:F*2", "<calculatedColumnFormula>_xlfn.SINGLE(F:F)*2<"),
+    ] {
+        let (mut book, s) = made_in_zcel();
+        book.set_input(s, at("D3"), "x").unwrap();
+        book.set_input(s, at("D4"), "").unwrap();
+        book.set_input(s, at("D5"), "").unwrap();
+        book.set_input(s, at("D3"), &format!("={formula}")).unwrap();
+        let (table, inputs) = book.plan_calculated_columns(s, range("D3", "D3")).unwrap();
+        book.replace_table("Table1", table).unwrap();
+        apply(&mut book, s, inputs);
+        let dir = tempfile::tempdir().unwrap();
+        for ext in ["xlsx", "xlsb"] {
+            let path = dir.path().join(format!("column.{ext}"));
+            zcel_io::save(&book, s, &path).unwrap();
+            if ext == "xlsx" {
+                let table = &entries(&path)["xl/tables/table1.xml"];
+                assert!(table.contains(written), "{written}\n{table}");
+            }
+            let mut loaded = zcel_io::load(&path).unwrap().book;
+            let known = loaded.tables()[0].columns[2].calculated_formula.clone();
+            assert_eq!(known.as_deref(), Some(formula), "{ext}");
+            loaded.set_input(s, at("D4"), "=[@Sales]*3").unwrap();
+            let filled = loaded.plan_calculated_columns(s, range("D4", "D4"));
+            assert_eq!(filled.map(|(_, i)| i.len()), Some(2), "{ext}: {formula}");
+        }
+    }
+}
+
+/// A book whose cells and names read a table and a column deleted since.
+fn reading_what_is_gone() -> (Book, SheetId) {
+    let (mut book, s) = made_in_zcel();
+    book.define_name("Part", None, "=SUM(Table1[Sales])")
+        .unwrap();
+    let on = book.add_sheet(Some("Reads"), None).unwrap();
+    for (cell, input) in [
+        ("D1", "Gone"),
+        ("E1", "Kept"),
+        ("D2", "4"),
+        ("E2", "5"),
+        ("A1", "=SUM(Table1[Sales])"),
+        ("A2", "=ROWS(Table1)"),
+    ] {
+        book.set_input(on, at(cell), input).unwrap();
+    }
+    let (table, _) = book.plan_table(on, range("D1", "E2"), true).unwrap();
+    let name = table.name.clone();
+    book.add_table(table).unwrap();
+    let reads = format!("=SUM({name}[Gone])+SUM({name}[[Gone]:[Kept]])+SUM({name}[Kept])");
+    book.set_input(on, at("A3"), &reads).unwrap();
+    book.edit_lines(on, LineEdit::delete(Axis::Cols, 3, 1))
+        .unwrap();
+    book.edit_lines(s, LineEdit::delete(Axis::Rows, 0, 9))
+        .unwrap();
+    assert_eq!(book.tables().len(), 1);
+    (book, s)
 }
 
 /// Excel writes a table named alone as `Sales[]`, in cells and names, and
@@ -167,13 +249,25 @@ fn write_tables_for_excel() {
         let input = format!("=C{row}*ROWS(Table1)");
         book.set_input(s, at(&format!("D{row}")), &input).unwrap();
     }
-    let table = book.plan_column_exception(s, at("D4")).unwrap();
-    book.replace_table("Table1", table).unwrap();
+    book.set_column_formulas(vec![(0, 2, Some("C3*ROWS(Table1)".to_owned()))]);
     book.set_input(s, at("D4"), "7").unwrap();
     let dir = std::env::var("ZCEL_ORACLE_DIR").expect("ZCEL_ORACLE_DIR");
     let out = std::path::Path::new(&dir).join("zcel");
     std::fs::create_dir_all(&out).unwrap();
+    book.set_input(s, at("E2"), "Arrays").unwrap();
+    let (mut table, inputs) = book.plan_growth(s, at("E2")).unwrap();
+    table.columns[3].calculated_formula = Some("SUM(I3:I4*2)".to_owned());
+    book.replace_table("Table1", table).unwrap();
+    apply(&mut book, s, inputs);
+    for row in 3..=5 {
+        let input = format!("=SUM(I{row}:I{}*2)", row + 1);
+        book.set_input(s, at(&format!("E{row}")), &input).unwrap();
+    }
     for name in ["tables-alone.xlsx", "tables-alone.xlsb"] {
+        zcel_io::save(&book, s, &out.join(name)).unwrap();
+    }
+    let (book, s) = reading_what_is_gone();
+    for name in ["tables-gone.xlsx", "tables-gone.xlsb"] {
         zcel_io::save(&book, s, &out.join(name)).unwrap();
     }
 }
@@ -183,8 +277,6 @@ fn write_tables_for_excel() {
 #[test]
 fn a_column_with_an_exception_keeps_its_formula_in_the_file() {
     let (mut book, s) = made_in_zcel();
-    let table = book.plan_column_exception(s, at("D4")).unwrap();
-    book.replace_table("Table1", table).unwrap();
     book.set_input(s, at("D4"), "7").unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("odd.xlsx");
@@ -194,7 +286,6 @@ fn a_column_with_an_exception_keeps_its_formula_in_the_file() {
     assert!(table.contains(written), "{table}");
     let loaded = zcel_io::load(&path).unwrap().book;
     let t = loaded.table_named("Table1").unwrap();
-    assert_eq!(loaded.calculated_formula(t, 2), None);
     assert!(loaded.calculated_input(t, 2, 6).is_some());
 }
 

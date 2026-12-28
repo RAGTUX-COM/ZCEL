@@ -44,11 +44,19 @@ pub struct TableColumn {
     /// The function the totals row applies, as the file names it (`sum`,
     /// `count`, `average`, `custom`, ...).
     pub totals_function: Option<String>,
-    /// The formula every data cell of the column has, without `=`.
+    /// The formula of a calculated column, without `=`, as it is for the
+    /// first data row: what rows added get. A cell may have been given
+    /// something else since.
     pub calculated_formula: Option<String>,
+    /// Whether the file has that formula as one that computes arrays,
+    /// which says it is to be read without implicit intersection.
+    pub calculated_array: bool,
     /// The totals row's formula when its function is `custom`, without `=`.
     pub totals_formula: Option<String>,
 }
+
+/// By a table's id, the calculated and totals formula of each column.
+pub(super) type TableFormulas = Vec<(u32, Vec<(Option<String>, Option<String>)>)>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableStyleInfo {
@@ -502,6 +510,31 @@ impl Book {
             .flatten()
         {
             *f = rename_sheet_references(f, old, new);
+        }
+    }
+
+    /// The formulas tables have for their columns and totals, by the
+    /// tables' ids, for [`Book::restore_table_formulas`].
+    pub(super) fn table_formulas(&self) -> TableFormulas {
+        let of = |c: &TableColumn| (c.calculated_formula.clone(), c.totals_formula.clone());
+        self.tables
+            .iter()
+            .map(|t| (t.id, t.columns.iter().map(of).collect()))
+            .collect()
+    }
+
+    /// Puts back the formulas [`Book::table_formulas`] gave, in the tables
+    /// that are still there with as many columns.
+    pub(super) fn restore_table_formulas(&mut self, formulas: TableFormulas) {
+        for (id, columns) in formulas {
+            let table = self.tables.iter_mut().find(|t| t.id == id);
+            let Some(table) = table.filter(|t| t.columns.len() == columns.len()) else {
+                continue;
+            };
+            for (c, (calculated, totals)) in table.columns.iter_mut().zip(columns) {
+                c.calculated_formula = calculated;
+                c.totals_formula = totals;
+            }
         }
     }
 

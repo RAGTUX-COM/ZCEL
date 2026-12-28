@@ -573,7 +573,7 @@ impl GridState {
     }
 
     /// Makes the last `steps` steps of the history one, made from `view`.
-    fn fold_steps(&mut self, steps: usize, view: super::View) {
+    pub(super) fn fold_steps(&mut self, steps: usize, view: super::View) {
         let steps = steps.min(self.undo.kept());
         if steps < 2 {
             if let (1, Some(change)) = (steps, self.undo.last_mut()) {

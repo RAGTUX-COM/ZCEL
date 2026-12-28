@@ -659,6 +659,8 @@ pub struct RemovedSheet {
     index: usize,
     data: SheetData,
     tables: Vec<Table>,
+    /// The formulas the tables left have for their columns, as they were.
+    columns: tables::TableFormulas,
     /// Formulas on other sheets that read it, as they were, kept formulas
     /// naming it included.
     readers: Vec<(Addr, CellInput)>,
@@ -1198,6 +1200,7 @@ impl Book {
         }
         self.dependents.forget_sheet(sheet);
         let tables = self.tables.extract_if(.., |t| t.sheet == sheet).collect();
+        let columns = self.table_formulas();
         self.calc.forget_sheet(sheet);
         self.lookups.invalidate_sheet(sheet);
         let mut data = self.sheets.remove(index);
@@ -1237,6 +1240,7 @@ impl Book {
             index,
             data,
             tables,
+            columns,
             readers,
             charts,
         })
@@ -1253,6 +1257,7 @@ impl Book {
             index,
             mut data,
             tables,
+            columns,
             readers,
             charts,
         } = removed;
@@ -1269,6 +1274,7 @@ impl Book {
         let cells: Vec<(CellRef, Cell)> =
             std::mem::take(&mut data.grid.cells).into_iter().collect();
         self.sheets.insert(index.min(self.sheets.len()), data);
+        self.restore_table_formulas(columns);
         for mut table in tables {
             // Another may have taken the name meanwhile.
             if self.table_named(&table.name).is_some() {
@@ -1722,7 +1728,6 @@ impl Book {
             }
             changed.push(addr);
         }
-        self.forget_overwritten_columns(&changed);
         // Header cells name their table's columns.
         changed.extend(self.follow_table_headers(&changed));
         self.calc.shown = waiting;

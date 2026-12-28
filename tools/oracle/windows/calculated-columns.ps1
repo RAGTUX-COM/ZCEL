@@ -155,6 +155,77 @@ try {
     Case 'leaves the sheet' 'C2:C6' { New-Table '=A2*2'; Type-In 'C6' '=A1*3' }
     Case 'row under the table' 'C2:C7' { New-Table '=A2*2'; Type-In 'A7' '7' }
     Case 'formula under the table in the calculated column' 'C2:C7' { New-Table '=A2*2'; Type-In 'C7' '=A7*3' }
+    Case 'formula under an empty column' 'C2:C7' { New-Table @(); Type-In 'C7' '=A7*3' }
+    # What makes a column calculated, and what does not.
+    Case 'made a table over formulas, then one changed' 'C2:C6' { New-Table @(); $s.ListObjects.Item(1).Unlist(); $s.Range('C2:C6').Formula = '=A2*2'; [void] $s.ListObjects.Add(1, $s.Range('A1:C6'), $null, 1); Read-File 'made-over'; Type-In 'C4' '=A4*3' }
+    Case 'made a table over formulas, then a row added' 'C2:C7' { New-Table @(); $s.ListObjects.Item(1).Unlist(); $s.Range('C2:C6').Formula = '=A2*2'; [void] $s.ListObjects.Add(1, $s.Range('A1:C6'), $null, 1); Type-In 'A7' '7' }
+    Case 'made a table over formulas but one, then a row added' 'C2:C7' { New-Table @(); $s.ListObjects.Item(1).Unlist(); $s.Range('C2:C6').Formula = '=A2*2'; $s.Range('C4').Value2 = 7; [void] $s.ListObjects.Add(1, $s.Range('A1:C6'), $null, 1); Type-In 'A7' '7' }
+    # Which formula a table made over a column that is not all one takes.
+    foreach ($mix in @('7', '=A3*2', '=A4*2', '=A5*2', '=A6*2'), @('=A2*2', '=A3*2', '7', '8', '9'), @('=A2*2', '7', '8', '9', '9'), @('7', '8', '9', '9', '=A6*2'), @('=A2*3', '=A3*2', '=A4*2', '=A5*2', '=A6*2'), @('=A2*2', '=A3*2', '=A4*3', '=A5*3', '=A6*3'), @('', '=A3*2', '=A4*2', '=A5*2', '=A6*2'), @('=A2*2', '', '', '', '')) {
+        Case "made a table over $($mix -join ' ')" 'C2:C6' { New-Table @(); $s.ListObjects.Item(1).Unlist(); foreach ($r in 0..4) { $s.Cells($r + 2, 3).Formula = $mix[$r] }; [void] $s.ListObjects.Add(1, $s.Range('A1:C6'), $null, 1) }
+    }
+    Case 'a table of one row, typed over, then a row added' 'C2:C3' { New-Table '=A2*2'; [void] $s.Range('3:6').Delete(); Type-In 'C2' '7'; Type-In 'A3' '7' }
+    Case 'Ctrl+Enter of a value and a formula left' 'C2:C6' { New-Table '=A2*2'; Type-In 'C2:C5' '7' -Ctrl; Type-In 'C6' '7' }
+    Case 'cells of one column typed over in one go but the last' 'C2:C6' { New-Table '=A2*2'; Type-In 'C2:C5' '=A2*5' -Ctrl; Type-In 'C6' '=A6*5'; Read-File 'whole-again'; Type-In 'C3' '=A3*9' }
+    foreach ($size in @(3, 1), @(4, 1), @(10, 1), @(10, 2), @(10, 3), @(10, 4), @(20, 3), @(20, 5), @(20, 7), @(20, 9)) {
+        Case "made a table of $($size[0]) rows, $($size[1]) of them odd" 'C2:C3' { New-Table @(); $s.ListObjects.Item(1).Unlist(); $end = $size[0] + 1; $s.Range("A2:B$end").Value2 = 1; $s.Range("C2:C$end").Formula = '=A2*2'; $s.Range("C3:C$($size[1] + 2)").Value2 = 7; [void] $s.ListObjects.Add(1, $s.Range("A1:C$end"), $null, 1) }
+    }
+    Case 'the table made longer' 'C2:C8' { New-Table '=A2*2'; Type-In 'C4' '7'; $s.ListObjects.Item(1).Resize($s.Range('A1:C8')) }
+    Case 'made longer over cells taken' 'C2:C8' { New-Table '=A2*2'; $s.Range('C8').Value2 = 9; $s.Range('A7').Value2 = 1; $s.ListObjects.Item(1).Resize($s.Range('A1:C8')) }
+    Case 'two rows inserted at the top' 'C2:C8' { New-Table '=A2*2'; [void] $s.Range('2:3').Insert() }
+    Case 'cells inserted in the table' 'C2:C7' { New-Table '=A2*2'; [void] $s.Range('A4:C4').Insert(-4121) }
+    Case 'a row inserted in a column of formulas the table does not know' 'C2:C7' { New-Table 1, 2, 3, 4, 5; Type-In 'C2:C5' '=A2*3' -Ctrl; Type-In 'C6' '=A6*3'; [void] $s.Range('4:4').Insert() }
+    Case 'resized over a column of formulas, then one changed' 'D2:D6' { New-Table '=A2*2'; $s.Range('D2:D6').Formula = '=A2*5'; $s.ListObjects.Item(1).Resize($s.Range('A1:D6')); Read-File 'resized-over'; Type-In 'D4' '=A4*3' }
+    Case 'filled down a column of values' 'C2:C6' { New-Table 1, 2, 3, 4, 5; $s.Range('C2').Formula = '=A2*4'; "  one: $(Show-State 'C2:C6')"; [void] $s.Range('C2:C6').FillDown(); Read-File 'filled'; Type-In 'C4' '=A4*3' }
+    Case 'filled down part of a calculated column' 'C2:C6' { New-Table '=A2*2'; Type-In 'C2:C3' '=A2*5' -Ctrl; [void] $s.Range('C3:C5').FillDown(); "  filled: $(Show-State 'C2:C6')"; Read-File 'part-filled'; Type-In 'C6' '=A6*3' }
+    Case 'all others hold a formula not the column''s' 'C2:C6' { New-Table '=A2*2'; Type-In 'C2:C5' '=A2*3' -Ctrl; Type-In 'C6' '=A6*4' }
+    Case 'all others hold a formula, the column had values' 'C2:C6' { New-Table 1, 2, 3, 4, 5; Type-In 'C2:C5' '=A2*3' -Ctrl; Type-In 'C6' '=A6*4' }
+    Case 'all others hold a formula, the last put in too' 'C2:C6' { New-Table 1, 2, 3, 4, 5; Type-In 'C2:C5' '=A2*3' -Ctrl; Type-In 'C6' '=A6*3'; Read-File 'last-too'; Type-In 'C4' '=A4*7' }
+    Case 'emptied one by one, then a formula' 'C2:C6' { New-Table '=A2*2'; foreach ($r in 2..6) { [void] $s.Range("C$r").ClearContents() }; Read-File 'one-by-one'; Type-In 'C4' '=A4*3' }
+    Case 'emptied in two, then a row added' 'C2:C7' { New-Table '=A2*2'; [void] $s.Range('C2:C4').ClearContents(); [void] $s.Range('C5:C6').ClearContents(); Type-In 'A7' '7' }
+    Case 'an array formula among empty cells' 'C2:C6' { New-Table @(); $s.Range('C3').FormulaArray = '=SUM(A2:A4*2)'; Type-In 'C5' '=A5*3' }
+    Case 'an array formula in a calculated column' 'C2:C6' { New-Table '=A2*2'; $s.Range('C3').FormulaArray = '=A3*2'; Type-In 'C5' '=A5*3'; "  C3 array $($s.Range('C3').HasArray)" }
+    Case 'a formula that spills' 'C2:C6' { New-Table @(); Type-In 'C3' '=SEQUENCE(2)' }
+    Case 'an entry over two rows of a filter' 'C2:C6' { New-Table '=A2*2'; [void] $s.ListObjects.Item(1).Range.AutoFilter(1, '>3'); Type-In 'C4:C6' '=A4*3' -Ctrl }
+    Case 'a row inserted, one odd' 'C2:C7' { New-Table '=A2*2'; Type-In 'C4' '7'; [void] $s.Range('4:4').Insert() }
+    Case 'a row of the table inserted' 'C2:C7' { New-Table '=A2*2'; Type-In 'C4' '7'; [void] $s.ListObjects.Item(1).ListRows.Add(3) }
+    Case 'the first row deleted, odd next' 'C2:C5' { New-Table '=A2*2'; Type-In 'C3' '7'; [void] $s.Range('2:2').Delete() }
+    Case 'sorted, reading another row' 'C2:C6' { New-Table '=A1&"x"'; [void] $s.Range('A1:C6').Sort($s.Range('A1'), 2, [Type]::Missing, [Type]::Missing, 1, [Type]::Missing, 1, 1) }
+    Case 'sorted, reading its row' 'C2:C6' { New-Table '=A2*2'; Type-In 'C2' '7'; [void] $s.Range('A1:C6').Sort($s.Range('A1'), 2, [Type]::Missing, [Type]::Missing, 1, [Type]::Missing, 1, 1) }
+    Case 'typed in grouped sheets' 'C2:C6' { New-Table '=A2*2'; $two = $wb.Sheets.Add([Type]::Missing, $s); $s.Activate(); [void] $wb.Sheets.Item([object[]] ($s.Name, $two.Name)).Select(); Type-In 'C4' '=A4*3'; [void] $s.Select(); "  the other sheet: C4 $($two.Range('C4').Formula)"; [void] $two.Delete() }
+    Case 'the same formula by another way of writing' 'C2:C6' { New-Table '=A2*2'; Type-In 'C4' '=a4 * 2' }
+    # What becomes of a column's formula that reads another table.
+    function New-Other { $two = $wb.Sheets.Add([Type]::Missing, $s); $s.Activate(); $two.Range('A1').Value2 = 'Q'; $two.Range('A2').Value2 = 4; $two.Range('A3').Value2 = 5; $t = $two.ListObjects.Add(1, $two.Range('A1:A3'), $null, 1); $t.Name = "Other$($script:n)"; $two }
+    foreach ($what in 'renamed', 'column renamed', 'converted', 'deleted', 'column deleted', 'sheet deleted', 'sheet renamed') {
+        Case "the other table $what" 'C2:C6' {
+            New-Table @(); $two = New-Other; $other = $two.ListObjects.Item(1).Name
+            $s.Range('C2:C6').Formula2 = "=A2*SUM($other[Q])+ROWS($other)+'$($two.Name)'!A2"
+            [void] $wb.Names.Add('Reads', "=SUM($other[[#All],[Q]])")
+            Type-In 'C4' '7'
+            switch ($what) {
+                'renamed' { $two.ListObjects.Item(1).Name = "New$other" }
+                'column renamed' { $two.Range('A1').Value2 = 'Quantity' }
+                'converted' { $two.ListObjects.Item(1).Unlist() }
+                'deleted' { $two.ListObjects.Item(1).Delete() }
+                'column deleted' { $two.Range('B1').Value2 = 'R'; [void] $two.ListObjects.Item(1).Resize($two.Range('A1:B3')); [void] $two.Range('A:A').Delete() }
+                'sheet deleted' { [void] $two.Delete(); $two = $null }
+                'sheet renamed' { $two.Name = 'Second one' }
+            }
+            "  name: $($wb.Names.Item('Reads').RefersTo)"
+            Read-File "other-$what"
+            if ($two) { [void] $two.Delete() }
+            $wb.Names.Item('Reads').Delete()
+        }
+    }
+    Case 'the sheet copied' 'C2:C6' {
+        New-Table @(); $own = $s.ListObjects.Item(1).Name
+        $s.Range('C2:C6').Formula2 = "=[@A]*2+SUM($own[B])+ROWS($own)"
+        Type-In 'C4' '7'
+        [void] $s.Copy([Type]::Missing, $s); $two = $x.ActiveSheet
+        "  its table $($two.ListObjects.Item(1).Name): $($two.Range('C5').Formula2)"
+        Read-File 'copied-sheet'
+        [void] $two.Delete(); $s.Activate()
+    }
 
     # The same column in a file that does not say it is calculated.
     if ('no calculatedColumnFormula in the file' -match $Only) {
