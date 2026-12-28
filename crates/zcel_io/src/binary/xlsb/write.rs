@@ -15,8 +15,8 @@ mod rules;
 mod sheet;
 mod slicers;
 mod sorts;
-mod styles;
-mod tokens;
+pub(in crate::binary) mod styles;
+pub(in crate::binary) mod tokens;
 mod views;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -246,7 +246,12 @@ impl Parts {
             } else {
                 match self.renamed(&link.target) {
                     Some(new) => (format!("/{new}"), ""),
-                    None => continue,
+                    // A shape's link to a place in the workbook is to no
+                    // part.
+                    None => match link.target.split_once('#') {
+                        Some((_, place)) => (format!("#{place}"), ""),
+                        None => continue,
+                    },
                 }
             };
             let _ = write!(

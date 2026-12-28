@@ -13,6 +13,7 @@ use super::super::super::formula::number as plain_number;
 use super::super::super::model::attr;
 use super::super::super::source::{is_set, number, part, rect};
 use super::super::super::xml::{Item, Node, Pull};
+use super::super::SHEET_ID;
 use super::super::rules::Rect;
 use super::{Body, Groups, Level, Name, Sheet, Writer, formula, level, put_text, rules};
 use crate::Error;
@@ -286,6 +287,9 @@ impl Writer<'_> {
         let [title_columns, title_rows] = titles(names, place);
         body.text += "<table:table";
         body.text += &attr("table:name", &sheet.name);
+        if let Some(number) = sheet.number {
+            body.text += &attr("xml:id", format!("{SHEET_ID}{number}"));
+        }
         let style = self.sheet_style(sheet);
         body.text += &attr("table:style-name", style);
         let protection = root

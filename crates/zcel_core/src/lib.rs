@@ -111,8 +111,8 @@ pub use book::{
 };
 pub use book::{
     Anchor, Carried, CarriedPart, CarriedRel, CarriedTarget, Diagram, Drawing, DrawingId,
-    DrawingKind, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, LoadedDrawing,
-    Marker, Picture, PictureFormat, Rules,
+    DrawingKind, DrawingParts, DrawingSnapshot, Drawings, EMU_PER_PIXEL, Embedded, Follows, Gone,
+    LoadedDrawing, Marker, Picture, PictureFormat, Rules,
 };
 pub use book::{
     AxisBound, EmptyAs, SPARKLINE_STYLES, Sparkline, SparklineColors, SparklineGroup,

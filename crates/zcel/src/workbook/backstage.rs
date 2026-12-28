@@ -474,9 +474,7 @@ impl Workbook {
 
     /// Whether Save writes the workbook where it is, without asking.
     fn can_save_in_place(&self) -> bool {
-        self.path.as_deref().is_some_and(|p| {
-            !zcel_io::Format::from_path(p).is_ok_and(zcel_io::Format::is_read_only)
-        })
+        self.path.is_some()
     }
 
     /// Chooses `item` of the navigation: with the pointer, with Enter or

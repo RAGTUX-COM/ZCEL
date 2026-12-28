@@ -1006,7 +1006,12 @@ impl Old {
             let units = units(&self.text(&text));
             let count = units.len().min(usize::from(u16::MAX));
             out.put(0x005D, &Wide::default().u32(0).u16(0x19).u16(id).0);
-            let head = Wide::default().f64(0.).u16(0).u16(count as u16).u32(0);
+            let head = Wide::default()
+                .f64(0.)
+                .u16(0)
+                .u16(count as u16)
+                .u16(16)
+                .u16(0);
             out.put(0x01B6, &head.0);
             out.put_text(CONTINUE, &[1], &units[..count]);
             // One font from its start, and where it ends.

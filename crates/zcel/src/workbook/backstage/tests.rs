@@ -149,8 +149,7 @@ fn ctrl_s_in_the_view_saves_and_returns_to_the_workbook(cx: &mut TestAppContext)
 
 #[test]
 fn the_types_are_those_zcel_writes() {
-    // A file is saved again as what it was; one zcel only reads becomes
-    // an Excel Workbook.
+    // A file is saved again as what it was.
     let of = |name: &str, mark| SaveFormat::of(Path::new(name), mark);
     assert_eq!(of("a.xlsx", false), SaveFormat::Xlsx);
     assert_eq!(of("a.xlsm", false), SaveFormat::Xlsm);
@@ -159,7 +158,7 @@ fn the_types_are_those_zcel_writes() {
     assert_eq!(of("a.csv", true), SaveFormat::CsvUtf8);
     assert_eq!(of("a.csv", false), SaveFormat::Csv);
     assert_eq!(of("a.tsv", false), SaveFormat::Tsv);
-    assert_eq!(of("a.xls", false), SaveFormat::Xlsx);
+    assert_eq!(of("a.xls", false), SaveFormat::Xls);
     assert_eq!(of("a.xlsb", false), SaveFormat::Xlsb);
     assert_eq!(of("a.ods", false), SaveFormat::Ods);
     for format in SaveFormat::ALL {

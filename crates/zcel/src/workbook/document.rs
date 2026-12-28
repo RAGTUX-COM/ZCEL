@@ -983,28 +983,16 @@ impl Workbook {
         if self.is_busy() || self.save_waits {
             return Task::ready(false);
         }
-        // A file in a format zcel only reads is saved as .xlsx instead.
-        let read_only = |path: &Path| Format::from_path(path).is_ok_and(Format::is_read_only);
-        if !choose_path
-            && let Some(path) = self.path.clone()
-            && !read_only(&path)
-        {
+        if !choose_path && let Some(path) = self.path.clone() {
             // Which says so when the file is not this window's to write.
             return self.save_to(path, window, cx);
         }
         self.save_as(&self.suggested_name(), window, cx)
     }
 
-    /// The name Save As offers: the file's own, in a format zcel writes.
+    /// The name Save As offers: the file's own.
     pub(super) fn suggested_name(&self) -> String {
-        let read_only = |path: &Path| Format::from_path(path).is_ok_and(Format::is_read_only);
         match &self.path {
-            Some(path) if read_only(path) => {
-                format!(
-                    "{}.xlsx",
-                    path.file_stem().unwrap_or_default().to_string_lossy()
-                )
-            }
             Some(path) => file_name(path),
             None if self.has_macros() => format!("{}.xlsm", self.unsaved_name()),
             None => format!("{}.xlsx", self.unsaved_name()),
@@ -1214,16 +1202,16 @@ impl Workbook {
                     }
                     let file = Arc::new(file);
                     loop {
-                        let (file, to) = (file.clone(), path.clone());
+                        let (made, to) = (file.clone(), path.clone());
                         let (had, user) = (had.clone(), user.clone());
                         let written = cx
                             .background_executor()
-                            .spawn(async move { had.write(&file, &to, expected, user) })
+                            .spawn(async move { had.write(&made, &to, expected, user) })
                             .await;
                         let now = match written {
                             Ok((Written::Changed(now), _)) => now,
                             Ok((Written::Done { stamp, kept }, access)) => {
-                                break Ok((stamp, kept, access));
+                                break Ok((file, stamp, kept, access));
                             }
                             Err(e) => break Err(e),
                         };
@@ -1238,7 +1226,7 @@ impl Workbook {
             this.update_in(cx, |wb, window, cx| {
                 wb.saving = false;
                 let saved = match result {
-                    Ok((stamp, rights_kept, access)) => {
+                    Ok((file, stamp, rights_kept, access)) => {
                         let mut text = format!("Saved {name}.");
                         if more_sheets {
                             text += &format!(
@@ -1279,6 +1267,9 @@ impl Workbook {
                         if let Some(notes) = saved_notes {
                             wb.remember_saved_notes(&notes, cx);
                         }
+                        // And what its drawings are made of, where that file
+                        // has it no more.
+                        wb.remember_saved_drawings(&file, cx);
                         wb.clear_recovery();
                         recent::remember(&path, cx);
                         if new_path {

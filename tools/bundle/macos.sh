@@ -184,7 +184,7 @@ EOF
     doc_type "Excel Macro-Enabled Template" Editor org.openxmlformats.spreadsheetml.template.macroenabled
     doc_type "CSV Document" Editor public.comma-separated-values-text
     doc_type "Tab-Separated Values" Editor public.tab-separated-values-text
-    doc_type "Excel 97-2004 Workbook" Viewer com.microsoft.excel.xls
+    doc_type "Excel 97-2004 Workbook" Editor com.microsoft.excel.xls
     doc_type "Excel Binary Workbook" Editor com.microsoft.excel.sheet.binary.macroenabled
     doc_type "OpenDocument Spreadsheet" Editor org.oasis-open.opendocument.spreadsheet
     printf '\t</array>\n\t<key>UTImportedTypeDeclarations</key>\n\t<array>\n'

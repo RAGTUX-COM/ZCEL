@@ -12,7 +12,7 @@ The workspace (`Cargo.toml`) has three crates:
 ```
 crates/zcel      GPUI desktop app: windows, input, drawing, undo
    |      \
-   |       crates/zcel_io    files: xlsx, xlsm, xlsb, ods, CSV, PDF; read-only xls
+   |       crates/zcel_io    files: xlsx, xlsm, xlsb, xls, ods, CSV, PDF
    |      /
 crates/zcel_core  UI-agnostic engine: the Book, formulas, formats, print layout
 ```
@@ -141,7 +141,26 @@ does not model and what was not understood, so the user is told once.
   `.xlsb`: a rule whose tokens have another kind, a name of another
   workbook without its cells, or an array one of whose cells is missing
   makes it refuse the file, or close.
-- .xls files are read-only.
+- **.xls** is made from the `.xlsx` package too (`binary/xls/write.rs` and
+  the files under it): BIFF8 records in a compound file. `tokens.rs`
+  shares the parser and the kinds of arguments with `.xlsb`; formats keep
+  the 56 colors of old and the exact ones in the records Excel 2007 added.
+  Excel refuses a file with a union in a conditional format, a data table
+  whose input cell is deleted but has a place, or a watch without its last
+  four bytes. A shape is in the file twice (`write/shapes.rs`): as
+  properties of Excel 2003 and as a small package with the XML of the
+  `.xlsx`. Excel takes the package when the checksum in it is empty, its
+  property is marked as Excel marks it and it says again which cells the
+  shape is over and how it moves with them; without these it passes it over
+  and shows the older form. A picture has the package only for what the
+  older properties cannot say, since its image is in it once more. A chart
+  is a substream of records (`write/charts.rs`) with the XML of its looks
+  and texts in newer ones beside them, each with a checksum over the older
+  records it goes with (`chart_sums.rs`). Excel takes the older ones when
+  that is wrong, so a colour or a font must be written first and summed
+  after.
+  The reader (`drawings.rs`) takes the package unless the older form says
+  something else, as it does after an older program changed the shape.
 - **CSV/TSV** become one sheet of values; fields are never formulas.
   Saving writes what the cells display.
 

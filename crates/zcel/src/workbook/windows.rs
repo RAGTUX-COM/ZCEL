@@ -348,6 +348,18 @@ impl Workbook {
         }
     }
 
+    /// The same for what drawings are made of.
+    pub(super) fn remember_saved_drawings(
+        &mut self,
+        file: &zcel_io::Prepared,
+        cx: &mut Context<Self>,
+    ) {
+        file.remember_in(&mut self.state.book);
+        for other in self.others(cx) {
+            let _ = other.update(cx, |wb, _| file.remember_in(&mut wb.state.book));
+        }
+    }
+
     /// Takes this window out of its book's windows as it closes. Returns
     /// whether others stay open on the book, so it can close without
     /// asking about unsaved changes, which they still have.

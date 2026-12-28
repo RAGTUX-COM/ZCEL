@@ -27,13 +27,8 @@ fn xls_and_xlsb_files_read_like_the_xlsx_they_were_saved_from() {
     let used = reference.used_range(sheet).unwrap();
     for name in ["values.xls", "values.xlsb"] {
         let loaded = zcel_io::load(&fixture(name)).unwrap();
-        let ext = name.rsplit('.').next().unwrap();
         let summary = loaded.report.summary().unwrap_or_default();
-        assert_eq!(
-            summary.contains(&format!(".{ext} format is read only")),
-            ext == "xls",
-            "{summary}"
-        );
+        assert!(!summary.contains("read only"), "{summary}");
         let book = loaded.book;
         let s = book.first_sheet();
         assert_eq!(book.sheet_name(s), reference.sheet_name(sheet), "{name}");
@@ -69,21 +64,11 @@ fn xls_and_xlsb_files_read_like_the_xlsx_they_were_saved_from() {
                 "{name} {cell}"
             );
         }
-        // Saving an .xls is refused; .xlsx and .xlsb work.
+        // Each is saved in its own format, and as .xlsx.
         let dir = tempfile::tempdir().unwrap();
         let same = dir.path().join(name);
-        let done = zcel_io::save(&book, s, &same);
-        if ext == "xls" {
-            let err = done.unwrap_err();
-            assert!(
-                matches!(&err, zcel_io::Error::ReadOnlyFormat(e) if e == ext),
-                "{err}"
-            );
-            assert!(!same.exists());
-        } else {
-            done.unwrap();
-            assert!(zcel_io::load(&same).is_ok());
-        }
+        zcel_io::save(&book, s, &same).unwrap();
+        assert!(zcel_io::load(&same).is_ok());
         zcel_io::save(&book, s, &dir.path().join("copy.xlsx")).unwrap();
     }
 }
