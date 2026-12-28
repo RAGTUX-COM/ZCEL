@@ -1712,6 +1712,12 @@ impl Book {
     /// and is worked out. Text that does not parse is left to the checks
     /// that say why.
     pub fn check_rule_formula(&self, src: &str) -> Result<(), String> {
+        // Excel would open no file that keeps `C` or `R1C1` as a name.
+        if formula::from_either_style(src, CellRef::new(0, 0)) != src {
+            return Err("A rule takes references such as C5 or $C$5, not those of \
+                        the R1C1 style (R5C3, R or C alone)."
+                .to_owned());
+        }
         let joins = formula::parse_with(src, &|name| self.worksheet_by_name(name))
             .is_ok_and(|expr| expr.joins_references());
         if joins {
@@ -2848,6 +2854,20 @@ impl Book {
         self.edit_runs(sheet, vec![edit])
     }
 
+    /// Makes `edits` in turn in one pass over the cells and formulas, which
+    /// deletes thousands of rows apart from one another in the time of a
+    /// few. `None`, having done nothing, for edits that have to be made one
+    /// by one: it takes rows deleted from the last ones up, or inserted
+    /// from the first ones down, on a sheet without data tables.
+    pub fn edit_lines_together(
+        &mut self,
+        sheet: SheetId,
+        edits: Vec<LineEdit>,
+    ) -> Option<Result<LinesUndo, LinesError>> {
+        self.takes_runs(sheet, &edits)
+            .then(|| self.edit_runs(sheet, edits))
+    }
+
     /// Whether [`Book::edit_runs`] makes `edits` in one pass: rows, in an
     /// order [`LineRuns`] takes, with no data table to refuse one halfway.
     fn takes_runs(&self, sheet: SheetId, edits: &[LineEdit]) -> bool {
@@ -2949,15 +2969,9 @@ impl Book {
         })
     }
 
-    /// Reverses an [`Book::edit_lines`]. Returns the sheet and edit that
-    /// redo it.
-    pub fn undo_lines(&mut self, undo: LinesUndo) -> (SheetId, LineEdit) {
-        let (sheet, edits) = self.undo_runs(undo);
-        (sheet, edits[0])
-    }
-
-    /// Reverses a [`Book::edit_runs`].
-    fn undo_runs(&mut self, undo: LinesUndo) -> (SheetId, Vec<LineEdit>) {
+    /// Reverses an [`Book::edit_lines`] or [`Book::edit_lines_together`].
+    /// Returns the sheet and the edits that redo it.
+    pub fn undo_lines(&mut self, undo: LinesUndo) -> (SheetId, Vec<LineEdit>) {
         let LinesUndo {
             sheet,
             edits,
@@ -4157,12 +4171,12 @@ mod tests {
         );
         assert_eq!(book.row_height(S, 3), None);
 
-        let (sheet, edit) = book.undo_lines(undo);
+        let (sheet, edits) = book.undo_lines(undo);
         assert_eq!(snapshot(&book), before);
         assert_eq!(show(&book, "C1"), "5");
 
         // Redoing gives the same result as the first time.
-        let undo = book.edit_lines(sheet, edit).unwrap();
+        let undo = book.edit_lines(sheet, edits[0]).unwrap();
         assert_eq!(book.input(S, at("D1")).as_deref(), Some("=SUM(A2:A2)"));
         book.undo_lines(undo);
 

@@ -160,6 +160,8 @@ pub(super) struct Piece {
     pub chart: Vec<u8>,
     /// Where in `art` its number goes.
     pub number_at: usize,
+    /// Where in `object` an option button says which comes after it.
+    pub next_at: Option<usize>,
 }
 
 impl Piece {
@@ -203,10 +205,16 @@ impl Writer<'_> {
         let of_sheet = links(self.archive, part_name);
         let drawing = root.child("drawing").and_then(|d| d.get("r:id"));
         let drawing = drawing.and_then(|id| of_sheet.get(id));
-        let mut gathered = drawing.map_or_else(Gathered::default, |link| {
-            self.shapes(&link.target, place, sizes, MOST_OBJECTS.saturating_sub(own))
-        });
+        let controls = self.controls(root, part_name);
+        let most = MOST_OBJECTS.saturating_sub(own);
+        let mut gathered = match drawing {
+            Some(link) => self.shapes(&link.target, place, sizes, most, controls),
+            None => Gathered::none(controls),
+        };
         let mut pieces = std::mem::take(&mut gathered.pieces);
+        if !gathered.controls.join(&mut pieces) {
+            self.lost.add(super::controls::CONTROLS);
+        }
         for (row, col) in &arrows {
             let look = [
                 (0x007F, 0x0104_0104),

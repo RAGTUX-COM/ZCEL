@@ -516,7 +516,7 @@ pub(super) fn named_shape(shape: &str, name: &str, number: u32) -> Option<String
 
 /// `name` as the id of a shape: what an XML name cannot hold is written
 /// by its number, `My letter` as `My_x0020_letter`.
-pub(super) fn shape_id(name: &str) -> String {
+pub(crate) fn shape_id(name: &str) -> String {
     let mut out = String::new();
     for (at, c) in name.char_indices() {
         let rest = &name[at + c.len_utf8()..];
@@ -971,7 +971,7 @@ fn write_sheet(
 
 /// A sheet's list of controls as Excel has it, for readers of the newer
 /// format only.
-pub(super) fn for_newer(list: &str) -> String {
+pub(crate) fn for_newer(list: &str) -> String {
     format!(
         "<mc:AlternateContent xmlns:mc=\"{MC_NS}\"><mc:Choice Requires=\"x14\" \
          xmlns:x14=\"{X14_NS}\">{list}</mc:Choice></mc:AlternateContent>"

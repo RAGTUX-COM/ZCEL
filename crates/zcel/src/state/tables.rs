@@ -140,7 +140,7 @@ impl GridState {
     /// Changes the book's tables with `f`, which returns the cells to write
     /// with the change, as one undoable step; with `layers`, the sheet's
     /// formats are kept for undo too.
-    fn change_tables(
+    pub(super) fn change_tables(
         &mut self,
         layers: bool,
         f: impl FnOnce(&mut Book, SheetId) -> Result<Vec<(SheetId, CellRef, String)>, TableError>,
@@ -428,6 +428,9 @@ impl GridState {
             }
             let start = t.range.start.col;
             book.replace_table(name, t)?;
+            let totals = row
+                .checked_sub(1)
+                .map_or_else(Vec::new, |last| book.plan_totals_over_new_row(name, last));
             Ok(formulas
                 .into_iter()
                 .enumerate()
@@ -435,6 +438,7 @@ impl GridState {
                     let at = CellRef::new(row, start + i as u32);
                     Some((sheet, at, f?))
                 })
+                .chain(totals.into_iter().map(|(at, input)| (sheet, at, input)))
                 .collect())
         });
         self.merge_changes_since(undo_len);
@@ -990,6 +994,32 @@ mod tests {
         s.undo();
         assert_eq!(s.table_option(TableOption::TotalRow), Some(false));
         assert_eq!(s.input(at("C6")), None);
+    }
+
+    /// A total that names its cells by their place, as those read from an
+    /// .xls do, takes in a row added at the end, as in Excel.
+    #[test]
+    fn totals_by_place_take_in_a_row_added_at_the_end() {
+        let mut s = list();
+        s.insert_table(range("B2", "C5"), true).unwrap();
+        s.toggle_table_option(TableOption::TotalRow).unwrap();
+        for (typed, wanted) in [
+            ("=SUBTOTAL(109,C3:C5)", "=SUBTOTAL(109,C3:C6)"),
+            (
+                "=SUM($C$3:$C$5)+COUNTA(B2:C5)",
+                "=SUM($C$3:$C$6)+COUNTA(B2:C6)",
+            ),
+            ("=SUM(Sheet1!C3:C5)", "=SUM(Sheet1!C3:C6)"),
+            // Some of the rows, more than the table, or one cell.
+            ("=SUM(C4:C5)+SUM(B3:D5)+C5", "=SUM(C4:C5)+SUM(B3:D5)+C5"),
+        ] {
+            s.set_cell(at("C6"), typed).unwrap();
+            s.select(at("C5"), false);
+            assert!(s.tab_into_new_row());
+            assert_eq!(s.input(at("C7")).as_deref(), Some(wanted));
+            s.undo();
+            assert_eq!(s.input(at("C6")).as_deref(), Some(typed), "one step");
+        }
     }
 
     #[test]

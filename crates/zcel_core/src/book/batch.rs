@@ -367,7 +367,7 @@ impl Book {
     fn revert_step(&mut self, sheet: SheetId, step: Step) -> Option<Step> {
         Some(match step {
             Step::LinesUndo(undo) => {
-                let (_, edits) = self.undo_runs(*undo);
+                let (_, edits) = self.undo_lines(*undo);
                 Step::LinesRedo(edits)
             }
             Step::LinesRedo(edits) => Step::LinesUndo(Box::new(self.edit_runs(sheet, edits).ok()?)),

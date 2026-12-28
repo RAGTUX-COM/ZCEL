@@ -1,0 +1,118 @@
+# Written by tools/oracle/windows/quick-analysis.ps1 from Excel 16.0 build 20625.
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Top 10%, Clear Format | 10
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Top 10%, Clear Format | 10
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Top 10%, Clear Format | 10
+one-number | A1=3 | A1:B2 | offer =>  | 0
+texts | A1=a B1=b A2=c B2=a | A1:B2 | offer => Text Contains, Duplicate Values, Unique Values, Equal To, Clear Format | 2
+texts-column | A1=Name A2=c A3=d | A1:A3 | offer => Text Contains, Duplicate Values, Unique Values, Equal To, Clear Format | 2
+text-formulas | A1==""&"a" A2=="b"&"c" | A1:A2 | offer => Text Contains, Duplicate Values, Unique Values, Equal To, Clear Format | 2
+dates | A1=2026-01-05 A2=2026-02-05 | A1:A2 | offer => Last Month, Last Week, Greater Than, Less Than, Equal To, Clear Format | 10
+dates-heading | A1=When A2=2026-01-05 A3=2026-02-05 | A1:A3 | offer => Last Month, Last Week, Greater Than, Less Than, Equal To, Clear Format | 10
+times | A1=9:00 A2=10:30 | A1:A2 | offer => Last Month, Last Week, Greater Than, Less Than, Equal To, Clear Format | 10
+dates-numbers | A1=Day B1=Sold A2=2026-01-05 B2=4 A3=2026-02-05 B3=9 | A1:B3 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Top 10%, Clear Format | 10
+dates-texts | A1=2026-01-05 B1=b C1=c | A1:C1 | offer => Last Month, Last Week, Yesterday, Text Contains, Equal To, Clear Format | 10
+dates-three-text | A1=2026-01-05 B1=2026-01-06 C1=2026-01-07 D1=b | A1:D1 | offer => Last Month, Last Week, Yesterday, Text Contains, Equal To, Clear Format | 10
+label-date | A1=a B1=2026-01-05 | A1:B1 | offer => Last Month, Last Week, Greater Than, Less Than, Equal To, Clear Format | 10
+label-number | A1=a B1=4 | A1:B1 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Top 10%, Clear Format | 10
+labels-two-number | A1=a B1=b C1=1 | A1:C1 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Text Contains, Clear Format | 10
+labels-two-numbers-many | A1=a B1=b C1=1 D1=2 E1=3 F1=4 G1=5 | A1:G1 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Text Contains, Clear Format | 10
+number-text-column | A1=1 A2=b | A1:A2 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Text Contains, Clear Format | 10
+label-columns | A1=N B1=M C1=V A2=a B2=b C2=1 A3=c B3=d C3=2 | A1:C3 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Text Contains, Clear Format | 10
+booleans | A1=TRUE A2=FALSE | A1:A2 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Top 10%, Clear Format | 10
+errors | A1==1/0 A2==NA() | A1:A2 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Top 10%, Clear Format | 10
+label-boolean | A1=a B1=TRUE | A1:B1 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Top 10%, Clear Format | 10
+texts-boolean | A1=a B1=b C1=TRUE | A1:C1 | offer => Text Contains, Duplicate Values, Unique Values, Equal To, Clear Format | 10
+texts-error | A1=a A2=b A3==1/0 | A1:A3 | offer => Text Contains, Duplicate Values, Unique Values, Equal To, Clear Format | 10
+boolean-date | A1=TRUE B1=2026-01-05 | A1:B1 | offer => Last Month, Last Week, Greater Than, Less Than, Equal To, Clear Format | 10
+percents | A1=5% A2=7% | A1:A2 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Top 10%, Clear Format | 10
+years | A1=Name B1=2024 C1=2025 A2=a B2=3 C2=8 | A1:C2 | offer => Data Bars, Color Scale, Icon Set, Greater Than, Top 10%, Clear Format | 10
+whole-column | A1=3 A2=4 | A:A | offer =>  | 0
+whole-row | A1=3 B1=4 | 1:1 | offer =>  | 0
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 0 => A5=Sum* ; B5==SUM(B2:B4)* ; C5==SUM(C2:C4)* | General
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 1 => A5=Average* ; B5==AVERAGE(B2:B4)* ; C5==AVERAGE(C2:C4)* | General
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 2 => A5=Count* ; B5==COUNTA(B2:B4)* ; C5==COUNTA(C2:C4)* | General
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 3 => A5=% Total* ; B5==SUM(B2:B4)/SUM($B$2:$C$4)* ; C5==SUM(C2:C4)/SUM($B$2:$C$4)* | 0.00%
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 4 => A5=Running Total* ; B5==SUM($B$2:B4)* ; C5==SUM($B$2:C4)* | General
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 5 => D1=Sum* ; D2==SUM(B2:C2)* ; D3==SUM(B3:C3)* ; D4==SUM(B4:C4)* | General
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 6 => D1=Average* ; D2==AVERAGE(B2:C2)* ; D3==AVERAGE(B3:C3)* ; D4==AVERAGE(B4:C4)* | General
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 7 => D1=Count* ; D2==COUNTA(B2:C2)* ; D3==COUNTA(B3:C3)* ; D4==COUNTA(B4:C4)* | General
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 8 => D1=% Total* ; D2==SUM(B2:C2)/SUM($B$2:$C$4)* ; D3==SUM(B3:C3)/SUM($B$2:$C$4)* ; D4==SUM(B4:C4)/SUM($B$2:$C$4)* | 0.00%
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 9 => D1=Running Total* ; D2==SUM($B$2:C2)* ; D3==SUM($B$2:C3)* ; D4==SUM($B$2:C4)* | General
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 0 => B4==SUM(B2:B3)* ; C4==SUM(C2:C3)* | General
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 1 => B4==AVERAGE(B2:B3)* ; C4==AVERAGE(C2:C3)* | General
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 2 => B4==COUNTA(B2:B3)* ; C4==COUNTA(C2:C3)* | General
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 3 => B4==SUM(B2:B3)/SUM($B$2:$C$3)* ; C4==SUM(C2:C3)/SUM($B$2:$C$3)* | 0.00%
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 4 => B4==SUM($B$2:B3)* ; C4==SUM($B$2:C3)* | General
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 5 => D2==SUM(B2:C2)* ; D3==SUM(B3:C3)* | General
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 6 => D2==AVERAGE(B2:C2)* ; D3==AVERAGE(B3:C3)* | General
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 7 => D2==COUNTA(B2:C2)* ; D3==COUNTA(B3:C3)* | General
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 8 => D2==SUM(B2:C2)/SUM($B$2:$C$3)* ; D3==SUM(B3:C3)/SUM($B$2:$C$3)* | 0.00%
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 9 => D2==SUM($B$2:C2)* ; D3==SUM($B$2:C3)* | General
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 0 => A3==SUM(A1:A2)* ; B3==SUM(B1:B2)* | General
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 1 => A3==AVERAGE(A1:A2)* ; B3==AVERAGE(B1:B2)* | General
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 2 => A3==COUNTA(A1:A2)* ; B3==COUNTA(B1:B2)* | General
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 3 => A3==SUM(A1:A2)/SUM($A$1:$B$2)* ; B3==SUM(B1:B2)/SUM($A$1:$B$2)* | 0.00%
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 4 => A3==SUM($A$1:A2)* ; B3==SUM($A$1:B2)* | General
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 5 => C1==SUM(A1:B1)* ; C2==SUM(A2:B2)* | General
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 6 => C1==AVERAGE(A1:B1)* ; C2==AVERAGE(A2:B2)* | General
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 7 => C1==COUNTA(A1:B1)* ; C2==COUNTA(A2:B2)* | General
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 8 => C1==SUM(A1:B1)/SUM($A$1:$B$2)* ; C2==SUM(A2:B2)/SUM($A$1:$B$2)* | 0.00%
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 9 => C1==SUM($A$1:B1)* ; C2==SUM($A$1:B2)* | General
+column | A1=3 A2=8 | A1:A2 | total 0 => A3==SUM(A1:A2)* | General
+column | A1=3 A2=8 | A1:A2 | total 3 => A3==SUM(A1:A2)/SUM($A$1:$A$2)* | 0.00%
+column | A1=3 A2=8 | A1:A2 | total 4 => A3==SUM($A$1:A2)* | General
+column | A1=3 A2=8 | A1:A2 | total 5 => B1==SUM(A1)* ; B2==SUM(A2)* | General
+column | A1=3 A2=8 | A1:A2 | total 8 => B1==SUM(A1)/SUM($A$1:$A$2)* ; B2==SUM(A2)/SUM($A$1:$A$2)* | 0.00%
+column | A1=3 A2=8 | A1:A2 | total 9 => B1==SUM($A$1:A1)* ; B2==SUM($A$1:A2)* | General
+row | A1=3 B1=8 | A1:B1 | total 0 => A2==SUM(A1)* ; B2==SUM(B1)* | General
+row | A1=3 B1=8 | A1:B1 | total 3 => A2==SUM(A1)/SUM($A$1:$B$1)* ; B2==SUM(B1)/SUM($A$1:$B$1)* | 0.00%
+row | A1=3 B1=8 | A1:B1 | total 4 => A2==SUM($A$1:A1)* ; B2==SUM($A$1:B1)* | General
+row | A1=3 B1=8 | A1:B1 | total 5 => C1==SUM(A1:B1)* | General
+row | A1=3 B1=8 | A1:B1 | total 8 => C1==SUM(A1:B1)/SUM($A$1:$B$1)* | 0.00%
+row | A1=3 B1=8 | A1:B1 | total 9 => C1==SUM($A$1:B1)* | General
+texts | A1=a B1=b A2=c B2=a | A1:B2 | total 0 => A3==COUNTA(A1:A2)* ; B3==COUNTA(B1:B2)* | General
+texts | A1=a B1=b A2=c B2=a | A1:B2 | total 1 => C1==COUNTA(A1:B1)* ; C2==COUNTA(A2:B2)* | General
+corner-blank | B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 0 => A4=Sum* ; B4==SUM(B2:B3)* ; C4==SUM(C2:C3)* | General
+corner-blank | B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 5 => D1=Sum* ; D2==SUM(B2:C2)* ; D3==SUM(B3:C3)* | General
+heading-gap | A1=N C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 0 => A4=Sum* ; B4==SUM(B2:B3)* ; C4==SUM(C2:C3)* | General
+heading-gap | A1=N C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 5 => D1=Sum* ; D2==SUM(B2:C2)* ; D3==SUM(B3:C3)* | General
+label-gap | A1=N B1=Jan C1=Feb B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 0 => A4=Sum* ; B4==SUM(B2:B3)* ; C4==SUM(C2:C3)* | General
+label-gap | A1=N B1=Jan C1=Feb B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 5 => D1=Sum* ; D2==SUM(B2:C2)* ; D3==SUM(B3:C3)* | General
+years | A1=Name B1=2024 C1=2025 A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 0 => A4=Sum* ; B4==SUM(B1:B3)* ; C4==SUM(C1:C3)* | General
+years | A1=Name B1=2024 C1=2025 A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 5 => D1==SUM(B1:C1)* ; D2==SUM(B2:C2)* ; D3==SUM(B3:C3)* | General
+label-columns | A1=N B1=M C1=V A2=a B2=x C2=1 A3=c B3=y C3=2 | A1:C3 | total 0 => A4=Sum* ; B4==SUM(B2:B3)* ; C4==SUM(C2:C3)* | General
+label-columns | A1=N B1=M C1=V A2=a B2=x C2=1 A3=c B3=y C3=2 | A1:C3 | total 3 => A4=% Total* ; B4==SUM(B2:B3)/SUM($B$2:$C$3)* ; C4==SUM(C2:C3)/SUM($B$2:$C$3)* | 0.00%
+label-columns | A1=N B1=M C1=V A2=a B2=x C2=1 A3=c B3=y C3=2 | A1:C3 | total 5 => D1=Sum* ; D2==SUM(B2:C2)* ; D3==SUM(B3:C3)* | General
+dates | A1=Day B1=Sold A2=2026-01-05 B2=4 A3=2026-02-05 B3=9 | A1:B3 | total 0 => A4==SUM(A2:A3)* ; B4==SUM(B2:B3)* | m/d/yyyy
+dates | A1=Day B1=Sold A2=2026-01-05 B2=4 A3=2026-02-05 B3=9 | A1:B3 | total 2 => A4==COUNTA(A2:A3)* ; B4==COUNTA(B2:B3)* | General
+dates | A1=Day B1=Sold A2=2026-01-05 B2=4 A3=2026-02-05 B3=9 | A1:B3 | total 3 => A4==SUM(A2:A3)/SUM($A$2:$B$3)* ; B4==SUM(B2:B3)/SUM($A$2:$B$3)* | 0.00%
+dates | A1=Day B1=Sold A2=2026-01-05 B2=4 A3=2026-02-05 B3=9 | A1:B3 | total 5 => C1=Sum* ; C2==SUM(A2:B2)* ; C3==SUM(A3:B3)* | m/d/yyyy
+blank-end | A1=V B1=W A2=1 B2=2 A3=4 B3=2 | A1:B4 | total 0 => A5==SUM(A2:A4)* ; B5==SUM(B2:B4)* | General
+blank-end | A1=V B1=W A2=1 B2=2 A3=4 B3=2 | A1:B4 | total 5 => C1=Sum* ; C2==SUM(A2:B2)* ; C3==SUM(A3:B3)* ; C4==SUM(A4:B4)* | General
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 0 => A5=Sum ; B5==SUBTOTAL(109,[Jan]) ; C5==SUBTOTAL(109,[Feb]) | General
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 1 => A5=Average ; B5==SUBTOTAL(101,[Jan]) ; C5==SUBTOTAL(101,[Feb]) | General
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 2 => A5=Count ; B5==SUBTOTAL(103,[Jan]) ; C5==SUBTOTAL(103,[Feb]) | General
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 3 => A5=% Total ; B5==SUBTOTAL(109,[Jan])/SUBTOTAL(109,Table1[[Jan]:[Feb]]) ; C5==SUBTOTAL(109,[Feb])/SUBTOTAL(109,Table1[[Jan]:[Feb]]) | 0.00%
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 4 => A5=Running Total ; B5==SUBTOTAL(109,[Jan]) ; C5==SUBTOTAL(109,Table1[[Jan]:[Feb]]) | General
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 5 => D1=Sum* ; D2==SUM(Table1[@[Jan]:[Feb]])* ; D3==SUM(Table1[@[Jan]:[Feb]])* ; D4==SUM(Table1[@[Jan]:[Feb]])* | General
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 6 => D1=Average* ; D2==AVERAGE(Table1[@[Jan]:[Feb]])* ; D3==AVERAGE(Table1[@[Jan]:[Feb]])* ; D4==AVERAGE(Table1[@[Jan]:[Feb]])* | General
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 7 => D1=Count* ; D2==COUNTA(Table1[@[Jan]:[Feb]])* ; D3==COUNTA(Table1[@[Jan]:[Feb]])* ; D4==COUNTA(Table1[@[Jan]:[Feb]])* | General
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 8 => D1=% Total* ; D2==SUM(Table1[@[Jan]:[Feb]])/SUBTOTAL(109,Table1[[Jan]:[Feb]])* ; D3==SUM(Table1[@[Jan]:[Feb]])/SUBTOTAL(109,Table1[[Jan]:[Feb]])* ; D4==SUM(Table1[@[Jan]:[Feb]])/SUBTOTAL(109,Table1[[Jan]:[Feb]])* | 0.00%
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 9 => D1=Running Total* ; D2==SUBTOTAL(109,$B$2:C2)* ; D3==SUBTOTAL(109,$B$2:C3)* ; D4==SUBTOTAL(109,$B$2:C4)* | General
+in-table-data | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A2:C4 | total 0 => A5=Sum ; B5==SUBTOTAL(109,[Jan]) ; C5==SUBTOTAL(109,[Feb]) | General
+in-table-data | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A2:C4 | total 3 => A5=% Total ; B5==SUBTOTAL(109,[Jan])/SUBTOTAL(109,Table1[[Jan]:[Feb]]) ; C5==SUBTOTAL(109,[Feb])/SUBTOTAL(109,Table1[[Jan]:[Feb]]) | 0.00%
+in-table-data | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A2:C4 | total 5 => D1=Sum* ; D2==SUM(Table1[@[Jan]:[Feb]])* ; D3==SUM(Table1[@[Jan]:[Feb]])* ; D4==SUM(Table1[@[Jan]:[Feb]])* | General
+in-table-data | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A2:C4 | total 8 => D1=% Total* ; D2==SUM(Table1[@[Jan]:[Feb]])/SUBTOTAL(109,Table1[[Jan]:[Feb]])* ; D3==SUM(Table1[@[Jan]:[Feb]])/SUBTOTAL(109,Table1[[Jan]:[Feb]])* ; D4==SUM(Table1[@[Jan]:[Feb]])/SUBTOTAL(109,Table1[[Jan]:[Feb]])* | 0.00%
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 0 => B5==SUBTOTAL(109,B2:B3) ; C5==SUBTOTAL(109,C2:C3) | General
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 2 => B5==SUBTOTAL(103,B2:B3) ; C5==SUBTOTAL(103,C2:C3) | General
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 3 => B5==SUBTOTAL(109,B2:B3)/SUBTOTAL(109,$B$2:$C$3) ; C5==SUBTOTAL(109,C2:C3)/SUBTOTAL(109,$B$2:$C$3) | 0.00%
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 4 => B5==SUBTOTAL(109,$B$2:B3) ; C5==SUBTOTAL(109,$B$2:C3) | General
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 5 => D1=Mar ; D2==SUM(Table1[@[Jan]:[Feb]])* ; D3==SUM(Table1[@[Jan]:[Feb]])* | General
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 8 => D1=Mar ; D2==SUM(Table1[@[Jan]:[Feb]])/SUBTOTAL(109,$B$2:$C$3)* ; D3==SUM(Table1[@[Jan]:[Feb]])/SUBTOTAL(109,$B$2:$C$3)* | 0.00%
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 9 => D1=Mar ; D2==SUBTOTAL(109,$B$2:C2)* ; D3==SUBTOTAL(109,$B$2:C3)* | General
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 0 => B5==SUBTOTAL(109,[Jan]) | General
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 3 => B5==SUBTOTAL(109,[Jan])/SUBTOTAL(109,[Jan]) | 0.00%
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 4 => B5==SUBTOTAL(109,[Jan]) | General
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 5 => C1=Sum* ; C2==SUM([@Jan])* ; C3==SUM([@Jan])* ; C4==SUM([@Jan])* | General
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 8 => C1=% Total* ; C2==SUM([@Jan])/SUBTOTAL(109,[Jan])* ; C3==SUM([@Jan])/SUBTOTAL(109,[Jan])* ; C4==SUM([@Jan])/SUBTOTAL(109,[Jan])* | 0.00%
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 9 => C1=Running Total* ; C2==SUBTOTAL(109,$B$2:B2)* ; C3==SUBTOTAL(109,$B$2:B3)* ; C4==SUBTOTAL(109,$B$2:B4)* | General

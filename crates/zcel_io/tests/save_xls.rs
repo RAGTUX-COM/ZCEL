@@ -173,10 +173,6 @@ fn each_thing_left_out_has_its_words() {
         ),
         ("metafiles/objects.xlsx", "embedded objects"),
         (
-            "corpus/tables.xlsx",
-            "tables, whose cells become plain ones",
-        ),
-        (
             "corpus/conditional.xlsx",
             "the borders, axes and negative values of data bars",
         ),
@@ -191,6 +187,7 @@ fn each_thing_left_out_has_its_words() {
     }
     for name in [
         "corpus/charts.xlsx",
+        "corpus/tables.xlsx",
         "excel-oracle/chart-extras.xlsx",
         "excel-oracle/chart-sheets.xlsx",
         "twins/objects.xls",
@@ -661,4 +658,215 @@ fn texts_of_filters_say_what_they_are() {
             assert_eq!(condition[7], itself, "{operator} {text}");
         }
     }
+}
+
+/// A date a filter shows is written as Excel writes it: it refuses the
+/// whole workbook for a record that is four bytes shorter.
+#[test]
+fn dates_of_filters_are_as_long_as_excel_wants() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("excel-oracle/date-filters.xlsx");
+    let book = zcel_io::load(&from).unwrap().book;
+    let to = dir.path().join("a.xls");
+    zcel_io::save_as(&book, book.first_sheet(), &to, Some(&from)).unwrap();
+    let dates: Vec<Vec<u8>> = records(&to)
+        .into_iter()
+        .filter(|(kind, data)| *kind == 0x087F && data[12] != 6)
+        .map(|(_, data)| data[12..].to_vec())
+        .collect();
+    // All of 2024, a day of it and one second of a day.
+    for date in [
+        [
+            0xE8, 7, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        [
+            0xE8, 7, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0,
+        ],
+        [
+            0xE8, 7, 1, 0, 2, 0, 0, 0, 12, 0, 30, 0, 30, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0,
+        ],
+    ] {
+        assert!(dates.contains(&date.to_vec()), "{date:?} in {dates:?}");
+    }
+    let shown = |path: &Path| {
+        let sheet = part(path, "xl/worksheets/sheet6.xml");
+        let at = sheet.find("<filters").unwrap();
+        sheet[at..sheet.find("</filters>").unwrap()].to_owned()
+    };
+    let as_xlsx = dir.path().join("as.xlsx");
+    zcel_io::save_as(&book, book.first_sheet(), &as_xlsx, Some(&from)).unwrap();
+    assert_eq!(shown(&there_and_back(&from, dir.path())), shown(&as_xlsx));
+}
+
+/// The streams and storages of a VBA project with their bytes: what is in a
+/// package's part, or in the storage of an .xls.
+fn project(path: &Path) -> Vec<(String, Vec<u8>)> {
+    let xls = path.extension().is_some_and(|e| e == "xls");
+    let whole = if xls {
+        std::fs::read(path).unwrap()
+    } else {
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let mut out = Vec::new();
+        let mut entry = zip.by_name("xl/vbaProject.bin").unwrap();
+        entry.read_to_end(&mut out).unwrap();
+        out
+    };
+    let storage = if xls { "/_VBA_PROJECT_CUR" } else { "/" };
+    let mut file = cfb::CompoundFile::open(std::io::Cursor::new(whole)).unwrap();
+    let entries: Vec<_> = file.walk_storage(storage).unwrap().skip(1).collect();
+    let mut out = Vec::new();
+    for entry in entries {
+        let mut data = Vec::new();
+        if entry.is_stream() {
+            let mut stream = file.open_stream(entry.path()).unwrap();
+            stream.read_to_end(&mut data).unwrap();
+        }
+        let name = entry.path().strip_prefix(storage).unwrap();
+        out.push((name.to_string_lossy().replace('\\', "/"), data));
+    }
+    out
+}
+
+/// `from` saved as `to`, with a cell of its own changed.
+fn edited(from: &Path, to: &Path) {
+    let mut book = zcel_io::load(from).unwrap().book;
+    let sheet = book.first_sheet();
+    book.set_input(sheet, CellRef::new(40, 9), "edited")
+        .unwrap();
+    zcel_io::save_as(&book, sheet, to, Some(from)).unwrap();
+}
+
+/// The macros go from .xlsm to .xls and back byte by byte, and stay through
+/// a save in place.
+#[test]
+fn macros_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = fixture("corpus/macros.xlsm");
+    let macros = project(&from);
+    assert!(macros.iter().any(|(name, _)| name == "VBA/dir"));
+    assert_eq!(left_out(&from), Vec::<&str>::new());
+    let (old, new) = (dir.path().join("a.xls"), dir.path().join("a.xlsm"));
+    edited(&from, &old);
+    assert_eq!(project(&old), macros);
+    assert!(zcel_io::file_has_macros(&old, None));
+    // What says that there are some, for Excel.
+    assert_eq!(records(&old).iter().filter(|r| r.0 == 0x00D3).count(), 1);
+    edited(&old, &old);
+    assert_eq!(project(&old), macros);
+    edited(&old, &new);
+    assert_eq!(project(&new), macros);
+    assert!(
+        !parts_of(&new)
+            .iter()
+            .any(|(name, _)| name.contains("Signature"))
+    );
+    // And what has no room for them leaves them behind.
+    let plain = dir.path().join("a.xlsx");
+    edited(&old, &plain);
+    assert!(!zcel_io::file_has_macros(&plain, None));
+    edited(&plain, &old);
+    assert!(!zcel_io::file_has_macros(&old, None));
+    assert!(records(&old).iter().all(|r| r.0 != 0x00D3));
+}
+
+/// A project that is damaged is not half written, and is named.
+#[test]
+fn damaged_macros_are_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = with_signatures(dir.path(), &[]);
+    let path = dir.path().join("damaged.xlsm");
+    let mut entries = parts_of(&from);
+    entries.retain(|(name, _)| name != "xl/vbaProject.bin");
+    entries.push(("xl/vbaProject.bin".to_owned(), b"no compound file".to_vec()));
+    zipped(&path, &entries);
+    assert_eq!(left_out(&path), ["macros"]);
+}
+
+fn parts_of(path: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    (0..zip.len())
+        .map(|i| {
+            let mut entry = zip.by_index(i).unwrap();
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).unwrap();
+            (entry.name().unwrap().into_owned(), data)
+        })
+        .collect()
+}
+
+fn zipped(path: &Path, entries: &[(String, Vec<u8>)]) {
+    let mut out = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    for (name, data) in entries {
+        let options = zip::write::SimpleFileOptions::default();
+        out.start_file(name.as_str(), options).unwrap();
+        out.write_all(data).unwrap();
+    }
+    out.finish().unwrap();
+}
+
+/// The bytes of a signature as a package has it: nine numbers, what is
+/// signed, a certificate and two empty texts.
+fn signature() -> Vec<u8> {
+    let mut out = Vec::new();
+    for value in [4_u32, 44, 4, 48, 0, 52, 0, 0, 54] {
+        out.extend(value.to_le_bytes());
+    }
+    out.extend(b"signcert\0\0\0\0");
+    out
+}
+
+/// A workbook with macros signed in the ways named: "", "Agile", "V3".
+fn with_signatures(dir: &Path, ways: &[&str]) -> PathBuf {
+    let path = dir.join("signed.xlsm");
+    let mut entries = parts_of(&fixture("corpus/macros.xlsm"));
+    let of = "http://schemas.microsoft.com/office/";
+    let years = |way: &str| match way {
+        "" => "2006",
+        "Agile" => "2014",
+        _ => "2020/07",
+    };
+    let mut links = String::new();
+    let mut kinds = String::new();
+    for way in ways {
+        let year = years(way);
+        links += &format!(
+            r#"<Relationship Id="r{way}" Type="{of}{year}/relationships/vbaProjectSignature{way}" Target="vbaProjectSignature{way}.bin"/>"#
+        );
+        kinds += &format!(
+            r#"<Override PartName="/xl/vbaProjectSignature{way}.bin" ContentType="application/vnd.ms-office.vbaProjectSignature{way}"/>"#
+        );
+        entries.push((format!("xl/vbaProjectSignature{way}.bin"), signature()));
+    }
+    let types = &mut entries[0];
+    assert_eq!(types.0, "[Content_Types].xml");
+    let text = String::from_utf8(std::mem::take(&mut types.1)).unwrap();
+    types.1 = text.replace("</Types>", &(kinds + "</Types>")).into_bytes();
+    entries.push((
+        "xl/_rels/vbaProject.bin.rels".to_owned(),
+        format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{links}</Relationships>"#)
+            .into_bytes(),
+    ));
+    zipped(&path, &entries);
+    path
+}
+
+/// The signature is over the macros alone, so it holds as long as they are
+/// the same; the ways of signing newer than the format are named.
+#[test]
+fn the_signature_of_macros_goes_with_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = with_signatures(dir.path(), &[""]);
+    assert_eq!(left_out(&from), Vec::<&str>::new());
+    let (old, new) = (dir.path().join("a.xls"), dir.path().join("a.xlsm"));
+    edited(&from, &old);
+    edited(&old, &old);
+    edited(&old, &new);
+    let kept = parts_of(&new);
+    let kept = kept.iter().find(|p| p.0 == "xl/vbaProjectSignature.bin");
+    assert_eq!(kept.unwrap().1, signature());
+    let types = part(&new, "[Content_Types].xml");
+    assert!(types.contains("application/vnd.ms-office.vbaProjectSignature"));
+
+    let all = with_signatures(dir.path(), &["", "Agile", "V3"]);
+    assert_eq!(left_out(&all), ["the newer signatures of the macros"]);
 }

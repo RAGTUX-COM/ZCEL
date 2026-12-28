@@ -167,6 +167,14 @@ does not model and what was not understood, so the user is told once.
   records it goes with (`chart_sums.rs`). Excel takes the older ones when
   that is wrong, so a colour or a font must be written first and summed
   after.
+  A form control (`controls.rs`, `write/controls.rs`) is one object
+  record; the four places an `.xlsx` has for it are made from that and
+  read into it. Excel cannot open a file in which such a record runs past
+  8,224 bytes, even one it wrote.
+  A table (`tables.rs`, `write/tables.rs`) is a run of newer records after
+  the sheet's others, over plain cells. Its total row is one only where the
+  functions in it name cells of the sheet without saying the sheet; that a
+  column is calculated is a flag, and its formula that of its first cell.
   The reader (`drawings.rs`) takes the package unless the older form says
   something else, as it does after an older program changed the shape.
 - **CSV/TSV** become one sheet of values; fields are never formulas.

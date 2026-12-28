@@ -291,9 +291,13 @@ pub(crate) fn is_package(bytes: &[u8]) -> bool {
     ZipArchive::new(Cursor::new(bytes)).is_ok_and(|mut zip| zip.by_name(WORKBOOK).is_ok())
 }
 
-/// Whether the package in `bytes`, which may be encrypted under
+/// Whether the package or the .xls workbook in `bytes`, which may be encrypted under
 /// `password`, holds a VBA project. A macro-enabled file may hold none.
 pub fn has_macros(bytes: &[u8], password: Option<&Password>) -> bool {
+    // An .xls is a compound file as an encrypted package is.
+    if bytes.starts_with(&encryption::COMPOUND_FILE) && crate::binary::xls_has_macros(bytes) {
+        return true;
+    }
     ZipArchive::new(Cursor::new(encryption::package_of(bytes, password)))
         .is_ok_and(|mut zip| zip.by_name(VBA_PROJECT).is_ok())
 }

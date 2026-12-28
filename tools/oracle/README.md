@@ -175,6 +175,8 @@ pwsh tools/oracle/windows/make-wordart.ps1 [-Out dir] [-Pdf dir]  # letters with
 pwsh tools/oracle/windows/read-wordart.ps1 file.xlsx ...  # the style, transform, paint and effects of the letters of every shape, as the object model tells them, to compare a file of zcel's with one of Excel's
 pwsh tools/oracle/windows/make-chart-text.ps1 [-Out dir]  # charts whose texts are turned, struck through, raised and in several looks, saved as .xlsx and .xls, chart-text
 pwsh tools/oracle/windows/make-xls-shapes.ps1 [-Out dir]  # pictures, shapes, a group, a connector, links and a note, saved as .xlsx and .xls, old-shapes
+pwsh tools/oracle/windows/make-xls-controls.ps1 [-Out dir]  # form controls of every kind and objects that run macros, saved as .xls, and what Excel reads of it, for fixtures/twins
+pwsh tools/oracle/windows/make-xls-tables.ps1 [-Out dir] [-Keep]  # tables with totals, filters, sorts, looks and styles, saved as .xls, and what Excel reads of it, for fixtures/twins
 pwsh tools/oracle/windows/make-embedded.ps1              # Excel embeds a text file, embedded.xlsx; its icon gives way to our chart.emf
 pwsh tools/oracle/windows/make-objects.ps1 [-Acts dir]   # that object, two ActiveX controls and a form control on one sheet, objects.xlsx
 pwsh tools/oracle/windows/make-linked-objects.ps1 -Folder dir  # three objects linked to documents, two of them to one, saved by Excel, linked-objects.xlsx
@@ -226,6 +228,7 @@ pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/sort-arrays.p
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/calculated-columns.ps1 -Log tables.log -Seconds 1500  # when a formula fills a table's column, what Undo takes back, and where a table's name can stand alone
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/table-headings.ps1 -Log headings.log -Seconds 1500  # what numbers, dates and formulas typed as a table's heading become, and what Undo takes back
 pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/formula-formats.ps1 -Log formats.log -Seconds 3500 "-ScriptArgs:-Family operators"  # the formats formulas typed give their cells, for the lists in formula-format-cases (operators, details, nested, passing, functions, entered-over, typed-over; up to an hour each)
+pwsh tools/excel_equation/rundesk.ps1 -Script tools/oracle/windows/quick-analysis.ps1 -Log quick.log -Seconds 1800  # what Quick Analysis offers for the cells of quick-analysis-cases.txt, and what its totals write
 pwsh tools/oracle/windows/apply-names.ps1             # what Apply Names makes of apply-names-cases.txt
 pwsh tools/oracle/windows/autosum.ps1 [-Only 'filter*']  # what AutoSum proposes or writes for autosum-cases.txt (visible)
 pwsh tools/oracle/windows/circular.ps1                    # which formulas of circular-cases.txt Excel calls circular, and what they show
@@ -281,7 +284,10 @@ The scripts must reach nobody's printer, screen, keyboard or clipboard, so
   a window of the same Excel on the desktop people use ends it. No keys can
   be sent there: a script posts messages to its Excel's window or uses UI
   Automation. `rundesk.ps1` fails when the script did, whose words are in
-  the log.
+  the log. Its `-ScriptArgs` may hold arguments only: a file name with a
+  `;`, `|` or `&` in it stands in quotes, and what would run a second
+  command is refused before anything starts
+  (`tools/excel_equation/test-rundesk.ps1` tries that, without Excel).
 - Alerts stay off. Only `Show-OwnExcel -Alerts` turns them on, for an
   Excel that is on the screen by leave.
 - Excel stays hidden. A script that has to show it, or whose hidden Excel

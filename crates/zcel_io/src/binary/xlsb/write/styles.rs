@@ -400,7 +400,7 @@ fn format(node: &Node, of_style: bool) -> Vec<u8> {
 
 /// The look of a conditional format or a table's element: a list of
 /// properties, each with its number and size.
-pub(super) fn dxf(node: &Node) -> Vec<u8> {
+pub(in crate::binary) fn dxf(node: &Node) -> Vec<u8> {
     let mut list: Vec<(u16, Vec<u8>)> = Vec::new();
     let made = |write: &dyn Fn(&mut Vec<u8>)| {
         let mut out = Vec::new();
@@ -609,7 +609,7 @@ pub(super) fn styles(root: &Node, fonts: &Fonts) -> Vec<u8> {
     }
     list(&mut out, [619, 48, 620], named);
     list(&mut out, [505, 507, 506], of("dxfs").map(dxf).collect());
-    table_styles(root.child("tableStyles"), &mut out);
+    put_table_styles(root.child("tableStyles"), &mut out);
     let palette: Vec<_> = root
         .child("colors")
         .and_then(|c| c.child("indexedColors"))
@@ -648,37 +648,48 @@ fn style(node: &Node) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn table_styles(node: Option<&Node>, out: &mut Records) {
-    let nothing = Node::default();
-    let node = node.unwrap_or(&nothing);
-    let list: Vec<&Node> = node.all("tableStyle").collect();
-    let usual = |name: &str| node.get(name).map(unescape_excel);
+/// A table style: its name, what it is for, and the kind, the size and the
+/// look of each of its parts.
+pub(in crate::binary) type TableStyle = (String, u16, Vec<[u32; 3]>);
+
+/// The table styles of a workbook.
+pub(in crate::binary) fn table_styles(node: Option<&Node>) -> Vec<TableStyle> {
+    let list = node.into_iter().flat_map(|n| n.all("tableStyle"));
+    list.map(|style| {
+        let elements = style.all("tableStyleElement").filter_map(|e| {
+            let place = position((0..28).map(table_element_name), e.get("type")?)?;
+            Some([
+                place as u32,
+                whole(e, "size").unwrap_or(1),
+                whole(e, "dxfId")?,
+            ])
+        });
+        let name = unescape_excel(style.get("name").unwrap_or_default());
+        let flags =
+            u16::from(is_set(style, "pivot", true)) | u16::from(is_set(style, "table", true)) << 1;
+        (name.into_owned(), flags, elements.collect())
+    })
+    .collect()
+}
+
+fn put_table_styles(node: Option<&Node>, out: &mut Records) {
+    let list = table_styles(node);
+    let usual = |name: &str| node.and_then(|n| n.get(name)).map(unescape_excel);
     let mut head = Vec::new();
     head.u32(list.len() as u32);
     head.wide_or_none(usual("defaultTableStyle").as_deref());
     head.wide_or_none(usual("defaultPivotStyle").as_deref());
     out.put(508, &head);
-    for style in list {
-        let elements: Vec<Vec<u8>> = style
-            .all("tableStyleElement")
-            .filter_map(|e| {
-                let kind = e.get("type")?;
-                let place = position((0..28).map(table_element_name), kind)?;
-                let mut out = Vec::new();
-                out.u32(place as u32);
-                out.u32(whole(e, "size").unwrap_or(1));
-                out.u32(whole(e, "dxfId")?);
-                Some(out)
-            })
-            .collect();
+    for (name, flags, elements) in list {
         let mut head = Vec::new();
-        let flags = u16::from(is_set(style, "pivot", true));
-        head.u16(flags | u16::from(is_set(style, "table", true)) << 1);
+        head.u16(flags);
         head.u32(elements.len() as u32);
-        head.wide(&unescape_excel(style.get("name").unwrap_or_default()));
+        head.wide(&name);
         out.put(510, &head);
         for element in elements {
-            out.put(512, &element);
+            let mut data = Vec::new();
+            element.into_iter().for_each(|n| data.u32(n));
+            out.put(512, &data);
         }
         out.mark(511);
     }

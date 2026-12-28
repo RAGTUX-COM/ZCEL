@@ -1,0 +1,120 @@
+# The cases of quick-analysis.ps1: name | cells | selection | what is asked.
+# 'offer' reads the choices of the Formatting page and how many totals
+# there are; 'total N' picks the Nth total, from 0.
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | offer
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | offer
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | offer
+one-number | A1=3 | A1:B2 | offer
+texts | A1=a B1=b A2=c B2=a | A1:B2 | offer
+texts-column | A1=Name A2=c A3=d | A1:A3 | offer
+text-formulas | A1==""&"a" A2=="b"&"c" | A1:A2 | offer
+dates | A1=2026-01-05 A2=2026-02-05 | A1:A2 | offer
+dates-heading | A1=When A2=2026-01-05 A3=2026-02-05 | A1:A3 | offer
+times | A1=9:00 A2=10:30 | A1:A2 | offer
+dates-numbers | A1=Day B1=Sold A2=2026-01-05 B2=4 A3=2026-02-05 B3=9 | A1:B3 | offer
+dates-texts | A1=2026-01-05 B1=b C1=c | A1:C1 | offer
+dates-three-text | A1=2026-01-05 B1=2026-01-06 C1=2026-01-07 D1=b | A1:D1 | offer
+label-date | A1=a B1=2026-01-05 | A1:B1 | offer
+label-number | A1=a B1=4 | A1:B1 | offer
+labels-two-number | A1=a B1=b C1=1 | A1:C1 | offer
+labels-two-numbers-many | A1=a B1=b C1=1 D1=2 E1=3 F1=4 G1=5 | A1:G1 | offer
+number-text-column | A1=1 A2=b | A1:A2 | offer
+label-columns | A1=N B1=M C1=V A2=a B2=b C2=1 A3=c B3=d C3=2 | A1:C3 | offer
+booleans | A1=TRUE A2=FALSE | A1:A2 | offer
+errors | A1==1/0 A2==NA() | A1:A2 | offer
+label-boolean | A1=a B1=TRUE | A1:B1 | offer
+texts-boolean | A1=a B1=b C1=TRUE | A1:C1 | offer
+texts-error | A1=a A2=b A3==1/0 | A1:A3 | offer
+boolean-date | A1=TRUE B1=2026-01-05 | A1:B1 | offer
+percents | A1=5% A2=7% | A1:A2 | offer
+years | A1=Name B1=2024 C1=2025 A2=a B2=3 C2=8 | A1:C2 | offer
+whole-column | A1=3 A2=4 | A:A | offer
+whole-row | A1=3 B1=4 | 1:1 | offer
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 0
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 1
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 2
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 3
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 4
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 5
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 6
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 7
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 8
+grid | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 9
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 0
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 1
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 2
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 3
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 4
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 5
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 6
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 7
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 8
+grid-part | A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 9
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 0
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 1
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 2
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 3
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 4
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 5
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 6
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 7
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 8
+numbers | A1=3 B1=8 A2=1 B2=4 | A1:B2 | total 9
+column | A1=3 A2=8 | A1:A2 | total 0
+column | A1=3 A2=8 | A1:A2 | total 3
+column | A1=3 A2=8 | A1:A2 | total 4
+column | A1=3 A2=8 | A1:A2 | total 5
+column | A1=3 A2=8 | A1:A2 | total 8
+column | A1=3 A2=8 | A1:A2 | total 9
+row | A1=3 B1=8 | A1:B1 | total 0
+row | A1=3 B1=8 | A1:B1 | total 3
+row | A1=3 B1=8 | A1:B1 | total 4
+row | A1=3 B1=8 | A1:B1 | total 5
+row | A1=3 B1=8 | A1:B1 | total 8
+row | A1=3 B1=8 | A1:B1 | total 9
+texts | A1=a B1=b A2=c B2=a | A1:B2 | total 0
+texts | A1=a B1=b A2=c B2=a | A1:B2 | total 1
+corner-blank | B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 0
+corner-blank | B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 5
+heading-gap | A1=N C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 0
+heading-gap | A1=N C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 5
+label-gap | A1=N B1=Jan C1=Feb B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 0
+label-gap | A1=N B1=Jan C1=Feb B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 5
+years | A1=Name B1=2024 C1=2025 A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 0
+years | A1=Name B1=2024 C1=2025 A2=a B2=3 C2=8 A3=b B3=1 C3=4 | A1:C3 | total 5
+label-columns | A1=N B1=M C1=V A2=a B2=x C2=1 A3=c B3=y C3=2 | A1:C3 | total 0
+label-columns | A1=N B1=M C1=V A2=a B2=x C2=1 A3=c B3=y C3=2 | A1:C3 | total 3
+label-columns | A1=N B1=M C1=V A2=a B2=x C2=1 A3=c B3=y C3=2 | A1:C3 | total 5
+dates | A1=Day B1=Sold A2=2026-01-05 B2=4 A3=2026-02-05 B3=9 | A1:B3 | total 0
+dates | A1=Day B1=Sold A2=2026-01-05 B2=4 A3=2026-02-05 B3=9 | A1:B3 | total 2
+dates | A1=Day B1=Sold A2=2026-01-05 B2=4 A3=2026-02-05 B3=9 | A1:B3 | total 3
+dates | A1=Day B1=Sold A2=2026-01-05 B2=4 A3=2026-02-05 B3=9 | A1:B3 | total 5
+blank-end | A1=V B1=W A2=1 B2=2 A3=4 B3=2 | A1:B4 | total 0
+blank-end | A1=V B1=W A2=1 B2=2 A3=4 B3=2 | A1:B4 | total 5
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 0
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 1
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 2
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 3
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 4
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 5
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 6
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 7
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 8
+in-table | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A1:C4 | total 9
+in-table-data | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A2:C4 | total 0
+in-table-data | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A2:C4 | total 3
+in-table-data | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A2:C4 | total 5
+in-table-data | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | A2:C4 | total 8
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 0
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 2
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 3
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 4
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 5
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 8
+in-table-part | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:C3 | total 9
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 0
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 3
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 4
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 5
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 8
+in-table-column | table:A1:C4 A1=Name B1=Jan C1=Feb A2=a B2=3 C2=8 A3=b B3=1 C3=4 A4=c B4=7 C4=2 | B2:B4 | total 9

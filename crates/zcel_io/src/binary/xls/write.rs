@@ -6,6 +6,7 @@
 
 mod about;
 mod charts;
+mod controls;
 mod filter;
 mod looks;
 mod objects;
@@ -15,6 +16,7 @@ mod rules;
 mod shapes;
 mod sheet;
 mod styles;
+mod tables;
 mod tokens;
 
 pub(super) use styles::PALETTE;
@@ -22,13 +24,15 @@ pub(super) use styles::PALETTE;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Cursor, Write as _};
 
-use super::super::source::{Lost, Written, is_set, links, number, part, rect, rich_values, whole};
+use super::super::source::{
+    Link, Lost, Written, is_set, links, number, part, rect, rich_values, whole,
+};
 use super::super::xlsb::Range;
 use super::super::xlsb::write::tokens::{
     ERRORS, OtherBook, Place, Table as Named, older_reference,
 };
 use super::super::xml::{Item, Node, Pull};
-use super::{BEGIN, BUILTIN, END};
+use super::{BEGIN, BUILTIN, END, SIGNATURE, macros};
 use crate::Error;
 use crate::archive::Archive;
 use crate::cells::unescape_excel;
@@ -44,6 +48,7 @@ const BEYOND: &str = "what is past row 65,536 or column IV";
 const REFERENCES: &str = "references past row 65,536 or column IV, which become #REF!";
 const GONE: &str = "some formulas Excel 97-2003 cannot hold, which become #VALUE!";
 const PLAIN: &str = "some formulas, whose cells become plain values";
+const NEWER_SIGNATURES: &str = "the newer signatures of the macros";
 const PASSWORDS: &str = "the passwords of protected sheets, ranges and the workbook";
 
 /// The most sheets a file may have: its names say theirs in two bytes, and
@@ -133,6 +138,8 @@ struct Writer<'a> {
     names: Vec<Name>,
     /// The looks conditional formats and filters have by number.
     looks: Vec<Node>,
+    /// Those of them that table styles and sorts name.
+    named: tables::Named,
     /// Who threads of comments are by.
     persons: Vec<Person>,
     /// The sheets with a filter, and its cells.
@@ -209,6 +216,7 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
             .flat_map(|list| list.all("dxf"))
             .cloned()
             .collect(),
+        named: tables::Named::default(),
         persons: read_persons(
             book_links
                 .values()
@@ -247,9 +255,18 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     let names = writer.write_names();
     archive.check()?;
 
+    let mut macros = Macros::read(&archive, &book_links, &mut writer.lost);
     let mut before = Records::default();
-    writer.beginning(&workbook, &places, sheets.len(), &mut before);
-    writer.styles.write(&root, &mut before);
+    writer.beginning(&workbook, &places, macros.is_some(), &mut before);
+    let mut own = Records::default();
+    let count = writer.table_styles(&root, &mut own);
+    let mut looks = Records::default();
+    writer
+        .named
+        .write(&writer.looks, &writer.styles.colors, &mut looks);
+    writer
+        .styles
+        .write(&root, &looks, (&own, count), &mut before);
     before.number(0x0160, 0);
     let mut after = Records::default();
     after.put(0x008C, &[1, 0, 1, 0]);
@@ -314,13 +331,15 @@ pub(crate) fn write(package: Vec<u8>) -> Result<Written, Error> {
     for sheet in written {
         stream.0.extend(sheet);
     }
-    let [summary, more] = about::streams(&archive);
+    let signature = macros.as_mut().and_then(|m| m.signature.take());
+    let [summary, more] = about::streams(&archive, signature.as_deref());
+    let streams = [
+        ("/Workbook", &stream.0[..]),
+        (summary.0, &summary.1),
+        (more.0, &more.1),
+    ];
     Ok(Written {
-        bytes: compound(&[
-            ("/Workbook", &stream.0),
-            (summary.0, &summary.1),
-            (more.0, &more.1),
-        ])?,
+        bytes: compound(&streams, macros.as_mut())?,
         lost: writer.lost.0,
     })
 }
@@ -341,13 +360,51 @@ fn too_large() -> Error {
     ))
 }
 
-/// A compound file with the streams.
-fn compound(streams: &[(&str, &[u8])]) -> Result<Vec<u8>, Error> {
+/// The macros of the workbook, and the property that signs them.
+struct Macros {
+    project: macros::InMemory,
+    signature: Option<Vec<u8>>,
+}
+
+impl Macros {
+    /// Those of the workbook with the links `book`.
+    fn read(archive: &Archive, book: &HashMap<String, Link>, lost: &mut Lost) -> Option<Self> {
+        let link = book.values().find(|link| link.kind == "vbaProject")?;
+        let project = bytes(archive, &link.target).and_then(|part| macros::of_part(&part));
+        let Some(project) = project else {
+            lost.add("macros");
+            return None;
+        };
+        let mut signature = None;
+        // The first way Office had of signing them is the one an .xls has
+        // room for: what is said again in newer ways is left out.
+        let links = links(archive, &link.target);
+        let signed = (links.values()).filter(|l| l.kind.starts_with("vbaProjectSignature"));
+        for link in signed {
+            if link.kind == "vbaProjectSignature" {
+                signature =
+                    bytes(archive, &link.target).and_then(|part| macros::signature_property(&part));
+                if signature.is_none() {
+                    lost.add(SIGNATURE);
+                }
+            } else {
+                lost.add(NEWER_SIGNATURES);
+            }
+        }
+        Some(Self { project, signature })
+    }
+}
+
+/// A compound file with the streams and the macros.
+fn compound(streams: &[(&str, &[u8])], macros: Option<&mut Macros>) -> Result<Vec<u8>, Error> {
     // Excel 97 to 2003 write sectors of 512 bytes.
     let mut file =
         cfb::CompoundFile::create_with_version(cfb::Version::V3, Cursor::new(Vec::new()))?;
     for (name, data) in streams {
         file.create_stream(name)?.write_all(data)?;
+    }
+    if let Some(macros) = macros {
+        macros::put(&mut macros.project, &mut file)?;
     }
     file.flush()?;
     Ok(file.into_inner().into_inner())
@@ -374,12 +431,9 @@ fn unsaid(archive: &Archive, workbook: &Node, lost: &mut Lost) {
         ("xl/slicers/", "slicers"),
         ("xl/timelines/", "timelines"),
         ("xl/activeX/", "ActiveX controls"),
-        ("xl/ctrlProps/", "form controls"),
         ("xl/embeddings/", "embedded objects"),
         ("xl/connections", "data connections"),
         ("xl/queryTables/", "data connections"),
-        ("xl/vbaProject", "macros"),
-        ("xl/tables/", "tables, whose cells become plain ones"),
         ("xl/theme/media/", "pictures of the theme"),
         (
             "xl/threadedComments/",
@@ -412,12 +466,6 @@ fn unsaid(archive: &Archive, workbook: &Node, lost: &mut Lost) {
         .any(|e| e.child("xfpb:xfComplement").is_some())
     {
         lost.add("checkboxes, which become TRUE and FALSE");
-    }
-    if styles
-        .child("tableStyles")
-        .is_some_and(|t| t.nodes().next().is_some())
-    {
-        lost.add("the workbook's own table styles");
     }
 }
 
@@ -541,7 +589,10 @@ impl Writer<'_> {
                 book.names = list("definedNames", "name");
                 let address = root.get("r:id").and_then(|id| {
                     let mut links = links(self.archive, &link.target);
-                    links.remove(id).map(|l| l.target)
+                    let link = links.remove(id)?;
+                    // One that is only a name has a mark for `encoded`.
+                    let missing = link.kind == "xlPathMissing";
+                    Some(if missing { "\0" } else { "" }.to_owned() + &link.target)
                 });
                 found = Some((address.unwrap_or_default(), root));
             } else {
@@ -667,7 +718,7 @@ impl Writer<'_> {
         &mut self,
         root: &Node,
         places: &[Option<usize>],
-        count: usize,
+        macros: bool,
         out: &mut Records,
     ) {
         let nothing = Node::default();
@@ -691,11 +742,14 @@ impl Writer<'_> {
             .map(|(node, _)| whole(node, "sheetId").unwrap_or(0))
             .collect();
         let different: HashSet<u16> = numbers.iter().copied().filter(|n| *n > 0).collect();
-        if different.len() != count {
-            numbers = (1..=count as u16).collect();
+        if different.len() != numbers.len() {
+            numbers = (1..=numbers.len() as u16).collect();
         }
         let numbers: Vec<u8> = numbers.into_iter().flat_map(u16::to_le_bytes).collect();
         out.put(0x013D, &numbers[..numbers.len().min(MOST)]);
+        if macros {
+            out.mark(0x00D3);
+        }
         if let Some(name) = properties.get("codeName") {
             let mut data = Vec::new();
             data.long(&unescape_excel(name));
@@ -886,6 +940,9 @@ fn put_name(name: &str, sheet: Option<usize>, hidden: bool, formula: &Narrow, ou
 /// drive or server, then the folders one by one.
 fn encoded(address: &str) -> String {
     let plain = percent_decoded(address);
+    if let Some(name) = plain.strip_prefix('\0') {
+        return name.to_owned();
+    }
     let file = plain
         .strip_prefix("file:///")
         .or_else(|| plain.strip_prefix("file:"));

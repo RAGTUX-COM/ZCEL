@@ -212,9 +212,10 @@ impl Format {
         }
     }
 
-    /// Whether a file of the format keeps macros: .xlsm, .xltm and .xlsb.
+    /// Whether a file of the format keeps macros: .xlsm, .xltm, .xlsb and
+    /// .xls.
     pub fn keeps_macros(self) -> bool {
-        matches!(self, Self::Xlsm | Self::Xltm | Self::Xlsb)
+        matches!(self, Self::Xlsm | Self::Xltm | Self::Xlsb | Self::Xls)
     }
 
     /// Whether a file of the format is a template, which a new workbook
@@ -2498,7 +2499,11 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, t)| t);
-        let sizes = sized_sheets.iter().find(|(s, _)| s == name).map(|(_, s)| s);
+        let sizes = sized_sheets
+            .iter()
+            .find(|(s, _)| s == name)
+            .map(|(_, s)| s)
+            .filter(|s| s.differ(xml));
         let rest = hidden_rests
             .iter()
             .find(|(s, _)| s == name)

@@ -705,6 +705,7 @@ impl Writer<'_> {
         self.watches(root, out);
         self.tab(root, out);
         self.features(root, out);
+        self.put_tables(root, part, place, out);
         self.unsaid(root);
     }
 
