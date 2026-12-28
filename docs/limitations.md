@@ -958,6 +958,12 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   sounds. Excel takes `ß` for equal to `ss` and `é` for equal to the same
   letter written as two characters; to zcel they are neighbours, but not
   equal.
+- **Filtered lists.** Delete, Clear, Ctrl+Enter, the Fill commands,
+  formats and deleting rows take the rows that show, as in Excel. Copy
+  and the format painter still take the hidden rows along, and rows are
+  inserted for every row selected, hidden ones too, where Excel counts
+  those that show. Deleting single cells across hidden rows is refused;
+  Excel offers to delete the sheet's whole rows instead.
 - **Sorting and copying.** Notes, sparklines and hyperlinks are copied,
   cut, filled and sorted as in Excel, but a transposed paste leaves
   sparklines out (Excel refuses it), and a copy pasted into another

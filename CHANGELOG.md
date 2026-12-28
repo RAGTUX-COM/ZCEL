@@ -1222,6 +1222,13 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- In a filtered list, Delete, Clear, Ctrl+Enter, Ctrl+D, formats and
+  deleting rows leave the rows alone that the filter hides, as in Excel.
+  They took them along: deleting the rows of one customer from a list
+  filtered by that customer deleted the others between them too, without
+  a word. Cells in a filtered list no longer move past hidden rows; zcel
+  says so, as Excel does. Thousands of rows apart from one another are
+  deleted in a moment.
 - Saving a large workbook takes about a tenth less time again: each
   sheet was written a second time to put in heights of rows, also when
   every row had the usual one.

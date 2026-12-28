@@ -2802,6 +2802,20 @@ impl Book {
         self.edit_runs(sheet, vec![edit])
     }
 
+    /// Makes `edits` in turn in one pass over the cells and formulas, which
+    /// deletes thousands of rows apart from one another in the time of a
+    /// few. `None`, having done nothing, for edits that have to be made one
+    /// by one: it takes rows deleted from the last ones up, or inserted
+    /// from the first ones down, on a sheet without data tables.
+    pub fn edit_lines_together(
+        &mut self,
+        sheet: SheetId,
+        edits: Vec<LineEdit>,
+    ) -> Option<Result<LinesUndo, LinesError>> {
+        self.takes_runs(sheet, &edits)
+            .then(|| self.edit_runs(sheet, edits))
+    }
+
     /// Whether [`Book::edit_runs`] makes `edits` in one pass: rows, in an
     /// order [`LineRuns`] takes, with no data table to refuse one halfway.
     fn takes_runs(&self, sheet: SheetId, edits: &[LineEdit]) -> bool {
@@ -2903,15 +2917,9 @@ impl Book {
         })
     }
 
-    /// Reverses an [`Book::edit_lines`]. Returns the sheet and edit that
-    /// redo it.
-    pub fn undo_lines(&mut self, undo: LinesUndo) -> (SheetId, LineEdit) {
-        let (sheet, edits) = self.undo_runs(undo);
-        (sheet, edits[0])
-    }
-
-    /// Reverses a [`Book::edit_runs`].
-    fn undo_runs(&mut self, undo: LinesUndo) -> (SheetId, Vec<LineEdit>) {
+    /// Reverses an [`Book::edit_lines`] or [`Book::edit_lines_together`].
+    /// Returns the sheet and the edits that redo it.
+    pub fn undo_lines(&mut self, undo: LinesUndo) -> (SheetId, Vec<LineEdit>) {
         let LinesUndo {
             sheet,
             edits,

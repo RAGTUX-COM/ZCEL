@@ -29,8 +29,9 @@ impl GridState {
             self.refused(Resume::All);
             return;
         };
-        // Every area selected is filled, as in Excel.
-        let areas = self.areas();
+        // Every area selected is filled, as in Excel, and of a filtered
+        // list what shows.
+        let areas = self.areas_taken();
         let cells: u64 = areas
             .iter()
             .map(|a| u64::from(a.rows()) * u64::from(a.cols()))
@@ -197,32 +198,34 @@ impl GridState {
         if self.editor.is_some() || !self.commit() {
             return;
         }
-        if self.over_group(Self::clear_all) || self.over_areas(Self::clear_all) {
+        if self.over_group(Self::clear_all) {
             return;
         }
-        let (sheet, range) = (self.sheet, self.selection());
-        let edits: Vec<(SheetId, CellRef, String)> = self
-            .book
-            .inputs_in(sheet, range)
-            .into_iter()
+        let (sheet, areas) = (self.sheet, self.areas_to_format());
+        let edits: Vec<(SheetId, CellRef, String)> = (areas.iter())
+            .flat_map(|range| self.book.inputs_in(sheet, *range))
             .map(|(at, _)| (sheet, at, String::new()))
             .collect();
         let undo_len = self.undo.len();
         let (links_before, notes_before) = (LinkStep::capture(self), NoteStep::capture(self));
         let layers = FormatLayers::capture(&self.book, sheet);
-        self.book.set_style(sheet, range, StylePatch::clear());
-        self.book.set_format(sheet, range, NumberFormat::general());
-        self.book.unmerge(sheet, range);
-        self.book.clear_conditional_rules(sheet, Some(range));
+        self.book.set_style_on(sheet, &areas, StylePatch::clear());
+        (self.book).set_format_on(sheet, &areas, NumberFormat::general());
+        for range in &areas {
+            self.book.unmerge(sheet, *range);
+            self.book.clear_conditional_rules(sheet, Some(*range));
+        }
         self.apply_with(edits, Some(layers));
-        self.book.clear_hyperlink(sheet, range);
+        for range in &areas {
+            self.book.clear_hyperlink(sheet, *range);
+        }
         let noted: Vec<CellRef> = self
             .book
             .notes(sheet)
             .map(|notes| {
                 notes
                     .keys()
-                    .filter(|at| range.contains(**at))
+                    .filter(|at| areas.iter().any(|a| a.contains(**at)))
                     .copied()
                     .collect()
             })

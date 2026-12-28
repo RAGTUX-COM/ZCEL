@@ -468,11 +468,11 @@ impl GridState {
         true
     }
 
-    /// The areas a command formats in one go: all those selected, or the
-    /// one it is run for.
+    /// The areas a command formats in one go: all those selected, of a
+    /// filtered list what shows, or the one it is run for.
     pub(super) fn areas_to_format(&self) -> Vec<CellRange> {
-        if self.spreads() {
-            self.areas()
+        if !self.areas.spreading {
+            self.areas_taken()
         } else {
             vec![self.selection()]
         }

@@ -140,7 +140,7 @@ impl GridState {
         if self.over_group(|s| s.fill_selection(vertical, back)) {
             return;
         }
-        if self.spreads() {
+        if self.spreads() || self.shown_areas().is_some() {
             return self.fill_areas(vertical, back);
         }
         let sel = self.selection();
@@ -222,7 +222,7 @@ impl GridState {
             .book
             .used_range(self.sheet)
             .map_or(0, |u| if vertical { u.end.row } else { u.end.col });
-        let areas = self.areas();
+        let areas = self.areas_taken();
         let mut groups: Vec<(u32, u32)> = areas.iter().map(across).collect();
         groups.sort_unstable();
         groups.dedup();
