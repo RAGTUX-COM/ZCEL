@@ -35,6 +35,8 @@ fn key(path: &str) -> String {
 pub(super) struct LinkReads {
     /// The other workbooks open, by path.
     open: Vec<String>,
+    /// This one, by path, once it is a file.
+    own: Option<String>,
     /// Those the person asked for since the workbook was opened.
     allowed: BTreeSet<String>,
     /// Those formulas read cells of that nobody has read, for the window
@@ -78,6 +80,15 @@ impl GridState {
     /// Says which other workbooks are open.
     pub fn set_open_books(&mut self, paths: Vec<String>) {
         self.link_reads.open = paths;
+    }
+
+    /// Says where this workbook is, once it is somewhere.
+    pub fn set_own_file(&mut self, path: Option<String>) {
+        self.link_reads.own = path;
+    }
+
+    pub(super) fn own_file(&self) -> Option<&str> {
+        self.link_reads.own.as_deref()
     }
 
     /// A cell's input as it is shown and typed: a formula in the formula

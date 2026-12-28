@@ -675,6 +675,9 @@ there again.
   are interned (`FnName`). Structured references are kept as
   `Expr::Structured` and resolved against tables when evaluated
   (`formula/structured.rs` rewrites them for renames and file form).
+  Renaming a defined name rewrites every text that uses it
+  (`formula/rename_names.rs`, `book/renames.rs`): the meaning stays, so
+  only formulas the change hides or uncovers a name for are calculated.
 - **Legacy formulas** (`formula/legacy.rs`): a formula from a file
   without dynamic-array marking gets `@` inserted where Excel would apply
   implicit intersection, so it keeps its old meaning.

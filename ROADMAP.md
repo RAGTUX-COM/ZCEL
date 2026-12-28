@@ -680,7 +680,10 @@ clipboard, on all three platforms.
   its scope; New defines one for the selection, Edit changes name, scope
   (workbook or a sheet) or definition as one undo step, Delete removes it.
   The ▾ on the name box lists the names to go to. Undo steps now hold a
-  list of name changes, so a rename and redefinition undo together.
+  list of name changes, so a rename and redefinition undo together. Since
+  2026-12-28 what uses a renamed name follows it (`book/renames.rs`,
+  `formula/rename_names.rs`), checked against a workbook Excel renamed
+  the names of (`tests/fixtures/names`), and comments are edited.
 - **M** ~~Multi-key sort dialog with header detection, case option and sort by
   colour; filter menu search box and number, text and date conditions.~~
   Filter menu done 2026-11-09: a search box narrows the value list (Select

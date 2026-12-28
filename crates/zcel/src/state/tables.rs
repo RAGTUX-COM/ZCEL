@@ -636,6 +636,9 @@ impl GridState {
             // It was a valid definition under the table's old name.
             let _ = self.define_name(&name, scope, &definition);
         }
+        if self.undo.len() > undo_len {
+            self.rename_table_elsewhere(name, &new_name);
+        }
         self.merge_changes_since(undo_len);
         Ok(())
     }
@@ -1100,6 +1103,60 @@ mod tests {
             s.book.style_at(s.sheet(), at("B2")).fill,
             None,
             "formats put back"
+        );
+    }
+
+    /// Excel 16: a pivot table made of a table is made of it still, and
+    /// what zcel keeps as text only follows too; a new heading as well.
+    #[test]
+    fn what_reads_a_table_outside_plain_cells_follows_its_name() {
+        let mut s = list();
+        s.insert_table(range("B2", "C5"), true).unwrap();
+        let sheet = s.sheet();
+        let kept = zcel_core::KeptFormula {
+            formula: "SUM(Table1[Score])+Odd(".to_owned(),
+            value: zcel_core::CellValue::Number(24.),
+            array: None,
+            dynamic: false,
+        };
+        s.book
+            .apply_inputs(&[(sheet, at("F1"), CellInput::Kept(kept))]);
+        let mut pivot = zcel_core::PivotTable::new("Counts", sheet, at("K9"));
+        pivot.source.name = Some("Table1".to_owned());
+        s.book.set_pivot_tables(vec![pivot]);
+        let source = |s: &GridState| s.book.pivot_tables()[0].source.name.clone().unwrap();
+        s.select(at("B3"), false);
+        s.rename_table("Scores").unwrap();
+        assert_eq!(
+            s.input(at("F1")).as_deref(),
+            Some("=SUM(Scores[Score])+Odd(")
+        );
+        assert_eq!(s.display(at("F1")).as_deref(), Some("24"));
+        assert_eq!(source(&s), "Scores");
+        s.undo();
+        assert_eq!(
+            s.input(at("F1")).as_deref(),
+            Some("=SUM(Table1[Score])+Odd(")
+        );
+        assert_eq!(source(&s), "Table1");
+        assert!(s.book.table_named("Table1").is_some());
+        s.redo();
+        assert_eq!(source(&s), "Scores");
+        assert_eq!(
+            s.input(at("F1")).as_deref(),
+            Some("=SUM(Scores[Score])+Odd(")
+        );
+        s.select(at("C2"), false);
+        s.type_text("Points");
+        assert!(s.commit());
+        assert_eq!(
+            s.input(at("F1")).as_deref(),
+            Some("=SUM(Scores[Points])+Odd(")
+        );
+        s.undo();
+        assert_eq!(
+            s.input(at("F1")).as_deref(),
+            Some("=SUM(Scores[Score])+Odd(")
         );
     }
 

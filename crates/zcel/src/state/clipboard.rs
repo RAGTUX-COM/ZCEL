@@ -805,8 +805,11 @@ impl GridState {
             return;
         }
         let steps = self.undo.split_off(undo_len);
-        // Steps made over several areas are kept whole, as parts.
-        if steps.iter().any(|step| !step.parts.is_empty()) {
+        // Steps made over several areas are kept whole, as parts, and so is
+        // a renaming: it takes back the texts there were before it, which a
+        // step before it may have written.
+        let whole = |step: &Change| !step.parts.is_empty() || step.renamed.is_some();
+        if steps.iter().any(whole) {
             let view = steps[0].view.clone();
             self.undo.push(Change {
                 parts: steps,

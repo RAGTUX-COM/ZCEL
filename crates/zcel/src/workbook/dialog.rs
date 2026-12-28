@@ -2076,8 +2076,10 @@ mod tests {
         // Refers to holds the selection's address; Tab selects it, and
         // what is typed takes its place. So does Shift+Tab back.
         assert_eq!(after(vcx, "tab"), "Scope");
+        assert_eq!(after(vcx, "tab"), "Comment");
         assert_eq!(after(vcx, "tab"), "Refers to");
         vcx.simulate_input("=Sheet1!B2");
+        assert_eq!(after(vcx, "shift-tab"), "Comment");
         assert_eq!(after(vcx, "shift-tab"), "Scope");
         assert_eq!(after(vcx, "shift-tab"), "Name");
         vcx.simulate_input("Sum");
@@ -2111,9 +2113,11 @@ mod tests {
         // While a name is left Delete stays. Without one Edit and Delete
         // go, and the focus goes on to Filter rather than to nothing.
         vcx.simulate_keystrokes("space");
+        vcx.simulate_prompt_answer("OK");
         vcx.run_until_parked();
         assert_eq!(focused(), ["Delete"]);
         vcx.simulate_keystrokes("space");
+        vcx.simulate_prompt_answer("OK");
         vcx.run_until_parked();
         let names = wb.read_with(vcx, |wb, _| wb.state.book.names().len());
         assert_eq!(names, 0);
