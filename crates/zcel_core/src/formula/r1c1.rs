@@ -9,6 +9,7 @@
 //! out of it: a formula the parser rejects converts too.
 
 use std::fmt::Write as _;
+use std::ops::Range;
 
 use super::parse::{EndText, RangeText, rewrite_tokens};
 use crate::{CellRef, MAX_COLS, MAX_ROWS, column_name};
@@ -206,6 +207,68 @@ fn write_a1(out: &mut String, end: End, at: CellRef) {
 /// leaves the sheet goes round its edge. `R` and `C` are read in either
 /// case; everything that is not a reference is kept as written.
 pub fn from_r1c1(src: &str, at: CellRef) -> String {
+    A1Text::of(src, at).text
+}
+
+/// Formula text typed in R1C1 as it reads in A1, with which reference
+/// stands for which: what looks at an entry as it is typed reads the A1
+/// text and points back into what was typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct A1Text {
+    pub text: String,
+    /// Each reference rewritten: where it was typed, and where it is in
+    /// `text`.
+    references: Vec<(Range<usize>, Range<usize>)>,
+}
+
+impl A1Text {
+    /// `src`, in R1C1, for a formula in `at`.
+    pub fn of(src: &str, at: CellRef) -> Self {
+        let mut references = Vec::new();
+        let text = convert(src, at, &mut references);
+        Self { text, references }
+    }
+
+    /// Where the place `at` of the A1 text was typed. Inside a reference
+    /// that is its end.
+    pub fn typed_place(&self, at: usize) -> usize {
+        place(at, self.references.iter().map(|(typed, a1)| (a1, typed)))
+    }
+
+    /// Where the place `at` of what was typed is in the A1 text.
+    pub fn a1_place(&self, at: usize) -> usize {
+        place(at, self.references.iter().map(|(typed, a1)| (typed, a1)))
+    }
+
+    /// The reference at the place `at` of what was typed, its ends
+    /// included: where it was typed, and where it is in the A1 text.
+    pub fn reference_at(&self, at: usize) -> Option<(Range<usize>, Range<usize>)> {
+        self.references
+            .iter()
+            .find(|(typed, _)| (typed.start..=typed.end).contains(&at))
+            .cloned()
+    }
+}
+
+/// The place `at` of one text in the other, given the pieces that differ.
+fn place<'a>(
+    at: usize,
+    pieces: impl Iterator<Item = (&'a Range<usize>, &'a Range<usize>)>,
+) -> usize {
+    let mut last = (0, 0);
+    for (from, to) in pieces {
+        if at <= from.start {
+            break;
+        }
+        if at < from.end {
+            return to.end;
+        }
+        last = (from.end, to.end);
+    }
+    at - last.0 + last.1
+}
+
+fn convert(src: &str, at: CellRef, references: &mut Vec<(Range<usize>, Range<usize>)>) -> String {
     let s = src.as_bytes();
     let mut out = String::with_capacity(src.len() + 8);
     let mut copied = 0;
@@ -259,6 +322,7 @@ pub fn from_r1c1(src: &str, at: CellRef) -> String {
                     continue;
                 };
                 out.push_str(&src[copied..i]);
+                let start = out.len();
                 let second = (s.get(next) == Some(&b':'))
                     .then(|| end_at(s, next + 1))
                     .flatten()
@@ -281,6 +345,7 @@ pub fn from_r1c1(src: &str, at: CellRef) -> String {
                     }
                     None => {}
                 }
+                references.push((i..next, start..out.len()));
                 copied = next;
                 i = next;
                 inside = false;
@@ -303,6 +368,30 @@ mod tests {
 
     fn at(s: &str) -> CellRef {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn places_go_between_what_was_typed_and_its_a1_text() {
+        let typed = "SUM(R[-1]C:RC[1],\"R1C1\")+R1C1*2";
+        let a1 = A1Text::of(typed, at("B2"));
+        assert_eq!(a1.text, "SUM(B1:C2,\"R1C1\")+$A$1*2");
+        // Outside a reference, and at its ends, each place has its fellow.
+        for (typed_at, a1_at) in [
+            (0, 0),
+            (4, 4),
+            (16, 9),
+            (17, 10),
+            (25, 18),
+            (29, 22),
+            (31, 24),
+        ] {
+            assert_eq!(a1.a1_place(typed_at), a1_at, "{typed_at}");
+            assert_eq!(a1.typed_place(a1_at), typed_at, "{a1_at}");
+        }
+        assert_eq!(a1.a1_place(7), 9, "inside one, its end");
+        assert_eq!(a1.reference_at(4), Some((4..16, 4..9)));
+        assert_eq!(a1.reference_at(16), Some((4..16, 4..9)));
+        assert_eq!(a1.reference_at(18), None, "text is no reference");
     }
 
     #[test]

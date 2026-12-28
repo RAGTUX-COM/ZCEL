@@ -45,9 +45,11 @@ impl GridState {
         if let Some(format) = format {
             self.book.set_format_on(self.sheet, &areas, format);
         }
+        let rounded = self.round_to_formats(areas);
         self.revision += 1;
         self.push_change(Change {
             formats: Some(FormatStep::Layers(previous)),
+            rounded,
             ..Change::at(self.view())
         });
     }

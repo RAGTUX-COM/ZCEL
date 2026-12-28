@@ -92,6 +92,12 @@ ordinary code changes meet the optimised build before a tag.
   folder, and goes when the workbook is closed or zcel ends, however it
   ends. A file whose attribute or rights keep it from being written opens
   read-only too.
+- Options has Set precision as displayed and Use 1904 date system
+  (Advanced) and R1C1 reference style (Formulas), each kept in the file.
+  Precision as displayed asks first, since it takes digits from the
+  numbers typed. In R1C1 formulas are shown, typed, pointed at and gone
+  round with F4 in that style, the name box and Go To take it, and columns
+  have numbers.
 - On Windows a save keeps the file's own access rights, streams, attributes
   and the time it was made, as Excel's does. They were lost with each save.
   A save through a symbolic link replaces the file it leads to and not the
@@ -1066,6 +1072,10 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A workbook with precision as displayed gave other totals than Excel once
+  it was calculated again.
+- Show Formulas shows formulas in the formula language, as the formula bar
+  does.
 - Excel showed the form controls and embedded objects of a copied sheet
   twice when the sheet had notes and had been saved before.
 - Copy, Cut and Duplicate with only form controls, embedded objects or

@@ -11,7 +11,7 @@
 
 use super::{Addr, Book, Cell, CellInput, Content};
 use crate::formula::Spilled;
-use crate::{CellRef, CellValue, NumberFormat, SheetId};
+use crate::{CellRange, CellRef, CellValue, NumberFormat, SheetId};
 
 impl Book {
     /// Whether numbers are stored as their formats show them.
@@ -53,6 +53,56 @@ impl Book {
             }
         }
         self.calculate_all();
+        before
+    }
+
+    /// Says that numbers are stored as displayed, as a file being read
+    /// does. The formulas are calculated so; the numbers stand as the
+    /// file has them, even those it did not round, as in Excel.
+    pub fn read_precision_as_displayed(&mut self) {
+        self.precision_as_displayed = true;
+        self.calculate_all();
+    }
+
+    /// After the number formats of `areas` changed: with precision as
+    /// displayed, rounds the numbers typed there to them and calculates
+    /// the formulas there again, as Excel does at once. The cells it
+    /// rounded are returned with what they held.
+    pub fn round_to_formats(
+        &mut self,
+        sheet: SheetId,
+        areas: &[CellRange],
+    ) -> Vec<(SheetId, CellRef, CellInput)> {
+        let mut before = Vec::new();
+        if !self.precision_as_displayed {
+            return before;
+        }
+        let Some(grid) = self.grid(sheet) else {
+            return before;
+        };
+        let mut changed = Vec::new();
+        for (at, cell) in grid.cells.iter() {
+            if !areas.iter().any(|a| a.contains(at)) {
+                continue;
+            }
+            match cell.content {
+                Content::Value(CellValue::Number(_)) => before.push((sheet, at, cell.to_input())),
+                _ if cell.formula().is_some() => changed.push(Addr { sheet, at }),
+                _ => {}
+            }
+        }
+        before.retain(|(sheet, at, _)| {
+            let addr = Addr {
+                sheet: *sheet,
+                at: *at,
+            };
+            let rounded = self.store_as_displayed(addr);
+            if rounded {
+                changed.push(addr);
+            }
+            rounded
+        });
+        self.recalculate(&changed);
         before
     }
 
@@ -117,5 +167,47 @@ impl Book {
             Spilled { values, ..s }
         });
         (value, spill)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Book, CellRange, CellRef, CellValue, NumberFormat, SheetId};
+
+    fn number(book: &Book, sheet: SheetId, at: &str) -> f64 {
+        match book.get(sheet, at.parse::<CellRef>().unwrap()) {
+            Some(CellValue::Number(n)) => *n,
+            other => panic!("{at}: {other:?}"),
+        }
+    }
+
+    /// Watched in Excel 16: a file that says so keeps the numbers it did
+    /// not round, and its formulas are rounded once calculated.
+    #[test]
+    fn a_file_s_numbers_stand_and_its_formulas_are_rounded() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let at = |c: &str| c.parse::<CellRef>().unwrap();
+        let one = |c: &str| CellRange::single(at(c));
+        for (cell, input) in [("A1", "1.26"), ("A2", "1.26"), ("A3", "=A1+A2")] {
+            book.set_input(s, at(cell), input).unwrap();
+        }
+        for cell in ["A1", "A3"] {
+            book.set_format(s, one(cell), NumberFormat::new("0.0"));
+        }
+        book.read_precision_as_displayed();
+        assert_eq!(number(&book, s, "A1"), 1.26);
+        assert_eq!(number(&book, s, "A3"), 2.5);
+
+        // A new format rounds what is typed at once, and what reads it.
+        book.set_format(s, one("A2"), NumberFormat::new("0"));
+        let before = book.round_to_formats(s, &[one("A2")]);
+        assert_eq!(before.len(), 1);
+        assert_eq!(number(&book, s, "A2"), 1.);
+        assert_eq!(number(&book, s, "A3"), 2.3);
+        // And a formula in it is worked out again.
+        book.set_format(s, one("A3"), NumberFormat::new("0"));
+        assert!(book.round_to_formats(s, &[one("A3")]).is_empty());
+        assert_eq!(number(&book, s, "A3"), 2.);
     }
 }

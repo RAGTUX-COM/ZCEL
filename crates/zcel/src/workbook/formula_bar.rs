@@ -218,7 +218,7 @@ impl Workbook {
     fn formula_field(&self, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let el = Access::new(Role::MultilineTextInput, "Formula Bar")
             .value(self.state.formula_text().into_owned())
-            .description(self.state.active().to_string())
+            .description(self.state.cell_name(self.state.active()))
             .editable()
             .current(self.root_focus() == a11y_shell::RootFocus::Entry)
             .apply(div().id("formula-bar"));

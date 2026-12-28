@@ -6,9 +6,11 @@
 mod areas;
 mod autosum;
 mod book_links;
+mod book_settings;
 mod chart_design;
 mod chart_parts;
 mod chart_sheets;
+pub use book_settings::BookSettings;
 pub use chart_design::ChartPlace;
 mod autocorrect;
 mod fill;
@@ -279,6 +281,10 @@ struct Change {
     properties: Option<Box<zcel_core::DocProperties>>,
     /// The links to other workbooks, to put back.
     book_links: Option<std::sync::Arc<zcel_core::Links>>,
+    /// The workbook's settings, to put back.
+    settings: Option<book_settings::SettingsStep>,
+    /// The numbers new formats rounded, to put back.
+    rounded: Option<book_settings::RoundedStep>,
     /// The sheet and selection before the step, restored by undo and redo.
     view: View,
 }
@@ -312,6 +318,8 @@ impl Change {
             custom_views: None,
             properties: None,
             book_links: None,
+            settings: None,
+            rounded: None,
             view,
         }
     }
@@ -594,8 +602,16 @@ impl Editor {
     /// Points at `range` on `sheet` (`None`: the entry's own sheet):
     /// replaces the reference being pointed at, or inserts a new one at
     /// the caret. On another sheet the reference carries its name.
-    fn point_at(&mut self, anchor: CellRef, extent: CellRef, sheet: Option<(SheetId, &str)>) {
-        let mut text = CellRange::new(anchor, extent).to_string();
+    /// `in_style` writes it in the workbook's reference style.
+    fn point_at(
+        &mut self,
+        anchor: CellRef,
+        extent: CellRef,
+        sheet: Option<(SheetId, &str)>,
+        in_style: fn(&str, CellRef) -> String,
+    ) {
+        let text = CellRange::new(anchor, extent).to_string();
+        let mut text = in_style(&text, self.home.1);
         if let Some((_, name)) = sheet {
             text = format!("{}!{text}", zcel_core::formula::quote_sheet_name(name));
         }
@@ -1471,14 +1487,14 @@ impl GridState {
         }
         if let Some(block) = self.book.fixed_array(self.sheet, self.active) {
             let formula = self.input(block.start).unwrap_or_default();
-            let formula = self.shown_input(&formula);
+            let formula = self.shown_input(&formula, block.start);
             return Cow::Owned(format!("{{{formula}}}"));
         }
         if let Some(table) = self.book.data_table_at(self.sheet, self.active) {
             return Cow::Owned(data_tables::formula_text(table));
         }
         let input = self.input(self.active).unwrap_or_default();
-        match self.shown_input(&input) {
+        match self.shown_input(&input, self.active) {
             Cow::Owned(text) => Cow::Owned(text),
             Cow::Borrowed(_) => input,
         }
@@ -1511,7 +1527,7 @@ impl GridState {
     /// invariant form, whatever language it was typed in.
     pub(super) fn entry_input(&self) -> Option<String> {
         let e = self.editor.as_ref()?;
-        Some(self.typed_input(e.buffer.text()))
+        Some(self.typed_input(e.buffer.text(), e.home.1))
     }
 
     /// Whether `at` is in a block a Ctrl+Shift+Enter formula fills whose
@@ -2561,6 +2577,7 @@ impl GridState {
         if self.editor.is_none() && !self.selectable(cell) {
             return;
         }
+        let in_style = self.style_writer();
         if let Some(editor) = &mut self.editor
             && (editor.point.is_some() || editor.wants_reference())
         {
@@ -2571,6 +2588,7 @@ impl GridState {
                 && let Some(formula) = self.book.pivot_formula_at(self.sheet, cell, editor.home.0)
             {
                 let formula = self.formula_locale.localize(&formula);
+                let formula = in_style(&formula, editor.home.1);
                 editor.point_with(cell, cell, self.sheet, &formula);
                 return;
             }
@@ -2580,7 +2598,7 @@ impl GridState {
             };
             let away = (editor.home.0 != self.sheet)
                 .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
-            editor.point_at(anchor, cell, away);
+            editor.point_at(anchor, cell, away, in_style);
             return;
         }
         // In Shift+F8's mode a click adds an area, as Ctrl+click does.
@@ -2594,12 +2612,13 @@ impl GridState {
     /// Mouse drag: extend the selection, or the pointed-at reference, to
     /// `cell`. Returns whether anything changed.
     pub fn drag_to(&mut self, cell: CellRef) -> bool {
+        let in_style = self.style_writer();
         if let Some(editor) = &mut self.editor {
             return match editor.point {
                 Some(p) if p.extent != cell && p.sheet == self.sheet => {
                     let away = (editor.home.0 != self.sheet)
                         .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
-                    editor.point_at(p.anchor, cell, away);
+                    editor.point_at(p.anchor, cell, away, in_style);
                     self.scroll_into_view(cell);
                     true
                 }
@@ -2669,6 +2688,7 @@ impl GridState {
             self.nudge_drawing(dc as f32, dr as f32);
             return;
         }
+        let in_style = self.style_writer();
         if let Some(editor) = &mut self.editor {
             if editor.kind == EditKind::Enter
                 && (editor.point.is_some() || editor.wants_reference())
@@ -2693,11 +2713,12 @@ impl GridState {
                             .pivot_formula_at(self.sheet, extent, editor.home.0)
                 {
                     let formula = self.formula_locale.localize(&formula);
+                    let formula = in_style(&formula, editor.home.1);
                     editor.point_with(extent, extent, self.sheet, &formula);
                 } else {
                     let away = (editor.home.0 != self.sheet)
                         .then(|| (self.sheet, self.book.sheet_name(self.sheet)));
-                    editor.point_at(anchor, extent, away);
+                    editor.point_at(anchor, extent, away, in_style);
                 }
                 self.scroll_into_view(extent);
                 return;
@@ -3079,7 +3100,7 @@ impl GridState {
                     return;
                 }
                 let input = self.input(self.active).unwrap_or_default();
-                let text = self.shown_input(&input).into_owned();
+                let text = self.shown_input(&input, self.active).into_owned();
                 // A cell of rich text is edited in its runs.
                 let buffer = self.edit_buffer(&text);
                 self.editor = Some(Editor::with_buffer(
@@ -3413,9 +3434,11 @@ impl GridState {
         let previous = FormatLayers::capture(&self.book, self.sheet);
         let areas = self.areas_to_format();
         self.book.set_format_on(self.sheet, &areas, format);
+        let rounded = self.round_to_formats(areas);
         self.revision += 1;
         self.push_change(Change {
             formats: Some(FormatStep::Layers(previous)),
+            rounded,
             ..Change::at(self.view())
         });
     }
@@ -3669,6 +3692,7 @@ impl GridState {
                 .map(|undo| LinesStep::Undo(Box::new(undo))),
         });
         let data = change.data.and_then(|step| self.revert_data(step));
+        let settings = change.settings.map(|step| self.revert_settings(step));
         // The formulas put back read the links they had.
         let book_links = change.book_links.map(|was| self.book.restore_links(&was));
         // Later name changes are undone first.
@@ -3688,6 +3712,7 @@ impl GridState {
         let formats = change
             .formats
             .map(|step| step.restore(&mut self.book, sheet));
+        let rounded = change.rounded.map(|step| self.revert_rounded(step));
         for (sheet, before) in change.rules {
             self.book.set_conditional_rules(sheet, before);
         }
@@ -3780,6 +3805,8 @@ impl GridState {
             custom_views,
             properties,
             book_links,
+            settings,
+            rounded,
             view,
         };
         self.touch_links(&change);

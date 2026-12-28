@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use quick_xml::Reader;
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::Event;
-use zcel_core::{CalcSettings, DateSystem, SheetVisibility};
+use zcel_core::{CalcSettings, DateSystem, RefStyle, SheetVisibility};
 
 use crate::Error;
 use crate::archive::Archive;
@@ -161,6 +161,29 @@ pub(crate) fn read_date_system(archive: &Archive) -> DateSystem {
     match flag().as_deref() {
         Some("1" | "true") => DateSystem::From1904,
         _ => DateSystem::From1900,
+    }
+}
+
+/// Whether numbers are stored as displayed (`fullPrecision="0"`) and the
+/// reference style (`refMode`), as the workbook part's `<calcPr>` has
+/// them.
+pub(crate) fn read_precision_and_style(archive: &Archive) -> (bool, RefStyle) {
+    let workbook = archive.read_entry("xl/workbook.xml");
+    let mut reader = Reader::from_str(workbook.as_deref().unwrap_or_default());
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e) | Event::Empty(e)) if e.local_name().as_ref() == "calcPr" => {
+                let a = attributes(&e);
+                let full = a.get("fullPrecision").map(String::as_str);
+                let style = match a.get("refMode").map(String::as_str) {
+                    Some("R1C1") => RefStyle::R1C1,
+                    _ => RefStyle::A1,
+                };
+                return (matches!(full, Some("0" | "false")), style);
+            }
+            Ok(Event::Eof) | Err(_) => return (false, RefStyle::A1),
+            _ => {}
+        }
     }
 }
 

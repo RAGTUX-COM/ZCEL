@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use zcel_core::{
     Axis, Book, CellRange, CellRef, CellStyle, CellValue, ColWidth, DateSystem, Direction, HAlign,
-    MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, column_name, format_general,
+    MAX_COLS, MAX_ROWS, NumberFormat, RowHeight, format_general,
 };
 
 use crate::state::{GridState, ScrollBar};
@@ -1968,7 +1968,7 @@ impl Workbook {
             .values_in(column)
             .filter_map(|(at, _)| {
                 if self.state.show_formulas() {
-                    self.state.input(at).map(Cow::into_owned)
+                    self.state.formula_in_cell(at)
                 } else {
                     self.state.display(at)
                 }
@@ -2191,7 +2191,7 @@ impl Workbook {
         let (header_w, header_h) = self.header_size();
         let (label, size, axis, index) = match line {
             Line::Column(col) => (
-                column_name(col),
+                self.state.column_heading(col),
                 (self.state.col_width(col), header_h),
                 Axis::Cols,
                 col,
@@ -2432,8 +2432,8 @@ impl Workbook {
     /// a cell with the Text format is text too, shown as typed.
     pub(crate) fn shown_value(&self, cell: CellRef) -> Option<Cow<'_, CellValue>> {
         if self.state.show_formulas() {
-            let input = self.state.input(cell)?;
-            return Some(Cow::Owned(CellValue::Text(input.into_owned())));
+            let input = self.state.formula_in_cell(cell)?;
+            return Some(Cow::Owned(CellValue::Text(input)));
         }
         let value = self.state.value(cell)?;
         if matches!(value, CellValue::Bool(_)) && self.state.checkbox(cell).is_some() {

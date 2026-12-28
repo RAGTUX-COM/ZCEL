@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use zcel_core::formula::{FormulaLocale, function_info};
+use zcel_core::formula::{A1Text, FormulaLocale, function_info, to_r1c1};
 use zcel_core::{CellRange, CellRef, CellValue, SheetId, TextBuffer};
 
 use super::GridState;
@@ -51,12 +51,15 @@ impl GridState {
         let Some(e) = self.editor.as_ref().filter(|e| e.is_formula()) else {
             return Vec::new();
         };
+        let typed = &e.buffer.text()[1..];
+        let a1 = self.typed_a1(typed);
+        let place = |at: usize| a1.as_ref().map_or(at, |a1| a1.typed_place(at)) + 1;
         self.formula_locale
-            .reference_spans(&e.buffer.text()[1..])
+            .reference_spans(a1.as_ref().map_or(typed, |a1| &a1.text))
             .into_iter()
             .enumerate()
             .map(|(index, r)| RefHighlight {
-                span: r.span.start + 1..r.span.end + 1,
+                span: place(r.span.start)..place(r.span.end),
                 sheet: match r.sheet {
                     Some(name) => self.book.sheet_by_name(&name),
                     None => Some(e.home.0),
@@ -68,7 +71,13 @@ impl GridState {
     }
 
     /// F4: cycles the `$` markers of the reference at the caret.
+    /// In R1C1 a reference goes round the same way: `RC[1]`, `R1C2`,
+    /// `R1C[1]`, `RC2`.
     pub fn toggle_absolute(&mut self) {
+        if self.is_r1c1() {
+            self.toggle_absolute_r1c1();
+            return;
+        }
         let Some(e) = self.editor.as_mut().filter(|e| e.is_formula()) else {
             return;
         };
@@ -82,6 +91,36 @@ impl GridState {
             e.buffer = buffer;
             e.point = None;
         }
+    }
+
+    fn toggle_absolute_r1c1(&mut self) {
+        let home = self.entry_cell();
+        let Some(e) = self.editor.as_mut().filter(|e| e.is_formula()) else {
+            return;
+        };
+        let typed = &e.buffer.text()[1..];
+        let cursor = e.buffer.cursor().saturating_sub(1);
+        let a1 = A1Text::of(typed, home);
+        let Some((typed_at, a1_at)) = a1.reference_at(cursor) else {
+            return;
+        };
+        let toggled = self.formula_locale.toggle_absolute(&a1.text, a1_at.end);
+        let Some((toggled, _)) = toggled else {
+            return;
+        };
+        // Only the reference changed: what follows it is as long as it was.
+        let end = toggled.len() - (a1.text.len() - a1_at.end);
+        let reference = to_r1c1(&toggled[a1_at.start..end], home);
+        let caret = typed_at.start + reference.len() + 1;
+        let text = format!(
+            "={}{reference}{}",
+            &typed[..typed_at.start],
+            &typed[typed_at.end..]
+        );
+        let mut buffer = TextBuffer::new(text);
+        buffer.move_to(caret, false);
+        e.buffer = buffer;
+        e.point = None;
     }
 
     /// The function name being typed at the caret and the functions it

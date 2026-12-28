@@ -9215,7 +9215,7 @@ Excel does without saying so.
   return dates, times, money or rates, and a corpus as
   `make-entry-cases` has. Files: `zcel_core/src/formula/` (where a
   format is guessed), `zcel/src/state.rs`.
-- **M** A12. Workbook settings a file carries. Excel follows a file's
+- **M** ~~A12. Workbook settings a file carries. Excel follows a file's
   Precision as displayed (`fullPrecision`), R1C1 references (`refMode`)
   and 1904 dates, and Options changes them. zcel calculates 1904 dates,
   has both others in the engine, and does not read them from `.xlsx`, so
@@ -9224,7 +9224,19 @@ Excel does without saying so.
   Options, the precision one with Excel's warning. Test: files Excel
   saved with each, recalculated in both. Files:
   `zcel_io/src/names.rs` (the workbook part), `zcel_core/src/book/precision.rs`,
-  `zcel/src/workbook/options.rs`.
+  `zcel/src/workbook/options.rs`.~~
+  Done 2026-12-27: `names.rs` and `package.rs` read and write
+  `fullPrecision` and `refMode` beside `date1904`; .xlsb, .xls and .ods
+  gave the package these already and needed nothing (an .ods has no
+  reference style). Options has the three boxes, the change is one step to
+  undo (`state/book_settings.rs`), and the precision one warns first. A
+  new number format rounds what is there, as Excel does. R1C1 goes through
+  the formula bar, typing, pointing, F4, the coloured references, the name
+  box and the headings. Tests: `zcel_io/tests/book_settings.rs` on four
+  files of Excel's (`make-book-settings.ps1`), `book_settings.rs`,
+  `precision.rs` and `r1c1.rs`, and `options.rs` by keys in the window;
+  Excel opened zcel's .xlsx, .xlsb and .ods with the settings. Left: R1C1
+  in the other dialogs, and Excel's Z and S for German.
 
 ### 0.5-B. Another country's settings
 

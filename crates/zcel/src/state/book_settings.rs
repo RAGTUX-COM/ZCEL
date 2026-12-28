@@ -1,0 +1,423 @@
+//! The settings a workbook carries for all its cells: precision as
+//! displayed, the reference style and the date system. Options changes
+//! them, together as one step to undo.
+
+use std::borrow::Cow;
+
+use zcel_core::formula::{A1Text, from_r1c1, to_r1c1};
+use zcel_core::{CellInput, CellRange, CellRef, DateSystem, RefStyle, SheetId};
+
+use super::{Change, GridState};
+
+/// The workbook's settings, as Options shows them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BookSettings {
+    /// "Set precision as displayed".
+    pub as_displayed: bool,
+    /// "R1C1 reference style".
+    pub style: RefStyle,
+    /// "Use 1904 date system".
+    pub dates: DateSystem,
+}
+
+/// The settings to put back, and the numbers that precision as displayed
+/// rounded as it was turned on.
+#[derive(Debug, Clone)]
+pub(super) struct SettingsStep {
+    was: BookSettings,
+    numbers: Vec<(SheetId, CellRef, CellInput)>,
+}
+
+/// The numbers a change of number formats rounded, and where the formats
+/// changed, on one sheet.
+#[derive(Debug, Clone)]
+pub(super) struct RoundedStep {
+    sheet: SheetId,
+    areas: Vec<CellRange>,
+    numbers: Vec<(SheetId, CellRef, CellInput)>,
+}
+
+impl GridState {
+    pub fn book_settings(&self) -> BookSettings {
+        BookSettings {
+            as_displayed: self.book.precision_as_displayed(),
+            style: self.book.reference_style(),
+            dates: self.book.date_system(),
+        }
+    }
+
+    /// Changes the workbook's settings, as one undoable step. Undoing it
+    /// brings back the digits that precision as displayed took, which
+    /// Excel cannot.
+    pub fn set_book_settings(&mut self, settings: BookSettings) {
+        if settings == self.book_settings() || !self.commit() {
+            return;
+        }
+        let step = self.put_settings(settings, &[]);
+        self.revision += 1;
+        self.push_change(Change {
+            settings: Some(step),
+            ..Change::at(self.view())
+        });
+    }
+
+    fn put_settings(
+        &mut self,
+        to: BookSettings,
+        numbers: &[(SheetId, CellRef, CellInput)],
+    ) -> SettingsStep {
+        let was = self.book_settings();
+        self.book.set_reference_style(to.style);
+        self.book.set_date_system(to.dates);
+        let rounded = self.book.set_precision_as_displayed(to.as_displayed);
+        // With the setting off again the numbers go back whole.
+        if was.as_displayed && !to.as_displayed {
+            self.book.apply_inputs(numbers);
+        }
+        SettingsStep {
+            was,
+            numbers: rounded,
+        }
+    }
+
+    pub(super) fn revert_settings(&mut self, step: SettingsStep) -> SettingsStep {
+        self.put_settings(step.was, &step.numbers)
+    }
+
+    /// The number formats of `areas` changed: with precision as displayed
+    /// the numbers there are rounded to them, for the same step to undo.
+    pub(super) fn round_to_formats(&mut self, areas: Vec<CellRange>) -> Option<RoundedStep> {
+        if !self.book.precision_as_displayed() {
+            return None;
+        }
+        let sheet = self.sheet;
+        let numbers = self.book.round_to_formats(sheet, &areas);
+        Some(RoundedStep {
+            sheet,
+            areas,
+            numbers,
+        })
+    }
+
+    /// Puts back what a change of formats rounded, once the formats are
+    /// back.
+    pub(super) fn revert_rounded(&mut self, step: RoundedStep) -> RoundedStep {
+        let numbers = self.book.apply_inputs(&step.numbers);
+        self.book.round_to_formats(step.sheet, &step.areas);
+        RoundedStep { numbers, ..step }
+    }
+
+    // ---- R1C1 --------------------------------------------------------------
+
+    /// Whether formulas and references are shown and typed in R1C1.
+    pub fn is_r1c1(&self) -> bool {
+        self.book.reference_style() == RefStyle::R1C1
+    }
+
+    /// The cell a formula shown or typed now belongs to.
+    pub(super) fn entry_cell(&self) -> CellRef {
+        self.editor.as_ref().map_or(self.active, |e| e.home.1)
+    }
+
+    /// What a cell shows while the sheet shows formulas: its input, as
+    /// the formula bar has it.
+    pub fn formula_in_cell(&self, at: CellRef) -> Option<String> {
+        let input = self.input(at)?;
+        Some(self.shown_input(&input, at).into_owned())
+    }
+
+    /// What writes A1 text in the workbook's reference style, for a
+    /// formula in the cell given.
+    pub(super) fn style_writer(&self) -> fn(&str, CellRef) -> String {
+        if self.is_r1c1() {
+            to_r1c1
+        } else {
+            |text, _| text.to_owned()
+        }
+    }
+
+    /// Formula text in the workbook's reference style, for a formula in
+    /// `at`.
+    pub(super) fn in_style<'a>(&self, formula: &'a str, at: CellRef) -> Cow<'a, str> {
+        if self.is_r1c1() {
+            Cow::Owned(to_r1c1(formula, at))
+        } else {
+            Cow::Borrowed(formula)
+        }
+    }
+
+    /// Text typed in the workbook's reference style, in A1. A1 text is
+    /// understood in either.
+    pub(super) fn typed_in_a1<'a>(&self, typed: &'a str) -> Cow<'a, str> {
+        self.typed_in_a1_at(typed, self.entry_cell())
+    }
+
+    pub(super) fn typed_in_a1_at<'a>(&self, typed: &'a str, at: CellRef) -> Cow<'a, str> {
+        if self.is_r1c1() {
+            Cow::Owned(from_r1c1(typed, at))
+        } else {
+            Cow::Borrowed(typed)
+        }
+    }
+
+    /// The formula being typed, without its `=`, as it reads in A1.
+    pub(super) fn typed_a1(&self, typed: &str) -> Option<A1Text> {
+        self.is_r1c1().then(|| A1Text::of(typed, self.entry_cell()))
+    }
+
+    /// A column's heading: its letters, or its number in R1C1.
+    pub fn column_heading(&self, col: u32) -> String {
+        if self.is_r1c1() {
+            (col + 1).to_string()
+        } else {
+            zcel_core::column_name(col)
+        }
+    }
+
+    /// A cell by name: `B2`, or `R2C2`.
+    pub fn cell_name(&self, at: CellRef) -> String {
+        if self.is_r1c1() {
+            format!("R{}C{}", at.row + 1, at.col + 1)
+        } else {
+            at.to_string()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zcel_core::formula::FormulaLocale;
+    use zcel_core::{Book, CellValue, Direction, NumberFormat};
+
+    use super::*;
+
+    fn at(s: &str) -> CellRef {
+        s.parse().unwrap()
+    }
+
+    fn state(cells: &[(&str, &str)]) -> GridState {
+        let mut s = GridState::new(Book::new());
+        s.set_viewport(400., 800.);
+        for (cell, input) in cells {
+            s.set_cell(at(cell), input).unwrap();
+        }
+        s
+    }
+
+    fn number(s: &GridState, cell: &str) -> f64 {
+        match s.value(at(cell)) {
+            Some(CellValue::Number(n)) => *n,
+            other => panic!("{cell}: {other:?}"),
+        }
+    }
+
+    fn r1c1(cells: &[(&str, &str)]) -> GridState {
+        let mut s = state(cells);
+        s.set_book_settings(BookSettings {
+            style: RefStyle::R1C1,
+            ..s.book_settings()
+        });
+        s
+    }
+
+    #[test]
+    fn the_settings_are_one_step_and_undo_brings_the_digits_back() {
+        let mut s = state(&[("A1", "1.26"), ("A2", "=A1*2")]);
+        s.select(at("A1"), false);
+        s.set_number_format(NumberFormat::new("0.0"));
+        let (steps, was) = (s.undo_len(), s.book_settings());
+        let new = BookSettings {
+            as_displayed: true,
+            style: RefStyle::R1C1,
+            dates: DateSystem::From1904,
+        };
+        s.set_book_settings(new);
+        assert_eq!(s.undo_len(), steps + 1);
+        for _ in 0..2 {
+            assert_eq!(s.book_settings(), new);
+            assert_eq!((number(&s, "A1"), number(&s, "A2")), (1.3, 2.6));
+            s.undo();
+            assert_eq!(s.book_settings(), was);
+            assert_eq!((number(&s, "A1"), number(&s, "A2")), (1.26, 2.52));
+            s.redo();
+        }
+        // Turned off again they stay rounded, as in Excel.
+        s.set_book_settings(BookSettings {
+            as_displayed: false,
+            ..new
+        });
+        assert_eq!(number(&s, "A1"), 1.3);
+        let steps = s.undo_len();
+        s.set_book_settings(s.book_settings());
+        assert_eq!(s.undo_len(), steps, "nothing changed");
+    }
+
+    #[test]
+    fn with_precision_as_displayed_a_new_format_rounds_at_once() {
+        let mut s = state(&[("A1", "1.26"), ("A2", "=A1*2")]);
+        s.set_book_settings(BookSettings {
+            as_displayed: true,
+            ..s.book_settings()
+        });
+        s.select(at("A1"), false);
+        s.set_number_format(NumberFormat::new("0.0"));
+        for _ in 0..2 {
+            assert_eq!((number(&s, "A1"), number(&s, "A2")), (1.3, 2.6));
+            s.undo();
+            assert_eq!((number(&s, "A1"), number(&s, "A2")), (1.26, 2.52));
+            s.redo();
+        }
+        // More decimals bring nothing back.
+        s.set_number_format(NumberFormat::new("0.00"));
+        assert_eq!(number(&s, "A1"), 1.3);
+        // A formula's own format rounds its result, there and back.
+        s.select(at("A2"), false);
+        s.set_number_format(NumberFormat::new("0"));
+        assert_eq!(number(&s, "A2"), 3.);
+        s.undo();
+        assert_eq!(number(&s, "A2"), 2.6);
+    }
+
+    #[test]
+    fn formulas_are_shown_edited_and_typed_in_r1c1() {
+        let mut s = r1c1(&[("A1", "4"), ("B2", "=A1*2+$A$1")]);
+        s.select(at("B2"), false);
+        assert_eq!(s.formula_text(), "=R[-1]C[-1]*2+R1C1");
+        s.begin_edit();
+        assert_eq!(s.editor().unwrap().buffer.text(), "=R[-1]C[-1]*2+R1C1");
+        s.edit_text(|b| b.insert("+rc1"));
+        assert!(s.commit());
+        assert_eq!(s.input(at("B2")).as_deref(), Some("=A1*2+$A$1+$A2"));
+        // Unchanged it is no change.
+        let steps = s.undo_len();
+        s.begin_edit();
+        assert!(s.commit());
+        assert_eq!(s.undo_len(), steps);
+        // Text that looks like a reference is text.
+        s.select(at("C1"), false);
+        s.type_text("R1C1");
+        assert!(s.commit());
+        assert_eq!(s.input(at("C1")).as_deref(), Some("R1C1"));
+    }
+
+    #[test]
+    fn pointing_writes_r1c1_and_the_references_are_found() {
+        let mut s = r1c1(&[]);
+        s.select(at("C3"), false);
+        s.type_text("=SUM(");
+        s.arrow(Direction::Up, false);
+        s.arrow(Direction::Left, true);
+        let text = |s: &GridState| s.editor().unwrap().buffer.text().to_owned();
+        assert_eq!(text(&s), "=SUM(R[-1]C[-1]:R[-1]C");
+        s.type_text(",");
+        s.click(at("A1"), false);
+        s.drag_to(at("A2"));
+        assert_eq!(text(&s), "=SUM(R[-1]C[-1]:R[-1]C,R[-2]C[-2]:R[-1]C[-2]");
+        let found = s.reference_highlights();
+        let found: Vec<_> = found
+            .iter()
+            .map(|h| {
+                (
+                    &text(&s)[h.span.clone()] == "R[-1]C[-1]:R[-1]C",
+                    h.range.to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [(true, "B2:C2".to_owned()), (false, "A1:A2".to_owned())]
+        );
+        s.type_text(")");
+        assert!(s.commit());
+        assert_eq!(s.input(at("C3")).as_deref(), Some("=SUM(B2:C2,A1:A2)"));
+    }
+
+    #[test]
+    fn autosum_proposes_in_r1c1() {
+        let mut s = r1c1(&[("B1", "1"), ("B2", "2")]);
+        s.select(at("B3"), false);
+        s.auto_sum(zcel_core::autosum::AutoSumFunction::Sum)
+            .unwrap();
+        let e = s.editor().unwrap();
+        assert_eq!(e.buffer.text(), "=SUM(R[-2]C:R[-1]C)");
+        assert_eq!(
+            &e.buffer.text()[e.buffer.selection().unwrap()],
+            "R[-2]C:R[-1]C"
+        );
+        // Pointing elsewhere takes its place.
+        s.click(at("A1"), false);
+        assert_eq!(s.editor().unwrap().buffer.text(), "=SUM(R[-2]C[-1])");
+        assert!(s.commit());
+        assert_eq!(
+            s.formula_in_cell(at("B3")).as_deref(),
+            Some("=SUM(R[-2]C[-1])")
+        );
+    }
+
+    #[test]
+    fn f4_goes_round_the_four_kinds_of_reference() {
+        let mut s = r1c1(&[]);
+        s.select(at("C3"), false);
+        s.type_text("=RC[-1]*2+R1C1");
+        s.edit_text(|b| b.move_to(3, false));
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            s.toggle_absolute();
+            seen.push(s.editor().unwrap().buffer.text().to_owned());
+        }
+        let expected = ["=R3C2", "=R3C[-1]", "=RC2", "=RC[-1]"].map(|r| format!("{r}*2+R1C1"));
+        assert_eq!(seen, expected);
+    }
+
+    #[test]
+    fn the_formula_language_and_r1c1_go_together() {
+        let mut s = r1c1(&[("A1", "4")]);
+        for locale in FormulaLocale::ALL {
+            s.set_formula_locale(locale);
+            s.select(at("B2"), false);
+            let formula = "=SUM(A1,1.5,$A:$A)+IF(A1>1,\"R1C1\",2:2)";
+            s.set_cell(at("B2"), formula).unwrap();
+            let shown = s.formula_text().into_owned();
+            assert!(shown.contains("R[-1]C[-1]"), "{locale:?}: {shown}");
+            assert_eq!(
+                s.typed_input(&shown, at("B2")),
+                formula,
+                "{locale:?}: {shown}"
+            );
+            s.begin_edit();
+            let ranges: Vec<_> = s.reference_highlights().iter().map(|h| h.range).collect();
+            assert_eq!(ranges.len(), 4, "{locale:?}: {shown}");
+            s.cancel();
+        }
+    }
+
+    #[test]
+    fn the_name_box_shows_and_takes_r1c1() {
+        let mut s = r1c1(&[]);
+        s.select(at("B2"), false);
+        assert_eq!(s.name_box_text(), "R2C2");
+        s.name_box_enter("R3C4:R5C6").unwrap();
+        assert_eq!(s.selection().to_string(), "D3:F5");
+        assert_eq!(s.name_box_text(), "R3C4:R5C6");
+        s.go_to_reference("C2").unwrap();
+        assert_eq!(s.selection().to_string(), "B:B");
+        assert_eq!(s.name_box_text(), "C2");
+        assert_eq!(s.column_heading(27), "28");
+    }
+
+    #[test]
+    fn a_call_from_insert_function_goes_in_in_r1c1() {
+        let mut s = r1c1(&[]);
+        s.select(at("B2"), false);
+        assert!(s.begin_function_entry());
+        s.edit_text(|b| b.insert("RC[1]+"));
+        let place = s.insert_call("SUM").unwrap();
+        s.write_call(&place, &["A1:A3".to_owned()]);
+        assert_eq!(
+            s.editor().unwrap().buffer.text(),
+            "=RC[1]+SUM(R[-1]C[-1]:R[1]C[-1])"
+        );
+        let (_, args) = s.call_in_entry(true).unwrap();
+        assert_eq!(args, ["A1:A3"]);
+    }
+}

@@ -6,8 +6,6 @@
 //! does to the book is in `state/` (`styling.rs`, `sizes.rs`, `notes.rs`,
 //! `print.rs`).
 
-use std::borrow::Cow;
-
 use gpui::{
     Action, Context, Div, MenuItem, MouseButton, MouseDownEvent, SharedString, Stateful, Window,
     actions, div, prelude::*,
@@ -345,7 +343,7 @@ impl Workbook {
             this.update(cx, |s| {
                 s.fit_selected_cols(|s, at| {
                     let text = if s.show_formulas() {
-                        s.input(at).map(Cow::into_owned)
+                        s.formula_in_cell(at)
                     } else {
                         s.display(at)
                     }?;

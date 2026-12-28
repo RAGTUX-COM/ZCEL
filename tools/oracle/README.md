@@ -428,6 +428,9 @@ zcel's; **check-adjustments** has Excel read back what zcel wrote.
 in B the same after Excel formatted, typed into or replaced some of
 their characters through `Characters(start, length)`, and prints each
 B's runs as Excel reads them.
+**make-book-settings** writes `settings.xlsx`, `.xlsb`, `.xls` and `.ods`
+in `crates/zcel_io/tests/fixtures/settings`: a workbook with precision as
+displayed, the R1C1 style and 1904 dates, for `tests/book_settings.rs`.
 **protection-keys** opens it in a visible Excel and types
 at it, reporting where each key moves the active cell and when Excel asks
 for a range's password; `-File` and `-Shift 2` run it on zcel's

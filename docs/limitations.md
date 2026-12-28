@@ -494,16 +494,21 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   in its box, not cells picked on the sheet while it is open, and at
   most 1,000 cells at once. Adding and deleting a watch are steps to
   undo, which they are not in Excel.
-- **Precision as displayed** is in the engine only: no option turns
-  it on and a file's setting is not read. A number already in a cell
-  is not rounded again when the cell's format changes, until it is
-  typed or calculated again; Excel rounds it at once and for good. A formula typed into a General cell
-  takes its format from the cells it reads by zcel's rules, which are
+- **Precision as displayed.** Excel cannot undo it; zcel can, until the
+  workbook is closed. Formats pasted or painted onto a number do not round
+  it until it is typed again, which was seen in Excel for a paste. A
+  formula typed into a General cell takes its format from the cells it reads by zcel's rules, which are
   not all of Excel's, so its rounding can differ from Excel's there.
-- **R1C1 reference style** is in the engine only: no option turns it
-  on, a file's `refMode` is not read, and column headers are letters.
-  In R1C1 text a LAMBDA or LET name called `r` or `c` reads as the
-  formula's row or column.
+- **R1C1 reference style** is each workbook's own. Excel has one style for
+  all that are open, the first one's, and writes it into every file it
+  saves. The formula bar, the cells, the name box, Go To, the Name Manager
+  and the headings, printed ones too, are in R1C1; the other dialogs
+  (Function Arguments, conditional formats, validation, tracing, what-if)
+  and the names of columns in Sort and Filter are in A1. An A1 reference
+  typed in R1C1 is understood, which Excel takes for a name. The letters
+  are R and C in every formula language, where a German Excel has Z and S.
+  An .ods file has no place for the style. In R1C1 text a LAMBDA or LET
+  name called `r` or `c` reads as the formula's row or column.
 - **Trace arrows** go when a formula, a name or the rows and columns
   change, all of them at once. The list a double-click on an arrow
   from or to another sheet opens names the sheet without the workbook

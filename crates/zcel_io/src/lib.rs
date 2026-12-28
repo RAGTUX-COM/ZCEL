@@ -1463,6 +1463,8 @@ fn read_package_in(
     book.apply_inputs(&later);
     kept_count += book.keep_declined(results);
     report.kept_formulas(kept_count);
+    let (as_displayed, style) = names::read_precision_and_style(&archive);
+    book.set_reference_style(style);
     // After the cells, so a manual-calculation file still computes once.
     if let Some(settings) = names::read_calc_settings(&archive) {
         book.set_calc_settings(settings);
@@ -1757,6 +1759,10 @@ fn read_package_in(
             }
         }
         None => report.unreadable("conditional formatting"),
+    }
+    // Once the cells have their formats, which it rounds the formulas to.
+    if as_displayed {
+        book.read_precision_as_displayed();
     }
     let links = book.external_books().iter();
     let read_links = links.filter(|b| !b.path.is_empty()).count();
@@ -2133,7 +2139,7 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         })
         .collect();
     let bytes = package::with_name_details(&bytes, &details)?;
-    let bytes = package::with_calc_settings(&bytes, book.calc_settings())?;
+    let bytes = package::with_calc_settings(&bytes, book)?;
     // The writer has no hyperlinks for cells that hold a number or a
     // formula, nor for ranges, so they are all written into the package.
     let links: Vec<&[(zcel_core::CellRange, zcel_core::Hyperlink)]> = book
