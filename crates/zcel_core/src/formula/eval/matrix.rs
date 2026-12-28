@@ -323,12 +323,12 @@ impl Eval<'_> {
         match name {
             "MMULT" => {
                 let (a, b) = (self.matrix_of(&args[0])?, self.matrix_of(&args[1])?);
-                works(a.rows * a.cols * b.cols / 2)?;
+                works(a.rows * a.cols * b.cols / 4)?;
                 a.multiply(&b).ok_or(CellError::Value)?.into_value()
             }
             "MDETERM" => {
                 let m = self.matrix_of(&args[0])?;
-                works(m.rows * m.rows * m.cols)?;
+                works(m.rows * m.rows * m.cols / 3)?;
                 Ok(Value::number(m.determinant().ok_or(CellError::Value)?))
             }
             "MINVERSE" => {
@@ -336,7 +336,7 @@ impl Eval<'_> {
                 if m.rows != m.cols {
                     return Err(CellError::Value);
                 }
-                works(3 * m.rows * m.rows * m.rows)?;
+                works(m.rows * m.rows * m.rows / 3)?;
                 m.solve(&Matrix::identity(m.rows))
                     .ok_or(CellError::Num)?
                     .into_value()
@@ -539,7 +539,7 @@ impl Eval<'_> {
         let columns: Vec<Vec<f64>> = (0..vars)
             .map(|v| (0..n).map(|i| xs.get(i, v)).collect())
             .collect();
-        works(2 * n * vars * vars + vars * vars * vars)?;
+        works((2 * n * vars * vars + vars * vars * vars) / 3)?;
         let fit = least_squares(&columns, &ys, with_const);
         let coefficient = |v: usize| {
             if v < vars {

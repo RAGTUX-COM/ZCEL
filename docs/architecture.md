@@ -333,8 +333,9 @@ A deferred formula is *parked*: it waits for one of the cells it reads
 that is not done, and when that is done looks for another
 (`Book::waits_for`), which `Unsettled` finds by column and row. The same is
 done for every formula once the edges of a pass number more than
-`MOST_EDGES`: the edges of n running totals (`SUM(A$1:A9)`) are n² / 2. Spills that grow, shrink or are
-unblocked feed another pass, up to eight rounds.
+`MOST_EDGES`: the edges of n running totals (`SUM(A$1:A9)`) are n² / 2.
+Spills that grow, shrink or are unblocked feed another pass, up to eight
+rounds.
 
 ### What a calculation may cost
 

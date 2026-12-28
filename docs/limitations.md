@@ -379,8 +379,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   more than a gigabyte, is `#NUM!`. All the formulas of one calculation
   have some four times that together, and past it each still has enough to
   read every cell of the workbook once. So a search of a million values
-  among a million others in an array (`XLOOKUP(SEQUENCE(1000000),...)`),
-  which Excel answers, is `#NUM!`; the same search in cells is not. Also
+  among a million others in an array (`XLOOKUP(SEQUENCE(1000000),...)`)
+  is `#NUM!`; the same search in cells is not. Also
   `#NUM!` are a LAMBDA that calls itself more than 200 deep (Excel goes to
   some thousands), names that use one another more than 2,048 deep, 1,000
   LAMBDAs that hold one another, and text past a gigabyte in one
