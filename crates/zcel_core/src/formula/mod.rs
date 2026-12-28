@@ -23,6 +23,8 @@ pub use editing::{
     CallContext, RefSpan, call_context, function_names, name_prefix_at, reference_spans, signature,
     toggle_absolute,
 };
+#[cfg(test)]
+pub(crate) use eval::METER_SLICE;
 
 pub use arguments::{ArgumentKind, CallText, call_text, call_to_edit};
 pub use catalog::{Category, FunctionInfo, function_info, functions};

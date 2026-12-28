@@ -7,6 +7,7 @@ mod address;
 pub mod autocorrect;
 pub mod autosum;
 mod book;
+mod calc_run;
 pub mod chart;
 pub mod checkbox;
 pub mod conditional;
@@ -90,6 +91,7 @@ pub use book::CHART_SHEET_SIZE;
 pub use book::FileResult;
 pub use book::StoredValue;
 pub use book::ThemeSnapshot;
+pub use book::calc_threads;
 pub use book::marked_decorative;
 pub use book::picture_place;
 pub use book::{AccessIssue, AccessPlace, AccessRule, contrast, readable_colors};
@@ -143,6 +145,7 @@ pub use book::{
 };
 pub use book::{SpecialCells, SpecialValues};
 pub use book::{Subtotal, SubtotalError, SubtotalFunction};
+pub use calc_run::CalcRun;
 pub use conditional::{
     BarAxis, BarDirection, BarLook, Comparison, ConditionalLook, ConditionalRule, DataBar,
     IconLook, IconSet, IconStyle, IconThreshold, KeptFormat, Rule, ScalePoint, TextMatch,

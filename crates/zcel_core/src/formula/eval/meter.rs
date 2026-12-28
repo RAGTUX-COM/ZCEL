@@ -11,6 +11,8 @@
 
 use std::cell::Cell;
 
+use crate::calc_run;
+
 /// The most a formula may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Room {
@@ -68,9 +70,24 @@ const LITTLE_STACK: usize = 256 << 10;
 /// Steps for each part of a formula worked out.
 const PART: u64 = 32;
 
+/// The steps after which a formula of a calculation that can be stopped
+/// asks whether it was: about a millisecond's.
+const SLICE: u64 = 1 << 19;
+
+fn slice() -> u64 {
+    #[cfg(test)]
+    if let Some(steps) = tests::SLICE.get() {
+        return steps;
+    }
+    SLICE
+}
+
 struct Meter {
     open: Cell<bool>,
+    /// Steps to take before the next look at whether to stop.
     left: Cell<u64>,
+    /// Those after them.
+    rest: Cell<u64>,
     held: Cell<u64>,
     most_held: Cell<u64>,
     out: Cell<bool>,
@@ -87,6 +104,7 @@ thread_local! {
         Meter {
             open: Cell::new(false),
             left: Cell::new(u64::MAX),
+            rest: Cell::new(0),
             held: Cell::new(0),
             most_held: Cell::new(u64::MAX),
             out: Cell::new(false),
@@ -121,7 +139,9 @@ pub(crate) fn within<T: Send>(room: Room, work: impl Fn() -> T + Sync) -> (T, Sp
     }
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new().stack_size(STACK);
-        let again = thread.spawn_scoped(scope, || with_stack(|| run(room, &work)));
+        let of = calc_run::current();
+        let again = || calc_run::within(of, || with_stack(|| run(room, &work)));
+        let again = thread.spawn_scoped(scope, again);
         // Without a thread to be had it stays the error it is.
         let Ok(again) = again else {
             return (done, spent);
@@ -144,21 +164,27 @@ fn run<T>(room: Room, work: &impl Fn() -> T) -> (T, Spent, bool) {
                 m.open.set(false);
                 m.out.set(false);
                 m.left.set(u64::MAX);
+                m.rest.set(0);
                 m.most_held.set(u64::MAX);
             });
         }
     }
     let nested = METER.with(|m| m.open.get());
     if nested {
-        let before = METER.with(|m| m.left.get());
+        let before = steps_left();
         let done = work();
-        let (left, out) = METER.with(|m| (m.left.get(), m.out.get()));
+        let (left, out) = (steps_left(), is_out());
         let steps = before - left;
         return (done, Spent { steps, out }, false);
     }
     METER.with(|m| {
         m.open.set(true);
-        m.left.set(room.steps);
+        let now = match calc_run::is_watched() {
+            true => room.steps.min(slice()),
+            false => room.steps,
+        };
+        m.left.set(now);
+        m.rest.set(room.steps - now);
         m.held.set(0);
         m.most_held.set(room.bytes);
         m.out.set(false);
@@ -168,7 +194,7 @@ fn run<T>(room: Room, work: &impl Fn() -> T) -> (T, Spent, bool) {
     let close = Close;
     let done = work();
     let spent = METER.with(|m| Spent {
-        steps: room.steps - m.left.get(),
+        steps: room.steps - (m.left.get() + m.rest.get()),
         out: m.out.get(),
     });
     drop(close);
@@ -178,12 +204,37 @@ fn run<T>(room: Room, work: &impl Fn() -> T) -> (T, Spent, bool) {
 fn take(m: &Meter, steps: u64) -> bool {
     match m.left.get().checked_sub(steps) {
         Some(left) => m.left.set(left),
-        None => {
-            m.left.set(0);
-            m.out.set(m.open.get());
-        }
+        None => take_more(m, steps),
     }
     !m.out.get()
+}
+
+/// Takes `steps` where that is more than are left of a slice.
+#[cold]
+fn take_more(m: &Meter, steps: u64) {
+    let rest = m.rest.get();
+    let left = (m.left.get() + rest).checked_sub(steps);
+    if left.is_none() || calc_run::stopped() {
+        m.out.set(m.open.get());
+    }
+    let left = left.unwrap_or(0);
+    let now = match rest {
+        0 => left,
+        _ => left.min(slice()),
+    };
+    m.left.set(now);
+    m.rest.set(left - now);
+}
+
+/// For work that was counted all at once and takes long: whether to go on
+/// with it. When not, nothing it gives is used.
+pub(super) fn goes_on() -> bool {
+    METER.with(|m| {
+        if m.open.get() && calc_run::stopped() {
+            m.out.set(true);
+        }
+        !m.out.get()
+    })
 }
 
 /// Counts `steps`; `false` when the formula's room is used up, and
@@ -209,7 +260,7 @@ pub(super) fn part() -> bool {
 
 /// The steps the formula has left.
 pub(super) fn steps_left() -> u64 {
-    METER.with(|m| m.left.get())
+    METER.with(|m| m.left.get() + m.rest.get())
 }
 
 /// Whether the formula's room is used up.
@@ -220,7 +271,7 @@ pub(crate) fn is_out() -> bool {
 /// Whether `steps` more could be taken, which are then counted as they
 /// are. When not, the formula ends.
 pub(super) fn affords(steps: u64) -> bool {
-    METER.with(|m| m.left.get() >= steps || take(m, steps))
+    METER.with(|m| m.left.get() >= steps || steps_left() >= steps || take(m, steps))
 }
 
 /// Whether `bytes` more may be held at once. When not, the formula ends.
@@ -267,5 +318,35 @@ impl Drop for Held {
 impl PartialEq for Held {
     fn eq(&self, _: &Self) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    thread_local! {
+        /// In place of the usual slice, for formulas of this test thread.
+        pub(crate) static SLICE: Cell<Option<u64>> = const { Cell::new(None) };
+    }
+
+    #[test]
+    fn a_formula_that_may_be_stopped_has_the_room_of_any_other() {
+        let room = Room {
+            steps: 10_000,
+            ..Room::default()
+        };
+        let work = |each: u64| move || (0..100).take_while(|_| spend(each)).count();
+        SLICE.set(Some(64));
+        for each in [0, 1, 7, 64, 99, 100, 101, 5000, 20_000] {
+            let alone = within(room, work(each));
+            let watched = calc_run::CalcRun::new().watch(|| within(room, work(each)));
+            assert_eq!(alone, watched, "{each}");
+        }
+        let run = calc_run::CalcRun::asked(3);
+        let (count, spent) = run.watch(|| within(room, work(10)));
+        SLICE.set(None);
+        assert!(spent.out);
+        assert_eq!(count, 20);
     }
 }

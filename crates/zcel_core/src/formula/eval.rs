@@ -55,6 +55,9 @@ pub(crate) use equal_counts::EqualCounts;
 pub(crate) use ets::Laid;
 pub use index::LookupCache;
 pub(crate) use list_criteria::{ListCriteria, list_headings};
+use meter::goes_on;
+#[cfg(test)]
+pub(crate) use meter::tests::SLICE as METER_SLICE;
 pub(crate) use meter::{Room, STACK, Spent, is_out, spend, with_stack, within};
 pub use pivot::{
     PivotBody, pivot_data_at, pivot_data_formula, pivot_data_place, pivot_data_place_by_names,

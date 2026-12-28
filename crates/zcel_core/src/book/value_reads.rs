@@ -22,6 +22,7 @@ use super::calc::source_cycles;
 use super::deps::{FastMap, FastSet};
 use super::spill::intersection;
 use super::{Addr, Book};
+use crate::calc_run::stopped;
 use crate::formula::{self, CellSource, Expr, Watch};
 use crate::{CellRange, CellRef, CellValue, ExternalSheet, ExternalTarget, SheetId};
 
@@ -371,7 +372,8 @@ impl Book {
     /// and returns the cells that are done, some of which may be from
     /// elsewhere among the `unsettled`. Those that turn out to use one
     /// another's values in a circle show 0 and are listed as circular
-    /// references, or are iterated when the settings say so.
+    /// references, or are iterated when the settings say so. Stopped, it
+    /// returns those that are done by then.
     pub(super) fn settle(
         &mut self,
         cycle: &[Addr],
@@ -388,6 +390,9 @@ impl Book {
         let mut settled = Vec::new();
         loop {
             while let Some(cell) = queue.pop_front() {
+                if stopped() {
+                    return settled;
+                }
                 let met = if self.is_table_only(cell) {
                     // A data table has no formula to run: it waits for all
                     // that feed it.
@@ -398,14 +403,17 @@ impl Book {
                         .copied()
                         .collect();
                     feeders.sort_unstable();
-                    if feeders.is_empty() {
-                        self.compute_data_table_when_due(cell);
+                    if feeders.is_empty() && !self.compute_data_table_when_due(cell) {
+                        return settled;
                     }
                     feeders
                 } else {
                     let watched = self.watch(cell, |sheet, range, most| {
                         unsettled.within(sheet, range, most)
                     });
+                    if watched.as_ref().is_some_and(|(r, _)| r.unfinished) && stopped() {
+                        return settled;
+                    }
                     match watched {
                         Some((mut result, met)) if met.is_empty() => {
                             self.record(cell, &mut result);
@@ -446,11 +454,15 @@ impl Book {
                 .collect();
             let through = if !tables.is_empty() {
                 for &cell in &tables {
-                    self.compute_data_table_when_due(cell);
+                    if !self.compute_data_table_when_due(cell) {
+                        return settled;
+                    }
                 }
                 tables
             } else if self.settings.iterative {
-                self.iterate_cycle(&stuck);
+                if !self.iterate_cycle(&stuck) {
+                    return settled;
+                }
                 stuck
             } else {
                 let circular: Vec<Addr> = source_cycles(&waiting, &readers)
