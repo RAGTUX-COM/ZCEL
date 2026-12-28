@@ -1059,6 +1059,25 @@ ordinary code changes meet the optimised build before a tag.
   without a filter button.
 - Custom views keep whether outline symbols show, and the printer's own
   settings.
+- Formulas in older files show `@` only where Excel shows it: no longer in
+  every INDEX with MATCH and every ROW() and COLUMN(). They are saved as
+  the file had them; one `@` inside what another stands before was written
+  so that Excel could not read it, and an array formula entered with
+  Ctrl+Shift+Enter that calls a new function such as SEQUENCE became one
+  that spills.
+- A formula a file shows as a plain number stays one: DATE and TODAY in a
+  cell of the General format were shown, and saved, as a date.
+- A LAMBDA whose parameter has a function's name, such as `n`, is saved so
+  that Excel reads it.
+- The height of rows nobody set and the width of columns that only have a
+  format are saved as the file had them, no longer rounded or replaced. The
+  column with the + of a collapsed group no longer disappears in Excel.
+- On a copied sheet, and after a table's column is renamed, an array
+  formula that reads a table stays entered over its cells.
+- Merging cells and filling across sheets keep what is formatted within a
+  text, and all digits of a number.
+- Document properties cut off in the middle of a text are left as they are,
+  as other damaged ones, instead of being made anew from the rest.
 - Row heights fitted to their contents were saved as if set by hand, so
   Excel no longer fitted them, and heights and column widths were rounded
   to whole pixels. Both are saved as they are.

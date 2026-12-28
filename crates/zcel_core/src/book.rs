@@ -620,6 +620,8 @@ struct Grid {
     /// The width of the columns without one of their own, when the sheet
     /// sets it (see [`Book::default_col_width`]).
     default_col_width: DefaultColWidth,
+    /// The width the sheet's file gives columns nobody set one for.
+    plain_col_width: Option<f32>,
     /// Rows that take no space on screen: filtered out, or hidden by
     /// someone or a file (see `hidden.rs`).
     hidden_rows: LineSet,
@@ -1666,6 +1668,15 @@ impl Book {
         formula::with_implicit_intersections(src, &expr, &spans, &many)
     }
 
+    /// The text of [`Self::legacy_formula`] that reads as `src` today, when
+    /// `src` has `@` where the older rules put it and nowhere else: Excel
+    /// writes such a formula to files as it was before dynamic arrays.
+    pub fn as_legacy(&self, sheet: SheetId, src: &str) -> Option<String> {
+        formula::without_implicit(src)
+            .into_iter()
+            .find(|text| self.legacy_formula(sheet, text).as_deref() == Some(src))
+    }
+
     /// The block a formula entered with Ctrl+Shift+Enter fills, when `at`
     /// is that formula's cell or one of the cells its result fills.
     pub fn fixed_array(&self, sheet: SheetId, at: CellRef) -> Option<CellRange> {
@@ -2133,6 +2144,15 @@ impl Book {
         self.grid(sheet)?.cells.get(&at)?.implicit.as_ref()
     }
 
+    /// Leaves out the format that what is in a cell implies: a file says
+    /// what its formulas are shown in, and one it says nothing of is shown
+    /// as General. Typing the formula again implies it anew.
+    pub fn forget_implied_format(&mut self, sheet: SheetId, at: CellRef) {
+        if let Some(cell) = self.grid_mut(sheet).and_then(|g| g.cells.get_mut(&at)) {
+            cell.implicit = None;
+        }
+    }
+
     /// The format applied to a cell, or stored for it, its row or its
     /// column from a file, General included, leaving out the format its
     /// input implies.
@@ -2433,6 +2453,20 @@ impl Book {
 
     /// Sets how wide the sheet's columns without a width of their own
     /// are.
+    /// The width to write for a column that has none of its own, where the
+    /// sheet or its file says one: a file made with another font or on
+    /// another screen has another than zcel's.
+    pub fn plain_col_width(&self, sheet: SheetId) -> Option<f32> {
+        let grid = self.grid(sheet)?;
+        grid.default_col_width.width.or(grid.plain_col_width)
+    }
+
+    pub fn set_plain_col_width(&mut self, sheet: SheetId, width: Option<f32>) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.plain_col_width = width;
+        }
+    }
+
     pub fn set_default_col_width(&mut self, sheet: SheetId, width: DefaultColWidth) {
         if let Some(grid) = self.grid_mut(sheet) {
             grid.default_col_width = width;

@@ -1487,8 +1487,12 @@ fn read_package_in(
         }
         archive.check()?;
     }
+    let typed = later.len();
     later.extend(formulas);
     book.apply_inputs(&later);
+    for (sheet, at, _) in &later[typed..] {
+        book.forget_implied_format(*sheet, *at);
+    }
     for (sheet, at, quoted) in marked {
         book.set_quoted(sheet, at, quoted);
     }
@@ -1675,6 +1679,7 @@ fn read_package_in(
                         .filter(|_| layout.custom_default_height),
                 );
                 book.set_default_col_width(sheet, layout.default_col_width);
+                book.set_plain_col_width(sheet, layout.plain_col_width);
                 book.set_frozen(sheet, layout.frozen);
                 book.set_show_gridlines(sheet, !layout.gridlines_hidden);
                 book.set_show_formulas(sheet, layout.show_formulas);
@@ -2019,9 +2024,10 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
         if let Some(marks) = outline::Collapsed::of(book, sheet) {
             collapsed_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), marks));
         }
-        if let Some(sizes) = line_sizes::LineSizes::of(book, sheet) {
-            sized_sheets.push((format!("xl/worksheets/sheet{}.xml", index + 1), sizes));
-        }
+        sized_sheets.push((
+            format!("xl/worksheets/sheet{}.xml", index + 1),
+            line_sizes::LineSizes::of(book, sheet),
+        ));
         if let Some(first) = hidden_rest(book, sheet) {
             hidden_rests.push((format!("xl/worksheets/sheet{}.xml", index + 1), first));
         }
@@ -2301,11 +2307,11 @@ fn write_xlsx(book: &Book, keep_notes: &[bool]) -> Result<(Vec<u8>, styles::Mark
             .iter()
             .find(|(s, _)| s == name)
             .map(|(_, r)| *r);
-        let short = name
-            .starts_with("xl/worksheets/")
-            .then(|| numbers::shorten(xml))
-            .flatten();
-        let numbered = short.is_some();
+        let is_sheet = name.starts_with("xl/worksheets/");
+        let settled = is_sheet.then(|| arrays::settled(xml)).flatten();
+        let xml = settled.as_deref().unwrap_or(xml);
+        let short = is_sheet.then(|| numbers::shorten(xml)).flatten();
+        let numbered = short.is_some() || settled.is_some();
         let xml = short.as_deref().unwrap_or(xml);
         let xml = match runs {
             Some(runs) => shared_formulas::with_shared_formulas(xml, runs),
@@ -2986,13 +2992,15 @@ mod tests {
             .read_to_string(&mut xml)
             .unwrap();
         assert!(xml.contains(r#"<f t="shared" ref="B1:B20" si="0">A1*Rate</f>"#));
-        // LET is marked as a dynamic array formula, which is not shared.
-        assert!(xml.contains(r#"<f t="array" ref="C2">_xlfn.LET("#));
+        assert!(xml.contains(r#"<f t="shared" ref="C1:C20" si="1">_xlfn.LET("#));
         // Excel refuses a shared formula naming sheets.
         assert!(xml.contains("<f>SUM(Sheet1:Other!A2)</f>"));
-        assert!(xml.contains(r#"<f t="shared" ref="F22:I22" si="1">A22+A$1</f>"#));
-        assert!(xml.contains(r#"<f t="shared" ref="F24:I27" si="2">$A24*A$1</f>"#));
-        assert_eq!(xml.matches(r#"<f t="shared" si="#).count(), 19 + 3 + 15);
+        assert!(xml.contains(r#"<f t="shared" ref="F22:I22" si="2">A22+A$1</f>"#));
+        assert!(xml.contains(r#"<f t="shared" ref="F24:I27" si="3">$A24*A$1</f>"#));
+        assert_eq!(
+            xml.matches(r#"<f t="shared" si="#).count(),
+            19 + 19 + 3 + 15
+        );
 
         let loaded = load(&path).unwrap().book;
         let s = loaded.first_sheet();

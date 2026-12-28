@@ -6115,6 +6115,18 @@ found") come back from zcel's save with nothing dropped, and
   (`dateGroupItem`, checked against Excel with `make-date-filters.ps1`),
   the sorts filters, tables and sheets remember, hidden filter buttons,
   empty texts, and the own file's name in consolidation PivotTables.
+  A review the same day: the apostrophe is now the cell's own and never
+  made up, filters and sorts by icons of Excel 2010 are written so that
+  Excel opens them (`make-icon-filters.ps1`), `@` is shown where Excel
+  shows it (330 formulas asked of Excel, in `formula/legacy.rs`) and
+  formulas go back as they were (`tests/formulas_kept.rs`), default heights
+  and widths are the file's, and `nothing_lost.rs` also saves after a sort
+  and a rename. `open-check.ps1` no longer takes a busy Excel for a
+  repaired file.
+  Left: `styles.xml` is only compared through what zcel reads of it: a
+  field button's mark (`pivotButton`) and that a built-in style was changed
+  (`customBuiltin`) go. Renaming a table or converting it to a range still
+  turns array formulas entered over cells that read it into spilling ones.
   Left: PivotTables, slicers and timelines are not copied with a sheet.
   Excel writes blanks ticked beside dates in a way it then calls damaged;
   zcel writes Excel 2007's form, which it opens.

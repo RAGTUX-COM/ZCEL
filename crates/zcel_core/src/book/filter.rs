@@ -1735,4 +1735,93 @@ mod excel_rules {
         assert_eq!(DynamicKind::Quarter(1).period(today), None);
         assert_eq!(DynamicKind::AboveAverage.period(today), None);
     }
+
+    /// Dates of the 1904 system, times to the second beside one another,
+    /// blanks, dates that are text and Reapply after an edit.
+    #[test]
+    fn groups_of_dates_hold_what_excel_puts_in_them() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        book.set_date_system(crate::DateSystem::From1904);
+        let at = |r| CellRef::new(r, 0);
+        let half = 0.5;
+        let second = 1. / 86_400.;
+        let day = 43_830.; // 2024-01-01 in the 1904 system.
+        let cells = [
+            "When".to_owned(),
+            day.to_string(),
+            (day + half).to_string(),
+            (day + half + second).to_string(),
+            String::new(),
+            "'2024-01-01".to_owned(),
+            (day + 366.).to_string(),
+        ];
+        for (r, input) in (0..).zip(&cells) {
+            if !input.is_empty() {
+                book.set_input(s, at(r), input).unwrap();
+            }
+        }
+        let format = crate::NumberFormat::new("yyyy-mm-dd hh:mm:ss");
+        for r in [1, 2, 3, 6] {
+            book.set_cell_format(s, at(r), Some(format.clone()));
+        }
+        let range = CellRange::new(at(0), at(6));
+        book.set_auto_filter(s, Some(AutoFilter::new(range)));
+        let list = book.filter_list_in(s, &FilterScope::Sheet, 0);
+        let dates: Vec<_> = list
+            .dates
+            .iter()
+            .map(|(d, _)| (d.year, d.within()))
+            .collect();
+        assert_eq!(
+            dates,
+            [
+                (2025, &[1, 1, 0, 0, 0][..]),
+                (2024, &[1, 1, 0, 0, 0]),
+                (2024, &[1, 1, 12, 0, 0]),
+                (2024, &[1, 1, 12, 0, 1]),
+            ]
+        );
+        assert_eq!(list.values, [("2024-01-01".to_owned(), true)]);
+        assert_eq!(list.blanks, Some(true));
+
+        let hidden =
+            |book: &Book| -> Vec<u32> { (0..=7).filter(|r| book.is_row_hidden(s, *r)).collect() };
+        let by = |within: Vec<u32>, blanks| ColumnFilter {
+            dates: vec![DateGroup::new(2024, within)],
+            blanks,
+            ..ColumnFilter::default()
+        };
+        book.set_column_filter(s, 0, Some(by(vec![1, 1, 12, 0, 1], false)));
+        assert_eq!(hidden(&book), [1, 2, 4, 5, 6]);
+        // A text that looks like a date is in no group.
+        book.set_column_filter(s, 0, Some(by(vec![], true)));
+        assert_eq!(hidden(&book), [5, 6]);
+        book.set_input(s, at(6), &day.to_string()).unwrap();
+        assert_eq!(hidden(&book), [5, 6], "until it is applied again");
+        book.filter_rows(s);
+        assert_eq!(hidden(&book), [5]);
+    }
+
+    /// The menu of a long column opens soon enough. Run it with
+    /// `--release -- --ignored --nocapture` for the time.
+    #[test]
+    #[ignore = "measures"]
+    fn a_long_column_of_dates_is_listed_fast() {
+        let mut book = Book::new();
+        let s = book.first_sheet();
+        let at = |r| CellRef::new(r, 0);
+        let rows = 200_000;
+        let inputs: Vec<_> = (1..=rows)
+            .map(|r| (s, at(r), (40_000. + f64::from(r) / 24.).to_string()))
+            .collect();
+        book.apply(&inputs);
+        let range = CellRange::new(at(0), at(rows));
+        book.set_format(s, range, crate::NumberFormat::new("yyyy-mm-dd hh:mm"));
+        book.set_auto_filter(s, Some(AutoFilter::new(range)));
+        let start = std::time::Instant::now();
+        let list = book.filter_list_in(s, &FilterScope::Sheet, 0);
+        println!("{} dates in {:?}", list.dates.len(), start.elapsed());
+        assert_eq!(list.dates.len(), rows as usize);
+    }
 }

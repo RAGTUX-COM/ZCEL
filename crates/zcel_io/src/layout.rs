@@ -36,6 +36,8 @@ pub struct SheetLayout {
     /// The width of the columns without one of their own
     /// (`defaultColWidth` and `baseColWidth`).
     pub default_col_width: zcel_core::DefaultColWidth,
+    /// The width of a `<col>` nobody set the width of.
+    pub plain_col_width: Option<f32>,
     /// Number format codes of cells that have one other than General.
     pub formats: Vec<(CellRef, String)>,
     /// Zero-based rows marked hidden.
@@ -604,6 +606,10 @@ fn sheet_layout(
                 "col" => {
                     let attrs = attributes(&e);
                     layout.widths.extend(col_widths(&attrs));
+                    if layout.plain_col_width.is_none() && !col_flag(&attrs, "customWidth") {
+                        let width = attrs.get("width").and_then(|w| w.parse::<f32>().ok());
+                        layout.plain_col_width = width.filter(|w| *w > 0. && *w <= 255.);
+                    }
                     layout.hidden_cols.extend(hidden_cols(&attrs));
                     let level = attrs
                         .get("outlineLevel")

@@ -35,6 +35,8 @@ enum Step {
     Delete,
     /// Every sheet is copied.
     Copy,
+    /// Every sheet is sorted by its first column and renamed.
+    Sorted,
 }
 
 const ALWAYS: &[Step] = &[
@@ -43,8 +45,10 @@ const ALWAYS: &[Step] = &[
     Step::Insert,
     Step::Delete,
     Step::Copy,
+    Step::Sorted,
 ];
-const REBUILT: &[Step] = &[Step::Insert, Step::Delete, Step::Copy];
+const REBUILT: &[Step] = &[Step::Insert, Step::Delete, Step::Copy, Step::Sorted];
+const SORTED: &[Step] = &[Step::Sorted];
 const COPY: &[Step] = &[Step::Copy];
 
 /// What goes away in a save and why that is no loss, or where it is said
@@ -153,7 +157,12 @@ const KNOWN: &[(&[Step], &str, &str)] = &[
     (
         REBUILT,
         "xl/charts/chart#.xml",
-        "values cached for a PivotChart (limitations.md)",
+        "values cached for a PivotChart (limitations.md), or a heading sorted among them",
+    ),
+    (
+        SORTED,
+        "tableColumn@totalsRowFunction",
+        "the totals row was sorted along, which no command does",
     ),
     (REBUILT, "@dataDxfId", "Excel puts it back from the cells"),
     (
@@ -198,6 +207,11 @@ const KNOWN: &[(&[Step], &str, &str)] = &[
     ),
     (
         COPY,
+        "customSheetView/pageSetup@id",
+        "the printer's own settings stay behind (limitations.md)",
+    ),
+    (
+        COPY,
         "worksheet/pageSetup",
         "the printer's own settings stay behind (limitations.md)",
     ),
@@ -227,13 +241,21 @@ const KNOWN: &[(&[Step], &str, &str)] = &[
         "the colour of the gridlines (limitations.md)",
     ),
     (COPY, "sheetView@tabSelected", "one sheet is selected"),
-    (COPY, "worksheet/dataConsolidate", "TODO"),
+    (
+        COPY,
+        "worksheet/dataConsolidate",
+        "ranges in other workbooks stay behind (limitations.md)",
+    ),
     (
         COPY,
         "table/tableColumns/tableColumn@queryTableFieldId",
-        "TODO",
+        "a table's query stays behind (limitations.md)",
     ),
-    (COPY, "table/tableColumns/tableColumn@uniqueName", "TODO"),
+    (
+        COPY,
+        "table/tableColumns/tableColumn@uniqueName",
+        "a table's query stays behind (limitations.md)",
+    ),
 ];
 
 fn name(path: &Path) -> String {
@@ -312,6 +334,14 @@ fn take(book: &mut Book, step: Step) {
                 if book.rename_sheet(s, "Another name").is_ok() {
                     book.rename_sheet(s, &was).unwrap();
                 }
+            }
+        }
+        Step::Sorted => {
+            for (n, s) in book.sheet_ids().into_iter().enumerate() {
+                if let Some(used) = book.used_range(s) {
+                    let _ = book.sort(s, used, &[SortKey::descending(used.start.col)]);
+                }
+                let _ = book.rename_sheet(s, &format!("Another name {n}"));
             }
         }
         Step::Copy => {

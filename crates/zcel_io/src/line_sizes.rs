@@ -11,7 +11,7 @@ use crate::package::Tag;
 
 /// A width as Excel writes it: in full when it is a whole number of 256ths
 /// of a character, as Excel's own are.
-fn chars(width: f32) -> String {
+pub(crate) fn chars(width: f32) -> String {
     let exact = f64::from(width);
     if (exact * 256.).fract() == 0. {
         exact.to_string()
@@ -25,22 +25,49 @@ fn chars(width: f32) -> String {
 pub(crate) struct LineSizes {
     rows: BTreeMap<u32, RowHeight>,
     cols: BTreeMap<u32, f32>,
+    /// The height of the other rows, and whether someone set it.
+    row: Option<RowHeight>,
+    /// The width of the other columns, where it is known.
+    col: Option<f32>,
 }
 
 impl LineSizes {
-    /// The sheet's, if it has any of its own.
-    pub(crate) fn of(book: &Book, sheet: SheetId) -> Option<Self> {
-        let sizes = Self {
+    pub(crate) fn of(book: &Book, sheet: SheetId) -> Self {
+        let set = book.custom_default_row_height(sheet);
+        let usual = RowHeight::fitted(book.default_row_height(sheet));
+        Self {
             rows: book.row_heights(sheet).collect(),
             cols: book.col_widths(sheet).collect(),
-        };
-        (sizes != Self::default()).then_some(sizes)
+            row: Some(set.map_or(usual, RowHeight::custom)),
+            col: book.plain_col_width(sheet),
+        }
     }
 
     /// A generated worksheet part with them.
     pub(crate) fn write(&self, xml: &str) -> String {
         let xml = self.write_cols(xml);
-        self.write_rows(&xml)
+        let xml = self.write_rows(&xml);
+        self.write_default(xml)
+    }
+
+    /// The height on `<sheetFormatPr>`, which the writer always writes.
+    fn write_default(&self, xml: String) -> String {
+        let element = self.row.and_then(|height| {
+            let start = xml.find("<sheetFormatPr")?;
+            let end = start + xml[start..].find('>')? + 1;
+            let mut tag = Tag::parse(&xml[start..end])?;
+            tag.set("defaultRowHeight", height.points.to_string());
+            if height.custom {
+                tag.set("customHeight", "1");
+            } else {
+                tag.remove("customHeight");
+            }
+            Some((start..end, tag.to_xml("")))
+        });
+        match element {
+            Some((at, tag)) => format!("{}{tag}{}", &xml[..at.start], &xml[at.end..]),
+            None => xml,
+        }
     }
 
     fn write_cols(&self, xml: &str) -> String {
@@ -74,6 +101,11 @@ impl LineSizes {
                 tag.set("max", (to + 1).to_string());
                 if let Some(width) = width {
                     tag.set("width", chars(*width));
+                    tag.set("customWidth", "1");
+                } else if let Some(width) = self.col
+                    && tag.get("customWidth").is_none()
+                {
+                    tag.set("width", chars(width));
                 }
                 out.push_str(&tag.to_xml(""));
                 from = to + 1;
@@ -164,6 +196,8 @@ mod tests {
             ]
             .into(),
             cols: [(0, 10.074_219), (1, 10.1), (2, 10.1)].into(),
+            row: None,
+            col: None,
         };
         let xml = r#"<cols><col min="1" max="3" width="10.1" customWidth="1"/><col min="5" max="5" width="9.1" hidden="1"/></cols><sheetData><row r="1" spans="1:2" ht="20.25" customHeight="1"><c r="A1"/></row><row r="2"/><row r="4"><c r="A4"/></row></sheetData><x/>"#;
         assert_eq!(
@@ -172,7 +206,7 @@ mod tests {
         );
         let empty = LineSizes {
             rows: [(1, RowHeight::fitted(30.))].into(),
-            cols: BTreeMap::new(),
+            ..LineSizes::default()
         };
         assert_eq!(
             empty.write("<sheetData/>"),

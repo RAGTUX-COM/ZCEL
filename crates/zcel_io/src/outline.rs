@@ -64,12 +64,15 @@ pub(crate) fn write_groups(
 /// done: the rows and columns marked collapsed, zero-based and in order,
 /// and the deepest level on each axis, which the writer leaves out for
 /// rows and columns it holds nothing else about.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Collapsed {
     rows: Vec<u32>,
     cols: Vec<u32>,
     /// The columns whose width was fitted, which the writer cannot say.
     fitted: Vec<u32>,
+    /// The width of a column that has none of its own: Excel takes one
+    /// written without a width to be 0 wide.
+    width: f32,
     row_depth: u8,
     col_depth: u8,
 }
@@ -81,18 +84,27 @@ impl Collapsed {
             rows: book.outline_collapsed(sheet, Axis::Rows).collect(),
             cols: book.outline_collapsed(sheet, Axis::Cols).collect(),
             fitted: book.fitted_cols(sheet).collect(),
+            width: 0.,
             row_depth: book.outline_depth(sheet, Axis::Rows),
             col_depth: book.outline_depth(sheet, Axis::Cols),
         };
-        (marks != Self::default()).then_some(marks)
+        let width = || {
+            // As many digits of seven pixels and the padding, in eights.
+            let digits = book.default_col_width(sheet).base.unwrap_or(8);
+            (digits * 7 + 5).next_multiple_of(8) as f32 / 7.
+        };
+        (marks != Self::default()).then(|| Self {
+            width: book.plain_col_width(sheet).unwrap_or_else(width),
+            ..marks
+        })
     }
 
     /// A generated worksheet part with the marks on its rows and columns
     /// and the depths on its `<sheetFormatPr>`.
     pub(crate) fn write(&self, xml: &str) -> String {
         let xml = with_depths(xml, self.row_depth, self.col_depth);
-        let xml = mark_cols(&xml, &self.cols, "collapsed");
-        let xml = mark_cols(&xml, &self.fitted, "bestFit");
+        let xml = mark_cols(&xml, &self.cols, "collapsed", self.width);
+        let xml = mark_cols(&xml, &self.fitted, "bestFit", self.width);
         if self.rows.is_empty() {
             return xml;
         }
@@ -202,7 +214,7 @@ fn mark_rows(xml: &str, rows: impl Iterator<Item = u32>, mark: &str, hidden: u32
 /// The part with `key="1"` on each of `cols`. A `<col>` covering
 /// more than the column is split, and a column with no `<col>` gets one,
 /// without a width: it keeps the sheet's default.
-fn mark_cols(xml: &str, cols: &[u32], key: &str) -> String {
+fn mark_cols(xml: &str, cols: &[u32], key: &str, width: f32) -> String {
     if cols.is_empty() {
         return xml.to_owned();
     }
@@ -264,6 +276,7 @@ fn mark_cols(xml: &str, cols: &[u32], key: &str) -> String {
                 };
                 marked.set("min", col.to_string());
                 marked.set("max", col.to_string());
+                marked.set("width", crate::line_sizes::chars(width));
                 marked.set(key, "1");
                 elements.insert(at, marked);
             }
@@ -409,19 +422,24 @@ mod tests {
     fn columns_are_marked_splitting_the_spans_they_are_in() {
         let xml = r#"<worksheet><cols><col min="2" max="4" width="9.14" outlineLevel="1"/><col min="8" max="8" width="20" customWidth="1"/></cols><sheetData/></worksheet>"#;
         assert_eq!(
-            mark_cols(xml, &[2, 5, 7, 9], "collapsed"),
+            mark_cols(xml, &[2, 5, 7, 9], "collapsed", 9.5),
             concat!(
                 r#"<worksheet><cols><col min="2" max="2" width="9.14" outlineLevel="1"/>"#,
                 r#"<col min="3" max="3" width="9.14" outlineLevel="1" collapsed="1"/>"#,
                 r#"<col min="4" max="4" width="9.14" outlineLevel="1"/>"#,
-                r#"<col min="6" max="6" collapsed="1"/>"#,
+                r#"<col min="6" max="6" width="9.5" collapsed="1"/>"#,
                 r#"<col min="8" max="8" width="20" customWidth="1" collapsed="1"/>"#,
-                r#"<col min="10" max="10" collapsed="1"/></cols><sheetData/></worksheet>"#
+                r#"<col min="10" max="10" width="9.5" collapsed="1"/></cols><sheetData/></worksheet>"#
             )
         );
         assert_eq!(
-            mark_cols("<worksheet><sheetData/></worksheet>", &[0], "collapsed"),
-            r#"<worksheet><cols><col min="1" max="1" collapsed="1"/></cols><sheetData/></worksheet>"#
+            mark_cols(
+                "<worksheet><sheetData/></worksheet>",
+                &[0],
+                "collapsed",
+                9.5
+            ),
+            r#"<worksheet><cols><col min="1" max="1" width="9.5" collapsed="1"/></cols><sheetData/></worksheet>"#
         );
     }
 

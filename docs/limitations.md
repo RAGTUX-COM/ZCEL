@@ -732,8 +732,11 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   and are linked one by one rather than as a run, at about 320 bytes a
   formula in a filled column rather than 160. Copies whose formula names
   a sheet or a table are written out in full (Excel 365 will not open a
-  shared formula that does), and so are LET and LAMBDA formulas, which
-  zcel writes as dynamic array formulas where Excel writes LET plainly.
+  shared formula that does), and so are formulas that call a LAMBDA in the
+  cell, which are dynamic array formulas.
+- **Functions of the Analysis ToolPak over a range** (`EDATE(A1:A3,1)`,
+  `ISEVEN(A1:A3)`): Excel gives `#VALUE!`; zcel gives a result for each
+  cell, and in a formula of an older file that of the formula's own row.
 - **LINEST of an x that never changes** leaves that variable out as one
   the constant already covers, and gives the errors, F and degrees of
   freedom of the fit without it. Excel gives it a coefficient of 0 too,

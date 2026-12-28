@@ -344,6 +344,47 @@ fn a_copied_sheets_tables_are_saved() {
     }
 }
 
+/// Each attribute of the elements `tag` of a part.
+fn attribute(xml: &str, tag: &str, name: &str) -> Vec<String> {
+    let (open, key) = (format!("<{tag} "), format!(" {name}=\""));
+    xml.split(&open)
+        .skip(1)
+        .filter_map(|rest| {
+            let element = format!(" {}", rest.split('>').next()?);
+            let (_, value) = element.split_once(&key)?;
+            Some(value.split('"').next()?.to_owned())
+        })
+        .collect()
+}
+
+/// The height of the rows nobody set, and the width of columns that only
+/// have a look, are those of the font on the screen the file was made on.
+/// The writer rounds the one and knows its own of the other.
+#[test]
+fn sizes_nobody_set_stay_the_files() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/excel-oracle");
+    let dir = tempfile::tempdir().unwrap();
+    for (file, sheet) in [("cf-shown.xlsx", 4), ("pivot-captions.xlsx", 2)] {
+        let source = std::fs::read(folder.join(file)).unwrap();
+        let book = load(&folder.join(file));
+        let out = dir.path().join(file);
+        let options = zcel_io::SaveOptions::default();
+        zcel_io::save_from(&book, book.first_sheet(), &out, &source, options).unwrap();
+        let part = format!("xl/worksheets/sheet{sheet}.xml");
+        let was = self::part(&source, &part);
+        let is = self::part(&std::fs::read(&out).unwrap(), &part);
+        for (tag, name) in [
+            ("sheetFormatPr", "defaultRowHeight"),
+            ("sheetFormatPr", "customHeight"),
+            ("col", "width"),
+            ("col", "customWidth"),
+        ] {
+            let was = attribute(&was, tag, name);
+            assert_eq!(attribute(&is, tag, name), was, "{file} {tag} {name}");
+        }
+    }
+}
+
 #[test]
 fn text_typed_after_an_apostrophe_says_so() {
     let mut book = Book::new();
