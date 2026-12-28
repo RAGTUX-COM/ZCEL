@@ -9288,7 +9288,12 @@ places at every scale.
   Page Layout view and pictures of cells do not follow the screen. Held
   by `columns_are_whole_pixels_of_the_screen_as_wide_as_excels` (widths
   read from Excel at 175%), `a_screen_changes_no_width_but_one_that_is_dragged`
-  and `paper_and_pictures_are_laid_out_alike_on_every_screen`. Left: rows
+  and `paper_and_pictures_are_laid_out_alike_on_every_screen`. Read a
+  second time the same day: every `<col>` goes back as it was, also one
+  of 256 columns and more and one without `customWidth`, which Excel
+  counts all the same (`ColWidth::custom`, `zcel_io/tests/col_widths.rs`);
+  offsets of drawings are pixels into their column and no share of 64; and
+  pages take the sheet's standard width. Left: rows
   (35 pixels at 175% where Excel has 34; the default height is kept in
   the book in points, so rounding it by the screen must first be kept
   apart from what is saved); hashes at 100% to 150% where the text is a

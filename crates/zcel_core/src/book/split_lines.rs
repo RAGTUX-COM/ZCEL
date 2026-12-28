@@ -68,16 +68,27 @@ impl Book {
                 self.row_points(sheet, line)
             };
         }
-        if self.is_col_hidden(sheet, line) {
+        self.col_px(sheet, line, geo) * self.formula_widening(sheet)
+    }
+
+    /// A column's width in pixels at 96 to the inch, whether or not the
+    /// sheet shows formulas, and nothing for a hidden one.
+    pub fn col_px(&self, sheet: SheetId, col: u32, geo: &Geometry) -> f32 {
+        if self.is_col_hidden(sheet, col) {
             return 0.;
         }
+        let own = self.col_width(sheet, col);
+        own.map_or_else(|| self.usual_col_px(sheet, geo), |w| geo.width_px(w))
+    }
+
+    /// [`Book::col_px`] of the columns without a width of their own.
+    pub fn usual_col_px(&self, sheet: SheetId, geo: &Geometry) -> f32 {
         let default = self.default_col_width(sheet);
-        let width = match (self.col_width(sheet, line).or(default.width), default.base) {
+        match (default.width, default.base) {
             (Some(chars), _) => geo.width_px(chars),
             (None, Some(base)) => crate::print::base_col_px(base, geo.digit_px),
             (None, None) => geo.default_col_px,
-        };
-        width * self.formula_widening(sheet)
+        }
     }
 
     /// How many times its width a column of `sheet` is drawn: twice while

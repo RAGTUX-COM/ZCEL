@@ -299,8 +299,19 @@ impl GridState {
             return Ok(());
         }
         let view = self.view();
+        // Nor did anyone size the columns the file only says a width of.
+        let said: Vec<(u32, Option<ColWidth>)> = self
+            .book
+            .col_width_settings(self.sheet)
+            .filter(|(_, width)| !width.custom)
+            .map(|(col, width)| (col, Some(width)))
+            .collect();
+        for (col, _) in &said {
+            self.book.put_col_width(self.sheet, *col, None);
+        }
         self.book.set_default_col_width(self.sheet, now);
-        self.size_changed(vec![SizeStep::DefaultWidth(before)], view);
+        let steps = vec![SizeStep::DefaultWidth(before), SizeStep::Cols(said)];
+        self.size_changed(steps, view);
         Ok(())
     }
 
@@ -634,6 +645,27 @@ mod tests {
         s.undo();
         s.undo();
         assert_eq!(s.book.col_width(s.sheet, 3), None);
+    }
+
+    /// Excel 365, 2026-12-27: `StandardWidth` set on a sheet whose file
+    /// gives columns a width without `customWidth`.
+    #[test]
+    fn the_default_width_goes_to_columns_nobody_sized() {
+        let mut s = state();
+        let said = ColWidth {
+            custom: false,
+            ..ColWidth::custom(30.)
+        };
+        s.book.put_col_width(s.sheet, 1, Some(said));
+        s.book.set_col_width(s.sheet, 2, Some(5.));
+        s.set_default_col_chars(15.).unwrap();
+        assert_eq!(s.col_width(1), s.default_col_width());
+        assert_eq!(s.book.col_width(s.sheet, 2), Some(5.));
+        s.undo();
+        assert_eq!(s.col_width_setting(1), Some(said));
+        assert_eq!(s.default_col_width(), 64.);
+        s.redo();
+        assert_eq!(s.col_width_setting(1), None);
     }
 
     #[test]

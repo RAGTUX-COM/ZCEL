@@ -1070,6 +1070,20 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Fixed
 
+- A width given to all columns of a sheet, or to 256 or more next to each
+  other, is still there when the file is opened again; zcel saved it and
+  then read past it, and the next save took it out of the file.
+- Columns whose width is in the file without the mark that someone set it
+  (other programs write them so, and Excel for some of its own) have that
+  width, as in Excel, and keep it when the workbook is saved.
+- Columns with a style, a group or a collapsed group on a sheet with a
+  Standard Width of its own keep that width in Excel; zcel wrote them at
+  the usual one, or so that Excel hid the column beside a collapsed group.
+- Drawings on a sheet whose Standard Width is not the usual stand where
+  Excel has them, and stay there in Excel when they are moved in zcel.
+- Sheets with a Standard Width of their own print, and go into a PDF file,
+  with columns of that width.
+- A column whose edge is dragged and put back keeps the width it had.
 - Column widths of Excel files saved on a scaled screen are written back as
   they were read; zcel rounded them to the pixels of a screen at 100%, and
   dropped the ones as wide as a default column there.

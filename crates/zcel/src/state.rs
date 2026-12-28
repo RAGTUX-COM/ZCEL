@@ -1944,13 +1944,23 @@ impl GridState {
         }
     }
 
-    /// The width column `col` would have at `zoom`.
-    fn col_width_at(&self, col: u32, zoom: f32) -> f32 {
-        let natural = match self.book.col_width(self.sheet, col) {
+    /// The pixels of [`GridState::col_units`] a column takes at 100 %.
+    fn col_px(&self, col: u32) -> f32 {
+        match self.book.col_width(self.sheet, col) {
             Some(chars) => metrics::stored_to_px(chars, self.digit()),
             None => self.default_col_px(self.digit()),
-        };
-        self.drawn_col_width(natural, zoom)
+        }
+    }
+
+    /// The width column `col` would have at `zoom`.
+    fn col_width_at(&self, col: u32, zoom: f32) -> f32 {
+        self.drawn_col_width(self.col_px(col), zoom)
+    }
+
+    /// The logical pixels Excel gives a column at 100 %, however little
+    /// that is and whatever the sheet shows.
+    fn natural_col_width(&self, col: u32) -> f32 {
+        self.col_px(col) / self.col_units().1
     }
 
     /// Resizes a column to `width` pixels. The book keeps the width in
@@ -1965,11 +1975,14 @@ impl GridState {
             return;
         }
         self.drag_shut(Axis::Cols, col, false);
+        // One drawn at the least width may be no whole pixels.
+        let now = self.col_width(col);
         let (_, scale) = self.col_units();
-        let width = (width * scale).round() / scale;
-        if width == self.col_width(col) {
+        let whole = (width * scale).round() / scale;
+        if width == now || whole == now {
             return;
         }
+        let width = whole;
         let chars = (width != self.default_col_width()).then(|| self.pixels_to_chars(width));
         self.book.set_col_width(self.sheet, col, chars);
         self.resizes += 1;
@@ -1985,6 +1998,16 @@ impl GridState {
     /// [`GridState::col_width_setting`]) as one undoable step. A drag
     /// that shut the column hid it, with the width it had before.
     pub fn record_col_resize(&mut self, col: u32, before: Option<ColWidth>) {
+        let now = self.col_width_setting(col);
+        if !self.is_col_hidden(col) && now != before && !now.is_some_and(|w| w.fitted) {
+            // Dragged back to where it was, a column keeps the width it
+            // had: that of a file may be no whole pixels of this screen.
+            let shown = self.col_width(col);
+            self.book.put_col_width(self.sheet, col, before);
+            if self.col_width(col) != shown {
+                self.book.put_col_width(self.sheet, col, now);
+            }
+        }
         if self.col_resized_in_group(col, before) {
             return;
         }
@@ -2239,7 +2262,7 @@ impl GridState {
             self.revision,
             self.resizes,
             self.digit().to_bits(),
-            self.scale.to_bits(),
+            self.col_units().1.to_bits(),
             self.font_row.to_bits(),
         );
         if self.fitted.get(&self.sheet).is_some_and(|f| f.key == key) {
@@ -4959,6 +4982,14 @@ mod tests {
             s.set_col_width(2, bare);
             assert_eq!(s.book.col_width(sheet, 1), Some(9.140_625));
             assert_eq!(s.book.col_width(sheet, 2), None);
+            // Nor does it change when it is dragged off and back.
+            let before = s.col_width_setting(1);
+            let steps = s.undo.len();
+            s.set_col_width(1, was + 30.);
+            s.set_col_width(1, was);
+            s.record_col_resize(1, before);
+            assert_eq!(s.book.col_width(sheet, 1), Some(9.140_625), "{scale}");
+            assert_eq!(s.undo.len(), steps);
             // Dragged, it stands where it was let go, to a pixel.
             s.set_col_width(3, 100.);
             assert!((s.col_width(3) - 100.).abs() <= 0.5 / scale);

@@ -295,6 +295,10 @@ pub struct ColWidth {
     /// The width was fitted to what the column holds (`bestFit`), so a
     /// longer entry may widen it; one set by hand stays as it is.
     pub fitted: bool,
+    /// Someone gave the column its width (`customWidth`). A file can say
+    /// the width of a column without that, which it then has until the
+    /// sheet's standard width is set.
+    pub custom: bool,
 }
 
 impl ColWidth {
@@ -302,6 +306,7 @@ impl ColWidth {
         Self {
             chars,
             fitted: false,
+            custom: true,
         }
     }
 
@@ -309,6 +314,7 @@ impl ColWidth {
         Self {
             chars,
             fitted: true,
+            custom: true,
         }
     }
 }
@@ -2230,20 +2236,30 @@ impl Book {
         self.appearance_changed();
     }
 
+    /// Sets the widths of many columns at once, as a file gives them.
+    pub fn put_col_widths(
+        &mut self,
+        sheet: SheetId,
+        widths: impl IntoIterator<Item = (u32, ColWidth)>,
+    ) {
+        if let Some(grid) = self.grid_mut(sheet) {
+            grid.col_widths.extend(widths);
+        }
+        self.appearance_changed();
+    }
+
+    /// Every column with a width, in characters, and how it came by it.
+    pub fn col_width_settings(&self, sheet: SheetId) -> impl Iterator<Item = (u32, ColWidth)> + '_ {
+        self.grid(sheet)
+            .into_iter()
+            .flat_map(|g| g.col_widths.iter().map(|(c, w)| (*c, *w)))
+    }
+
     /// Every column with a width set, in characters.
     pub fn col_widths(&self, sheet: SheetId) -> impl Iterator<Item = (u32, f32)> + '_ {
         self.grid(sheet)
             .into_iter()
             .flat_map(|g| g.col_widths.iter().map(|(c, w)| (*c, w.chars)))
-    }
-
-    /// The columns whose width was fitted to what they hold.
-    pub fn fitted_cols(&self, sheet: SheetId) -> impl Iterator<Item = u32> + '_ {
-        self.grid(sheet)
-            .into_iter()
-            .flat_map(|g| g.col_widths.iter())
-            .filter(|(_, w)| w.fitted)
-            .map(|(c, _)| *c)
     }
 
     /// The columns with a width set in `cols`, in column order.

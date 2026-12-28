@@ -149,7 +149,7 @@ impl Book {
             y -= self.row_points(sheet, row) * 96. / 72.;
             row += 1;
         }
-        let width = |col| self.col_width(sheet, col).unwrap_or(8.43) * 7. + 5.;
+        let width = |col| self.col_px(sheet, col, &crate::print::Geometry::WINDOWS);
         while col + 1 < MAX_COLS && x >= width(col) {
             x -= width(col);
             col += 1;

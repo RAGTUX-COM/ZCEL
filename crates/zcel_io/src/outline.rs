@@ -9,7 +9,8 @@
 //! group has since gone), so those are written into the sheet afterwards.
 
 use rust_xlsxwriter::Worksheet;
-use zcel_core::{Axis, Book, MAX_OUTLINE_LEVEL, SheetId};
+use zcel_core::print::{DEFAULT_COL_CHARS, base_col_px};
+use zcel_core::{Axis, Book, ColWidth, DefaultColWidth, MAX_OUTLINE_LEVEL, SheetId};
 
 use crate::Error;
 use crate::package::{Tag, children, local, split_element};
@@ -68,8 +69,6 @@ pub(crate) fn write_groups(
 pub(crate) struct Collapsed {
     rows: Vec<u32>,
     cols: Vec<u32>,
-    /// The columns whose width was fitted, which the writer cannot say.
-    fitted: Vec<u32>,
     row_depth: u8,
     col_depth: u8,
 }
@@ -80,7 +79,6 @@ impl Collapsed {
         let marks = Self {
             rows: book.outline_collapsed(sheet, Axis::Rows).collect(),
             cols: book.outline_collapsed(sheet, Axis::Cols).collect(),
-            fitted: book.fitted_cols(sheet).collect(),
             row_depth: book.outline_depth(sheet, Axis::Rows),
             col_depth: book.outline_depth(sheet, Axis::Cols),
         };
@@ -92,7 +90,6 @@ impl Collapsed {
     pub(crate) fn write(&self, xml: &str) -> String {
         let xml = with_depths(xml, self.row_depth, self.col_depth);
         let xml = mark_cols(&xml, &self.cols, "collapsed");
-        let xml = mark_cols(&xml, &self.fitted, "bestFit");
         if self.rows.is_empty() {
             return xml;
         }
@@ -220,128 +217,121 @@ fn span(tag: &Tag) -> Option<(u32, u32)> {
     number("min").zip(number("max"))
 }
 
-/// Whether the writer, which counts widths in pixels of a 7-pixel digit
-/// and leaves out the default's 64, writes `width` as it is.
-pub(crate) fn writes_width(width: f32) -> bool {
-    let pixels = (f64::from(width) * 7.).round();
-    pixels != 64. && (pixels * 256. / 7.).floor() / 256. == f64::from(width)
-}
-
-/// The part with exactly these widths (in characters) on these columns,
-/// which come in order. A `<col>` covering columns of several widths is
-/// split, and a column with no `<col>` gets one.
-pub(crate) fn with_widths(xml: &str, widths: &[(u32, f32)]) -> String {
+/// The part with every column of `cols`, which come in order, in an element
+/// that `write` was given with what the column has, and all others in ones
+/// it was given with `None`. An element covering columns that have
+/// different things is split, and a column with no `<col>` gets one.
+fn with_cols<T: PartialEq>(
+    xml: &str,
+    cols: impl Iterator<Item = (u32, T)>,
+    write: impl Fn(&mut Tag, Option<&T>),
+) -> String {
     let Some((start, end, elements)) = col_elements(xml) else {
         return xml.to_owned();
     };
-    let mut out: Vec<Tag> = Vec::with_capacity(elements.len() + widths.len());
-    let piece = |from: &Tag, min: u32, max: u32, width: Option<f32>| {
+    let mut out = String::new();
+    let mut put = |from: &Tag, min: u32, max: u32, what: Option<&T>| {
         let mut tag = from.clone();
         tag.set("min", min.to_string());
         tag.set("max", max.to_string());
-        if let Some(width) = width {
-            // Files have widths to a 256th, which `f64` prints in full;
-            // any other is printed as short as it was read.
-            let text = if (width * 256.).fract() == 0. {
-                f64::from(width).to_string()
-            } else {
-                width.to_string()
-            };
-            tag.set("width", text);
-            tag.set("customWidth", "1");
-        }
-        tag
+        write(&mut tag, what);
+        out.push_str(&tag.to_xml(""));
     };
     let bare = Tag {
         name: "col".to_owned(),
         attrs: Vec::new(),
     };
     // From 1, as the file numbers them.
-    let mut left = widths.iter().map(|(c, w)| (c + 1, *w)).peekable();
+    let mut left = cols.map(|(c, what)| (c + 1, what)).peekable();
     for element in &elements {
         let Some((min, max)) = span(element) else {
-            out.push(element.clone());
             continue;
         };
-        while let Some((col, width)) = left.next_if(|(c, _)| *c < min) {
-            out.push(piece(&bare, col, col, Some(width)));
+        while let Some((col, what)) = left.next_if(|(c, _)| *c < min) {
+            put(&bare, col, col, Some(&what));
         }
         let mut next = min;
-        while let Some((col, width)) = left.next_if(|(c, _)| *c <= max) {
+        while let Some((col, what)) = left.next_if(|(c, _)| *c <= max) {
             if next < col {
-                out.push(piece(element, next, col - 1, None));
+                put(element, next, col - 1, None);
             }
             let mut last = col;
-            while last < max && left.next_if_eq(&(last + 1, width)).is_some() {
+            while last < max
+                && left
+                    .next_if(|(c, w)| *c == last + 1 && *w == what)
+                    .is_some()
+            {
                 last += 1;
             }
-            out.push(piece(element, col, last, Some(width)));
+            put(element, col, last, Some(&what));
             next = last + 1;
         }
         if next <= max {
-            out.push(piece(element, next, max, None));
+            put(element, next, max, None);
         }
     }
-    out.extend(left.map(|(col, width)| piece(&bare, col, col, Some(width))));
-    let inner: String = out.iter().map(|t| t.to_xml("")).collect();
-    format!("{}<cols>{inner}</cols>{}", &xml[..start], &xml[end..])
+    for (col, what) in left {
+        put(&bare, col, col, Some(&what));
+    }
+    if out.is_empty() {
+        return xml.to_owned();
+    }
+    format!("{}<cols>{out}</cols>{}", &xml[..start], &xml[end..])
 }
 
-/// The part with `key="1"` on each of `cols`. A `<col>` covering
-/// more than the column is split, and a column with no `<col>` gets one,
-/// without a width: it keeps the sheet's default.
+/// The width a file gives a column that has an element for another reason
+/// (a style, a group) and none of its own: that of the sheet's others, as
+/// a screen at 100% counts them in new books' font.
+pub(crate) fn usual_width(default: DefaultColWidth) -> f32 {
+    const DIGIT: f32 = 7.;
+    match (default.width, default.base) {
+        (Some(width), _) => width,
+        (None, Some(base)) => (base_col_px(base, DIGIT) / DIGIT * 256.).floor() / 256.,
+        (None, None) => DEFAULT_COL_CHARS,
+    }
+}
+
+/// The part with exactly these widths on these columns, which come in
+/// order: the writer counts them in pixels of a 7-pixel digit, and says of
+/// all but those of 64 that someone set them. The other columns that have
+/// an element get the `usual` width there: Excel does not give them the
+/// sheet's default, and hides those without any.
+pub(crate) fn with_widths(xml: &str, widths: &[(u32, ColWidth)], usual: f32) -> String {
+    let text = |width: f32| {
+        // Files have widths to a 256th, which `f64` prints in full; any
+        // other is printed as short as it was read.
+        if (width * 256.).fract() == 0. {
+            f64::from(width).to_string()
+        } else {
+            width.to_string()
+        }
+    };
+    let flag = |tag: &mut Tag, key: &str, on: bool| match on {
+        true => tag.set(key, "1"),
+        false => tag.remove(key),
+    };
+    with_cols(xml, widths.iter().copied(), |tag, width| match width {
+        Some(width) => {
+            tag.set("width", text(width.chars));
+            flag(tag, "bestFit", width.fitted);
+            flag(tag, "customWidth", width.custom);
+        }
+        // A hidden one keeps the width of nothing Excel gives it too.
+        None if tag.has("hidden") => {}
+        None => tag.set("width", text(usual)),
+    })
+}
+
+/// The part with `key="1"` on each of `cols`, which come in order.
 fn mark_cols(xml: &str, cols: &[u32], key: &str) -> String {
     if cols.is_empty() {
         return xml.to_owned();
     }
-    let Some((start, end, mut elements)) = col_elements(xml) else {
-        return xml.to_owned();
-    };
-    for &col in cols {
-        // Columns are numbered from 1 in the file.
-        let col = col + 1;
-        let covering = elements
-            .iter()
-            .position(|t| span(t).is_some_and(|(min, max)| (min..=max).contains(&col)));
-        match covering {
-            Some(i) => {
-                let (min, max) = span(&elements[i]).expect("found by its span");
-                let mut parts = Vec::new();
-                if min < col {
-                    let mut before = elements[i].clone();
-                    before.set("max", (col - 1).to_string());
-                    parts.push(before);
-                }
-                let mut marked = elements[i].clone();
-                marked.set("min", col.to_string());
-                marked.set("max", col.to_string());
-                marked.set(key, "1");
-                parts.push(marked);
-                if col < max {
-                    let mut after = elements[i].clone();
-                    after.set("min", (col + 1).to_string());
-                    parts.push(after);
-                }
-                elements.splice(i..=i, parts);
-            }
-            None => {
-                let at = elements
-                    .iter()
-                    .position(|t| span(t).is_some_and(|(min, _)| min > col))
-                    .unwrap_or(elements.len());
-                let mut marked = Tag {
-                    name: "col".to_owned(),
-                    attrs: Vec::new(),
-                };
-                marked.set("min", col.to_string());
-                marked.set("max", col.to_string());
-                marked.set(key, "1");
-                elements.insert(at, marked);
-            }
+    with_cols(xml, cols.iter().map(|c| (*c, ())), |tag, marked| {
+        if marked.is_some() {
+            tag.set(key, "1");
         }
-    }
-    let inner: String = elements.iter().map(|t| t.to_xml("")).collect();
-    format!("{}<cols>{inner}</cols>{}", &xml[..start], &xml[end..])
+    })
 }
 
 /// The children of a file's `<sheetPr>` with the sides of the outline's
@@ -399,20 +389,32 @@ mod tests {
     #[test]
     fn widths_are_put_on_their_columns_as_they_are() {
         let xml = r#"<worksheet><cols><col min="2" max="5" width="9.14" style="1"/></cols><sheetData/></worksheet>"#;
-        let widths = [(0, 3.2), (2, 9.152_344), (3, 9.152_344), (5, 9.140_625)];
+        let (custom, fitted) = (ColWidth::custom, ColWidth::fitted);
+        let said = ColWidth {
+            custom: false,
+            ..custom(9.140_625)
+        };
+        let widths = [
+            (0, custom(3.2)),
+            (2, fitted(9.152_344)),
+            (3, fitted(9.152_344)),
+            (5, said),
+        ];
         assert_eq!(
-            with_widths(xml, &widths),
+            with_widths(xml, &widths, 20.),
             concat!(
                 r#"<worksheet><cols><col min="1" max="1" width="3.2" customWidth="1"/>"#,
-                r#"<col min="2" max="2" width="9.14" style="1"/>"#,
-                r#"<col min="3" max="4" width="9.15234375" style="1" customWidth="1"/>"#,
-                r#"<col min="5" max="5" width="9.14" style="1"/>"#,
-                r#"<col min="6" max="6" width="9.140625" customWidth="1"/></cols>"#,
+                r#"<col min="2" max="2" width="20" style="1"/>"#,
+                r#"<col min="3" max="4" width="9.15234375" style="1" bestFit="1" customWidth="1"/>"#,
+                r#"<col min="5" max="5" width="20" style="1"/>"#,
+                r#"<col min="6" max="6" width="9.140625"/></cols>"#,
                 r#"<sheetData/></worksheet>"#
             )
         );
-        assert!(writes_width(8.710_937_5) && writes_width(12.));
-        assert!(!writes_width(9.140_625) && !writes_width(9.152_344));
+        let default = |base, width| usual_width(DefaultColWidth { base, width });
+        assert_eq!(default(None, None), 9.140_625);
+        assert_eq!(default(Some(10), None), 11.425_781);
+        assert_eq!(default(Some(10), Some(4.)), 4.);
     }
 
     fn collapsed(xml: &str, rows: &[u32]) -> String {
@@ -533,7 +535,8 @@ mod tests {
         crate::save(&book, sheet, &path).unwrap();
         let again = crate::load(&path).unwrap().book;
         let sheet = again.first_sheet();
-        assert_eq!(again.fitted_cols(sheet).collect::<Vec<_>>(), [1, 3]);
-        assert_eq!(again.col_widths(sheet).count(), 3);
+        let read: Vec<_> = again.col_width_settings(sheet).collect();
+        let fitted: Vec<_> = read.iter().map(|(c, w)| (*c, w.fitted)).collect();
+        assert_eq!(fitted, [(1, true), (2, false), (3, true)]);
     }
 }

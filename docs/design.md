@@ -1684,7 +1684,11 @@ Each is made here and can be reversed by whoever disagrees.
       columns' sums. A split bar kept in twips may stand a few pixels off
       when the file is opened at another scale.
     - A drawing anchored to two cells is stretched with its columns; one
-      anchored to one cell keeps its size. Excel does both.
+      anchored to one cell keeps its size. Excel does both. An offset into
+      a column is a length and no share of it, cut off at the column's end
+      on the screen it is shown on (measured at 175%, with default widths
+      of 9.14 and 20 and two default fonts). Only a drawing that is moved
+      or sized gets offsets of that screen.
     - Widths are no longer whole logical pixels (68.57 at 175%), so tests
       of `GridState` count at a scale of 1, which is the default there;
       a window under test has a scale of 2.
