@@ -4,7 +4,10 @@
 //! (`tools/oracle/windows/cell-helpers.ps1`); what a choice does not fit is
 //! copied.
 
-use super::{Case, Run, Seed, Series, Trend, default_lists, linear, list_position, months};
+use super::{
+    Case, Run, Seed, Series, Trend, dates_of, default_lists, evenly_apart, line_through, linear,
+    list_of, months,
+};
 use crate::DateSystem;
 use crate::format::{date_serial, serial_to_datetime};
 use crate::series::{DateUnit, add_weekdays};
@@ -42,22 +45,24 @@ pub struct FillOffers {
 }
 
 impl FillOffers {
-    pub fn of(seeds: &[Seed], lists: &[Vec<String>]) -> Self {
+    /// Those of the cells of one lane, a number by itself being copied when
+    /// it is `alone` (see [`Series::of_kind`]).
+    pub fn of(seeds: &[Seed], lists: &[Vec<String>], alone: bool) -> Self {
         let mut offers = Self::default();
         for (i, seed) in seeds.iter().enumerate() {
             let number = matches!(seed, Seed::Number(_));
             let date = matches!(seed, Seed::Date(_));
             let word = match seed {
-                Seed::Word(word) => list_position(lists, word).map(|(list, _)| &lists[list]),
+                Seed::Word(word) => list_of(lists, &[word]).map(|list| &lists[list]),
                 _ => None,
             };
-            let counted = matches!(seed, Seed::Counted { .. } | Seed::Time(_));
+            let counted = matches!(seed, Seed::Counted(_) | Seed::Time(_));
             let days = word.is_some_and(|list| is_days(list));
             offers.series |= number || date || counted || word.is_some();
             offers.counts |= date
                 || counted
                 || word.is_some()
-                || (number && seeds.iter().filter(|s| **s != Seed::Empty).count() > 1);
+                || (number && (!alone || matches!(seeds.get(i + 1), Some(Seed::Number(_)))));
             offers.days |= date || days;
             offers.months |= date || word.is_some_and(|list| is_months(list));
             offers.years |= date;
@@ -90,21 +95,30 @@ fn is_months(list: &[String]) -> bool {
 }
 
 impl Series {
-    /// The series `seeds` start, going on as `kind` says.
+    /// The series `seeds` start, one lane of the cells filled from, going
+    /// on as `kind` says. A number that is no series with those next to it
+    /// counts all the same, unless it is `alone`: the only cell there is, or
+    /// one of several lanes with numbers.
     pub fn of_kind(
         seeds: Vec<Seed>,
         system: DateSystem,
         lists: &[Vec<String>],
         kind: FillKind,
+        alone: bool,
     ) -> Self {
         if kind == FillKind::Copy {
             return Self::repeat(seeds);
         }
-        let mut series = Self::with_lists(seeds, system, lists);
+        let mut series = Self::lane(seeds, system, lists, alone);
         for run in &mut series.runs {
-            let seeds = &series.seeds[run.start..run.start + run.len];
-            run.trend = trend_of(run, seeds, system, &series.lists, kind);
+            let seeds: Vec<Seed> = run.cells.iter().map(|i| series.seeds[*i].clone()).collect();
+            run.trend = trend_of(run, &seeds, system, &series.lists, kind);
         }
+        series.go_through(|_| match kind {
+            FillKind::Linear => Some(line_through),
+            FillKind::Growth => Some(growth),
+            _ => None,
+        });
         series
     }
 }
@@ -116,13 +130,17 @@ fn trend_of(
     lists: &[Vec<String>],
     kind: FillKind,
 ) -> Trend {
-    let numbers: Vec<f64> = seeds
-        .iter()
-        .filter_map(|s| match s {
-            Seed::Number(n) | Seed::Date(n) => Some(*n),
-            _ => None,
-        })
-        .collect();
+    let numbers: Vec<f64> = match seeds[0] {
+        // Going by the calendar, dates lose their time.
+        Seed::Date(_) => dates_of(seeds).iter().map(|d| d.floor()).collect(),
+        _ => seeds
+            .iter()
+            .filter_map(|s| match s {
+                Seed::Number(n) => Some(*n),
+                _ => None,
+            })
+            .collect(),
+    };
     let by = |unit| Trend::Dates {
         dates: numbers.iter().map(|d| system.to_1900(*d)).collect(),
         monthly: match months(&numbers, system) {
@@ -138,10 +156,20 @@ fn trend_of(
     let own = || run.trend.clone();
     match (kind, &seeds[0]) {
         (FillKind::Auto, _) => own(),
-        (FillKind::Series | FillKind::Linear, Seed::Number(_)) => linear(&numbers),
+        (FillKind::Series, Seed::Number(_)) if seeds.len() == 1 => linear(&numbers),
         (FillKind::Series, _) => own(),
-        (FillKind::Growth, Seed::Number(_)) if run.len > 1 => growth(&numbers),
-        (FillKind::Days, Seed::Date(_)) => linear(&numbers),
+        (FillKind::Linear, Seed::Number(_)) => linear(&numbers),
+        (FillKind::Growth, Seed::Number(_)) if seeds.len() > 1 => {
+            let points = numbers.iter().enumerate();
+            growth(&points.map(|(x, y)| (x as f64, *y)).collect::<Vec<_>>())
+        }
+        (
+            FillKind::Days | FillKind::Weekdays | FillKind::Months | FillKind::Years,
+            Seed::Date(_),
+        ) if own() == Trend::Repeat => Trend::Repeat,
+        // Three months in a row are no days in a row.
+        (FillKind::Days, Seed::Date(_)) if evenly_apart(&numbers) => linear(&numbers),
+        (FillKind::Days, Seed::Date(_)) => months(&numbers, system).unwrap_or(Trend::Repeat),
         (FillKind::Weekdays, Seed::Date(_)) => by(DateUnit::Weekday),
         (FillKind::Months, Seed::Date(_)) => by(DateUnit::Month),
         (FillKind::Years, Seed::Date(_)) => by(DateUnit::Year),
@@ -190,12 +218,12 @@ pub(super) fn name_of_day(serial: f64) -> i64 {
 
 /// The curve `a·bˣ` nearest to the numbers. With one of them not above zero
 /// there is none, and Excel fills in zeros.
-fn growth(ys: &[f64]) -> Trend {
-    if ys.iter().any(|y| *y <= 0.) {
+fn growth(points: &[(f64, f64)]) -> Trend {
+    if points.iter().any(|(_, y)| *y <= 0.) {
         return Trend::Linear { a: 0., b: 0. };
     }
-    let logs: Vec<f64> = ys.iter().map(|y| y.ln()).collect();
-    match linear(&logs) {
+    let logs: Vec<(f64, f64)> = points.iter().map(|(x, y)| (*x, y.ln())).collect();
+    match line_through(&logs) {
         Trend::Linear { a, b } => Trend::Growth { a, b },
         other => other,
     }
@@ -229,21 +257,27 @@ pub(super) fn date_at(dates: &[f64], monthly: Option<i64>, unit: DateUnit, x: i6
     let (first, len) = (*dates.first()?, dates.len() as i64);
     let (cycle, i) = (x.div_euclid(len), x.rem_euclid(len));
     if unit == DateUnit::Weekday {
+        // A weekend gives way to the Friday before it.
+        let weekday = |date: f64| match name_of_day(date.floor()) {
+            0 => date - 2.,
+            6 => date - 1.,
+            _ => date,
+        };
         if let Some(step) = monthly {
-            // A weekend gives way to the Friday before it.
-            let date = by_months(first, step * x, false)?;
-            return Some(match name_of_day(date.floor()) {
-                0 => date - 2.,
-                6 => date - 1.,
-                _ => date,
-            });
+            return by_months(first, step * x, false).map(weekday);
         }
-        if dates.windows(2).all(|d| d[1].floor() - d[0].floor() == 1.) {
-            return Some(add_weekdays(first, x));
+        for (step, way) in [(1., 1), (-1., -1)] {
+            if dates.windows(2).all(|d| d[1] - d[0] == step) {
+                return Some(add_weekdays(first, way * x));
+            }
         }
-        // Whole weeks on, so that the days stay the same ones.
-        let weeks = ((dates.last()? - first).abs() / 7.).floor() + 1.;
-        return Some(dates[i as usize] + 7. * weeks * cycle as f64);
+        // The same days a week on, or those more than a week apart a month.
+        let date = dates[i as usize];
+        return match (dates.last()? - first).abs() {
+            0. => Some(date),
+            apart if apart <= 7. => Some(weekday(date + 7. * cycle as f64)),
+            _ => by_months(date, cycle, false).map(weekday),
+        };
     }
     let months = if unit == DateUnit::Year { 12 } else { 1 };
     match monthly {
@@ -267,6 +301,7 @@ mod tests {
     use crate::{Book, CellRef, NumberFormat};
 
     const EXCEL: &str = include_str!("../../tests/oracle/fill-kinds.txt");
+    const MORE: &str = include_str!("../../tests/oracle/fill-more.txt");
 
     /// Every fill Excel was watched at: what was in the cells, the choice,
     /// down or up, and what came of it, cell after cell away from them.
@@ -305,7 +340,13 @@ mod tests {
                 })
                 .collect();
             let len = seeds.len() as i64;
-            let series = Series::of_kind(seeds, DateSystem::From1900, &default_lists(), kind);
+            let series = Series::of_kind(
+                seeds,
+                DateSystem::From1900,
+                &default_lists(),
+                kind,
+                len == 1,
+            );
             for (i, wanted) in wanted.split(',').enumerate() {
                 let i = i as i64;
                 let at = if way == "up" { -1 - i } else { len + i };
@@ -328,10 +369,100 @@ mod tests {
         assert!(cases > 900, "{cases}");
     }
 
+    /// More of them, among them what counts in texts, lists out of step,
+    /// dates with a time, going back past zero, and blocks of several
+    /// lanes.
+    #[test]
+    fn more_cells_fill_as_excel_does() {
+        let lists = default_lists();
+        let seed = |cell: &str| {
+            let (format, input) = match cell.split_at_checked(1) {
+                Some(("d", n)) if n.starts_with(|c: char| c.is_ascii_digit()) => ("yyyy-mm-dd", n),
+                Some(("D", n)) if n.starts_with(|c: char| c.is_ascii_digit()) => {
+                    ("yyyy-mm-dd hh:mm", n)
+                }
+                Some(("t", n)) if n.starts_with(['0', '.']) => ("hh:mm", n),
+                Some(("T", n)) if n.contains('.') || n == "2" => ("[h]:mm", n),
+                _ => ("General", cell),
+            };
+            let mut book = Book::new();
+            let (sheet, at) = (book.first_sheet(), CellRef::new(0, 0));
+            book.set_input(sheet, at, input).unwrap();
+            let value = book.get(sheet, at);
+            let number = matches!(value, Some(crate::CellValue::Number(_)));
+            let format = number.then(|| NumberFormat::new(format));
+            (input.to_owned(), Seed::shown(input, value, format.as_ref()))
+        };
+        let mut wrong = Vec::new();
+        let mut cases = 0;
+        for line in MORE.lines().filter(|l| !l.starts_with('#')) {
+            let parts: Vec<&str> = line.split('|').collect();
+            let [way, kind, block, wanted] = parts[..] else {
+                panic!("{line}");
+            };
+            let kind = match kind {
+                "default" => FillKind::Auto,
+                "copy" => FillKind::Copy,
+                "series" => FillKind::Series,
+                "days" => FillKind::Days,
+                "weekdays" => FillKind::Weekdays,
+                "months" => FillKind::Months,
+                "years" => FillKind::Years,
+                "linear" => FillKind::Linear,
+                "growth" => FillKind::Growth,
+                other => panic!("{other}"),
+            };
+            type Lane = Vec<(String, Seed)>;
+            let lanes = block
+                .split(';')
+                .map(|lane| lane.split(',').map(seed).collect());
+            let lanes: Vec<Lane> = lanes.collect();
+            let number = |lane: &Lane| lane.iter().any(|(_, s)| matches!(s, Seed::Number(_)));
+            let numbers = lanes.iter().filter(|lane| number(lane)).count();
+            let deep = lanes.iter().map(Vec::len).max().unwrap() as i64;
+            for (lane, wanted) in lanes.iter().zip(wanted.split(';')) {
+                let mut seeds: Vec<Seed> = lane.iter().map(|(_, s)| s.clone()).collect();
+                seeds.resize(deep as usize, Seed::Empty);
+                let alone = numbers > usize::from(number(lane));
+                let alone = alone || (lanes.len() == 1 && deep == 1);
+                let series = Series::of_kind(seeds, DateSystem::From1900, &lists, kind, alone);
+                let got = (0..wanted.split(',').count() as i64).map(|i| {
+                    let at = if way == "up" { -1 - i } else { deep + i };
+                    match series.at(at) {
+                        (from, Filled::Copy) => lane[from].0.clone(),
+                        (_, Filled::Number(n)) => crate::format_general(n),
+                        (_, Filled::Text(text)) => text,
+                        (_, Filled::Empty) => String::new(),
+                    }
+                });
+                let got: Vec<String> = got.collect();
+                let same = got.iter().zip(wanted.split(',')).all(|(got, wanted)| {
+                    match (got.parse::<f64>(), wanted.parse::<f64>()) {
+                        (Ok(got), Ok(wanted)) => {
+                            (got - wanted).abs() <= 1e-12 * wanted.abs().max(1.)
+                        }
+                        _ => got == wanted,
+                    }
+                });
+                if !same {
+                    wrong.push(format!("{line}\n    {}", got.join(",")));
+                }
+                cases += 1;
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} of {cases}:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+        assert!(cases > 800, "{cases}");
+    }
+
     #[test]
     fn what_a_choice_does_not_fit_is_not_offered() {
         let lists = default_lists();
-        let of = |seeds: &[Seed]| FillOffers::of(seeds, &lists);
+        let of = |seeds: &[Seed]| FillOffers::of(seeds, &lists, seeds.len() == 1);
         let word = |w: &str| Seed::Word(w.to_owned());
         assert_eq!(
             of(&[word("x"), Seed::Copy, Seed::Empty]),

@@ -352,4 +352,32 @@ mod tests {
         assert_eq!(s.undo_len(), undo);
         assert_eq!(column(&s, 0), "a b c d e - -");
     }
+
+    /// What reads the cells dragged, or those that make room, goes with
+    /// them.
+    #[test]
+    fn all_that_refers_to_the_cells_follows_them() {
+        let mut s = state();
+        s.set_cell(at("E1"), "=B2+B3").unwrap();
+        s.set_cell(at("E2"), "=SUM(B2:B3)").unwrap();
+        s.define_name("two", None, "=Sheet1!$B$2").unwrap();
+        s.set_cell(at("E3"), "=two*10").unwrap();
+        select(&mut s, "A2:B2");
+        s.insert_dragged(at("A5"), Axis::Rows, false).unwrap();
+        assert_eq!(column(&s, 1), "1 3 4 2 5 - -");
+        assert_eq!(s.input(at("E1")).as_deref(), Some("=B4+B2"));
+        assert_eq!(s.input(at("D1")).as_deref(), Some("=SUM(B1:B5)"));
+        assert_eq!(s.input(at("D2")).as_deref(), Some("=B4"));
+        assert_eq!(s.display(at("E3")).as_deref(), Some("20"));
+        s.undo();
+        assert_eq!(s.input(at("E1")).as_deref(), Some("=B2+B3"));
+        assert_eq!(s.input(at("E2")).as_deref(), Some("=SUM(B2:B3)"));
+        assert_eq!(s.display(at("E3")).as_deref(), Some("20"));
+        s.redo();
+        assert_eq!(s.input(at("E1")).as_deref(), Some("=B4+B2"));
+        // Whole rows, up.
+        s.select_rows(4, false);
+        s.insert_dragged(at("A1"), Axis::Rows, false).unwrap();
+        assert_eq!(column(&s, 1), "5 1 3 4 2 - -");
+    }
 }

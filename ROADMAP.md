@@ -9671,6 +9671,13 @@ Exit: hands trained on Excel do not stop.
   in `tests/oracle/fill-kinds.txt`. Left: the Paste Options menu is from
   memory, as reading it takes the clipboard, and so is when the buttons go
   away; see `docs/limitations.md`.
+  Reviewed the same day: 3,240 more fills of Excel's (`fill-more.txt`) are
+  held, and the look of what is inserted, read with
+  `tools/oracle/windows/insert-looks.ps1`, has the borders and sizes it
+  should; on a protected sheet that lets rows in, an insertion beside
+  formatted cells was taken back. A copy another zcel had not finished was
+  taken for the one made here before. Left: Shift+drag was not compared with
+  Excel, which took no posted mouse messages for it.
 - **S** ~~D5. Formulas corrected. Excel closes `=SUM(A2` by itself and
   offers a correction for others (`==1+1`, `=SUM(1,2))`). zcel stays in
   the entry with an error.~~ Done 2026-12-27:

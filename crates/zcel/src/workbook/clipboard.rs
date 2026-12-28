@@ -13,6 +13,7 @@ use gpui::{
 use zcel_core::CellRef;
 
 use super::dialog_field::{disabled_choice, heading};
+use super::document::Notice;
 use super::office_clipboard::{self, Held};
 use super::{CONTEXT, Cancel, Confirm, Workbook, clipboard_text, copy_picture, dialog, primary};
 use crate::state::{Again, Clip, Copied, Operation, PasteSpecial, PasteWhat};
@@ -36,7 +37,7 @@ pub(super) const REPLACE_QUESTION: &str =
 /// the same text, has another.
 pub(super) fn mark_of(item: Option<&ClipboardItem>) -> u64 {
     let mut hasher = DefaultHasher::new();
-    let mark = item.and_then(ClipboardItem::metadata);
+    let mark = item.and_then(clipboard_text::mark_on);
     mark.hash(&mut hasher);
     // What a mark stands for is one copy, though its text may still be made.
     if mark.is_none() {
@@ -217,6 +218,13 @@ impl Workbook {
             return;
         }
         let clip = self.copy_on(item.as_ref(), cx);
+        if clip.is_none() && item.as_ref().is_some_and(clipboard_text::is_unfinished) {
+            self.notice = Some(Notice::info(
+                "The cells copied in the other zcel are not ready yet. Paste again in a moment.",
+            ));
+            cx.notify();
+            return;
+        }
         if self.is_calculating() && self.state.editor().is_some() {
             // Into the text of the entry.
             self.update_at_once(cx, |s| {
@@ -252,11 +260,21 @@ impl Workbook {
         {
             return Some(shared.clone().foreign());
         }
+        // Another zcel's.
+        if item.is_some_and(clipboard_text::is_unfinished) {
+            return None;
+        }
         // Without the mark: a program that keeps what was copied puts the
-        // text back alone.
-        let text = item.and_then(ClipboardItem::text);
-        own.filter(|clip| text.is_none() || clip.text_made() == text.as_deref())
-            .cloned()
+        // text back alone. Something else than text is not the copy.
+        let Some(item) = item else {
+            return own.cloned();
+        };
+        let text = |e: &gpui::ClipboardEntry| matches!(e, gpui::ClipboardEntry::String(_));
+        let same = |clip: &&Clip| match item.text() {
+            Some(text) => clip.text_made() == Some(text.as_str()),
+            None => item.entries().iter().all(text),
+        };
+        own.filter(same).cloned()
     }
 
     pub(super) fn open_paste_special(&mut self, window: &mut Window, cx: &mut Context<Self>) {

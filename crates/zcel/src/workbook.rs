@@ -1765,6 +1765,26 @@ impl Workbook {
         inside && near_edge
     }
 
+    /// Escape while cells, the fill handle or a line of the page is
+    /// dragged: nothing is dropped when the button is let go.
+    fn cancel_drag(&mut self, cx: &mut Context<Self>) -> bool {
+        let drops = matches!(
+            self.drag,
+            Drag::Fill { .. }
+                | Drag::Move { .. }
+                | Drag::TableResize { .. }
+                | Drag::PageBreak { .. }
+                | Drag::Margin { .. }
+        );
+        if drops {
+            self.drag = Drag::None;
+            self.helpers.right_drag = false;
+            self.scroll_repeat = None;
+            cx.notify();
+        }
+        drops
+    }
+
     /// Mouse release: a fill-handle drag fills, a move drag moves, a
     /// resize becomes one undo step; other drags just end. `control` and
     /// `alt` are the modifiers held at release, which decide copying.
@@ -4154,11 +4174,23 @@ impl Workbook {
                     this.end_right_drag(event.position, window, cx);
                 }),
             )
-            // Ctrl alone opens Paste Options, not Ctrl with a click.
+            // Ctrl alone opens Paste Options, not Ctrl with a click, a drag
+            // or the wheel.
+            .capture_any_mouse_up(cx.listener(|this, event: &gpui::MouseUpEvent, _, _| {
+                if event.modifiers.control {
+                    this.helpers.ctrl(true);
+                }
+            }))
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, _| {
+                if event.modifiers.control {
+                    this.helpers.ctrl(true);
+                }
+            }))
             .on_modifiers_changed(
                 cx.listener(|this, event: &gpui::ModifiersChangedEvent, _, _| {
                     if event.modifiers.control {
-                        this.helpers.ctrl(false);
+                        let dragging = this.drag != Drag::None;
+                        this.helpers.ctrl(dragging);
                     }
                 }),
             )
@@ -4309,8 +4341,9 @@ impl Workbook {
             this.edit_active(GridState::insert_newline, window, cx);
         }))
         .on_action(cx.listener(|this, _: &Cancel, _, cx| {
-            if this.cancel_resize(cx) {
-                // The edge let go is where it was. A calculation goes on.
+            if this.cancel_resize(cx) || this.cancel_drag(cx) {
+                // The edge or cells let go are where they were. A
+                // calculation goes on.
             } else if this.menu_open() {
                 this.close_menu(cx);
             } else if this.state.editor().is_some() || !this.end_calculation(cx) {

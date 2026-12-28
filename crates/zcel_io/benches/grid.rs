@@ -233,3 +233,16 @@ fn fit_rows_of_turned_text_after_an_edit(bencher: Bencher) {
         fit(&mut state);
     });
 }
+
+/// A row put in between others and taken out again, in a sheet each cell
+/// of which has a look of its own: what the row is to look like is read
+/// from the one above it.
+#[divan::bench(sample_count = 5, sample_size = 1)]
+fn insert_a_row_among_formatted_ones(bencher: Bencher) {
+    let mut state = big_state();
+    bencher.bench_local(|| {
+        state.select(CellRef::new(500, 1), false);
+        state.insert_lines(zcel_core::Axis::Rows).unwrap();
+        state.undo();
+    });
+}

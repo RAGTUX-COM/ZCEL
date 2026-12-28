@@ -248,6 +248,9 @@ struct Change {
     /// Number format and style layers to restore on the step's sheet, for
     /// format changes.
     formats: Option<FormatStep>,
+    /// The formats and sizes are those rows, columns or cells inserted
+    /// come with, which goes by the protection of inserting them.
+    of_insertion: bool,
     /// Rows or columns inserted or deleted, to reverse.
     lines: Option<LinesStep>,
     /// A sort or filter change, to reverse.
@@ -310,6 +313,7 @@ impl Change {
         Self {
             edits: Vec::new(),
             formats: None,
+            of_insertion: false,
             lines: None,
             data: None,
             names: Vec::new(),
@@ -4441,6 +4445,7 @@ impl GridState {
         let change = Change {
             edits,
             formats,
+            of_insertion: change.of_insertion,
             lines,
             data,
             names,

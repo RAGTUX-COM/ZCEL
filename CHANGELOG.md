@@ -84,6 +84,10 @@ ordinary code changes meet the optimised build before a tag.
   whichever shows. Another choice takes the place of what was done, as one
   step for Undo. Options > Advanced leaves the buttons off, kept as
   `paste-options-button` and `insert-options-button`.
+- Rows, columns and cells inserted between others go on with the borders
+  both sides have, and rows and columns with the height or width set by hand
+  of the one before, as in Excel.
+- Find looking in values finds what a formula spills into other cells.
 - The fill handle and the selection's edge can be dragged with the right
   button, which ends in Excel's menus: Fill Series, Weekdays, Months, Growth
   Trend and the rest, and Move Here, Copy Here as Values Only, Link Here,
@@ -1070,6 +1074,14 @@ ordinary code changes meet the optimised build before a tag.
 
 ### Changed
 
+- The fill handle counts as Excel does in more cells: numbers at the start of
+  texts (`5 boxes`), `1st` in English, `Q4` on to `Q1` and `1Q26`, a number
+  beside a text, a date or an empty cell, times of day past midnight, `May`
+  alone as the long name. Numbers, dates and words not evenly apart are no
+  longer taken for a series they are not, and a series goes on over the empty
+  cells in it.
+- Escape while cells or the fill handle are dragged leaves everything as it
+  was; it was dropped all the same when the button was let go.
 - Rows and columns inserted take the look of the line before them without
   its borders, as in Excel; they were plain.
 - Copy and Find no longer hold up the window on big sheets. A copy of a

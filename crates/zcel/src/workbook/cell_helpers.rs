@@ -212,8 +212,10 @@ fn fill_choices(
 
 impl Workbook {
     pub(super) fn on_helper_actions(root: Div, cx: &mut Context<Self>) -> Div {
-        root.on_action(cx.listener(|this, _: &PasteOptionsMenu, _, cx| {
-            let used = std::mem::take(&mut this.helpers.ctrl_used);
+        root.on_action(cx.listener(|this, _: &PasteOptionsMenu, window, cx| {
+            // To a screen reader Ctrl is a key of its own: it stops the
+            // speech. The button has Alt+Shift+F10 too.
+            let used = std::mem::take(&mut this.helpers.ctrl_used) || window.is_a11y_active();
             let paste = this
                 .helper_offered()
                 .is_some_and(|(owner, _)| owner == PASTE_OPTIONS);

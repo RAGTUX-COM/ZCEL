@@ -134,6 +134,46 @@ fn ctrl_opens_the_ways_to_paste(cx: &mut TestAppContext) {
     assert_eq!(button(), None);
 }
 
+/// Ctrl pressed only once the mouse drags makes the fill a copy, and opens
+/// nothing when it is let go after the button.
+#[gpui::test]
+fn ctrl_in_a_drag_opens_nothing(cx: &mut TestAppContext) {
+    let (wb, vcx) = open(&[("A1", "1")], cx);
+    select(&wb, vcx, "A1", "A1");
+    vcx.dispatch_action(Copy);
+    select(&wb, vcx, "C2", "C2");
+    vcx.dispatch_action(Paste);
+    vcx.run_until_parked();
+    let (from, to) = (
+        spot(&wb, vcx, "C5", (0.5, 0.5), (0., 0.)),
+        spot(&wb, vcx, "D8", (0.5, 0.5), (0., 0.)),
+    );
+    let open = |vcx: &mut VisualTestContext| wb.read_with(vcx, |wb, _| wb.menu_open());
+    vcx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    vcx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    vcx.simulate_modifiers_change(Modifiers::control());
+    vcx.simulate_mouse_up(to, MouseButton::Left, Modifiers::control());
+    vcx.simulate_modifiers_change(Modifiers::none());
+    vcx.run_until_parked();
+    assert!(button().is_some());
+    assert!(!open(vcx));
+    // The wheel anywhere in the window, and then Ctrl by itself.
+    vcx.simulate_modifiers_change(Modifiers::control());
+    vcx.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(gpui::px(300.), gpui::px(60.)),
+        delta: gpui::ScrollDelta::Lines(gpui::point(0., 1.)),
+        modifiers: Modifiers::control(),
+        ..Default::default()
+    });
+    vcx.simulate_modifiers_change(Modifiers::none());
+    vcx.run_until_parked();
+    assert!(!open(vcx));
+    vcx.simulate_modifiers_change(Modifiers::control());
+    vcx.simulate_modifiers_change(Modifiers::none());
+    vcx.run_until_parked();
+    assert!(open(vcx));
+}
+
 #[gpui::test]
 fn the_button_goes_when_something_is_typed_or_with_escape(cx: &mut TestAppContext) {
     let (wb, vcx) = open(&[("A1", "1")], cx);
@@ -354,6 +394,39 @@ fn shift_puts_dragged_cells_between_others(cx: &mut TestAppContext) {
     drag(vcx, low, low, MouseButton::Left, shift);
     let selected = wb.read_with(vcx, |wb, _| wb.state.selection().to_string());
     assert_eq!(selected, "A1:A2");
+}
+
+/// Escape in the middle gives the drag up, whichever button drags, and
+/// letting the button go then does nothing.
+#[gpui::test]
+fn escape_gives_a_drag_up(cx: &mut TestAppContext) {
+    let cells = [("A1", "1"), ("A2", "2"), ("A3", "3")];
+    let (wb, vcx) = open(&cells, cx);
+    let column = ["A1", "A2", "A3", "A4", "A5"];
+    let edge = spot(&wb, vcx, "A1", (0.5, 0.), (0., 2.));
+    let handle = spot(&wb, vcx, "A1", (1., 1.), (0., 0.));
+    let to = spot(&wb, vcx, "A3", (0.5, 0.9), (0., 0.));
+    for (from, button, held) in [
+        (edge, MouseButton::Left, Modifiers::shift()),
+        (edge, MouseButton::Left, Modifiers::none()),
+        (edge, MouseButton::Right, Modifiers::none()),
+        (handle, MouseButton::Left, Modifiers::none()),
+        (handle, MouseButton::Right, Modifiers::none()),
+    ] {
+        vcx.simulate_mouse_down(from, button, held);
+        vcx.simulate_mouse_move(to, button, held);
+        vcx.run_until_parked();
+        keys(vcx, "escape");
+        wb.read_with(vcx, |wb, _| assert!(wb.insertion_line().is_none()));
+        vcx.simulate_mouse_move(to, button, held);
+        vcx.simulate_mouse_up(to, button, held);
+        vcx.run_until_parked();
+        assert_eq!(inputs(&wb, vcx, &column), ["1", "2", "3", "", ""]);
+        assert!(
+            !wb.read_with(vcx, |wb, _| wb.menu_open()),
+            "{button:?} {held:?}"
+        );
+    }
 }
 
 #[gpui::test]

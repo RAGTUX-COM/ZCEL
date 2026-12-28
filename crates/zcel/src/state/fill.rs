@@ -63,6 +63,19 @@ impl FillHow {
 /// How many lanes are looked at for what a fill can offer.
 const OFFERING_LANES: usize = 1_000;
 
+/// For each of the lanes `source` is filled in, whether a number by itself
+/// in it is copied: Excel counts one beside texts, dates and empty cells,
+/// but not beside numbers in other lanes.
+fn numbers_alone<'a>(source: CellRange, lanes: impl Iterator<Item = &'a [Seed]>) -> Vec<bool> {
+    let number = |lane: &[Seed]| lane.iter().any(|s| matches!(s, Seed::Number(_)));
+    let has: Vec<bool> = lanes.map(number).collect();
+    let several = has.iter().filter(|has| **has).count();
+    let one_cell = source.start == source.end;
+    let alone = has.into_iter();
+    let alone = alone.map(|has| one_cell || several > usize::from(has));
+    alone.collect()
+}
+
 /// A fill from `source` into `dest`, which lies beside it along the fill
 /// direction and spans the same rows (or columns) across it.
 #[derive(Debug, Clone, Copy)]
@@ -459,13 +472,16 @@ impl GridState {
             how: FillHow::AUTO,
         };
         let (start, len) = fill.source_span();
-        let mut offers = FillOffers::default();
-        for across in fill.lanes().take(OFFERING_LANES) {
+        let lanes = fill.lanes().take(OFFERING_LANES).map(|across| {
             let cells = (0..len).map(|i| fill.at(start + i, across));
-            let seeds: Vec<Seed> = cells.map(|at| self.seed_at(at)).collect();
-            offers = offers.or(FillOffers::of(&seeds, &self.custom_lists));
-        }
-        offers
+            cells.map(|at| self.seed_at(at)).collect()
+        });
+        let lanes: Vec<Vec<Seed>> = lanes.collect();
+        let alone = numbers_alone(source, lanes.iter().map(Vec::as_slice));
+        let offers = lanes.iter().zip(alone);
+        offers.fold(FillOffers::default(), |offers, (seeds, alone)| {
+            offers.or(FillOffers::of(seeds, &self.custom_lists, alone))
+        })
     }
 
     /// The cell as a fill sees it.
@@ -658,12 +674,13 @@ impl GridState {
         // Runs of one source style along a lane that change their targets,
         // as (first, last, lane, style).
         let mut style_runs: Vec<(u32, u32, u32, CellStyle)> = Vec::new();
-        for (across, cells, seeds) in lanes {
+        let alone = numbers_alone(fill.source, lanes.iter().map(|(_, _, s)| s.as_slice()));
+        for ((across, cells, seeds), alone) in lanes.into_iter().zip(alone) {
             let series = if let (Some(values), [seed]) = (values, seeds.as_slice()) {
                 Series::values(seed.clone(), values.to_vec())
             } else {
                 let kind = fill.how.kind;
-                Series::of_kind(seeds, book.date_system(), &self.custom_lists, kind)
+                Series::of_kind(seeds, book.date_system(), &self.custom_lists, kind, alone)
             };
             let mut run: Option<(u32, u32, Option<NumberFormat>)> = None;
             let mut style_run: Option<(u32, u32, CellStyle, bool)> = None;

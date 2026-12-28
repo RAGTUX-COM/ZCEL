@@ -13,8 +13,8 @@
 //! since undoing them is the grid's.
 
 use crate::{
-    Axis, Book, CellRange, CellRef, CellStyle, ConditionalRule, MAX_COLS, MAX_ROWS, MergeError,
-    NamedStyle, NumberFormat, SheetId, StylePatch,
+    Axis, Book, Border, Borders, CellRange, CellRef, CellStyle, ConditionalRule, MAX_COLS,
+    MAX_ROWS, MergeError, NamedStyle, NumberFormat, SheetId, Side, StylePatch,
 };
 
 /// The most cells of a source read one by one, and the most pieces one
@@ -408,6 +408,142 @@ impl Book {
         }
         Ok(())
     }
+
+    /// Gives the cells `band`, inserted along `axis`, the look of the line
+    /// of cells before them, or `after` them; plain where there is none.
+    /// Of borders they get those the lines before and after them both
+    /// have, so that a grid of them goes on, as Excel's do
+    /// (`tools/oracle/windows/insert-looks.ps1`).
+    pub fn dress_inserted(&mut self, sheet: SheetId, band: CellRange, axis: Axis, after: bool) {
+        let shared = self.shared_borders(sheet, band, axis);
+        match line_beside(band, axis, after) {
+            Some(line) => {
+                let copied = self.copied_formats(sheet, line);
+                let options = PaintOptions {
+                    borders: false,
+                    merges: false,
+                    conditional: PaintConditional::Leave,
+                    ..PaintOptions::ALL
+                };
+                let _ = self.paint_copied(&copied, sheet, band, options);
+            }
+            None => {
+                self.set_style(sheet, band, StylePatch::clear());
+                self.set_format(sheet, band, NumberFormat::general());
+            }
+        }
+        let patch = |borders| {
+            let only = CellStyle {
+                borders,
+                ..CellStyle::default()
+            };
+            StylePatch::from_style(only).borders_alone()
+        };
+        self.set_style(sheet, band, patch(Borders::default()));
+        for (cells, borders) in shared {
+            self.set_style(sheet, cells, patch(borders));
+        }
+    }
+
+    /// The borders the cells before and after each part of `band` both
+    /// have, where there are any. A line between two cells may be written
+    /// on either.
+    fn shared_borders(
+        &self,
+        sheet: SheetId,
+        band: CellRange,
+        axis: Axis,
+    ) -> Vec<(CellRange, Borders)> {
+        let (Some(before), Some(after)) = (
+            line_beside(band, axis, false),
+            line_beside(band, axis, true),
+        ) else {
+            return Vec::new();
+        };
+        let (rows, across) = (
+            axis == Axis::Rows,
+            if axis == Axis::Rows {
+                Axis::Cols
+            } else {
+                Axis::Rows
+            },
+        );
+        let extent = across.of(self.formatted_extent(sheet));
+        let (first, last) = (across.of(band.start), across.of(band.end));
+        // Past what is formatted all are alike.
+        let read = last.min(extent.max(first).saturating_add(1));
+        let at = |line: u32, lane: u32| match axis {
+            Axis::Rows => CellRef::new(line, lane),
+            Axis::Cols => CellRef::new(lane, line),
+        };
+        let borders = |line: Option<u32>, lane: Option<u32>| match (line, lane) {
+            (Some(line), Some(lane)) if line < axis.size() && lane < across.size() => {
+                self.style_at(sheet, at(line, lane)).borders
+            }
+            _ => Borders::default(),
+        };
+        let (before, after) = (axis.of(before.start), axis.of(after.start));
+        let of = |lane: Option<u32>| [Some(before), Some(after)].map(|line| borders(line, lane));
+        let (mut prev, mut here) = (of(first.checked_sub(1)), of(Some(first)));
+        let mut found: Vec<(CellRange, Borders)> = Vec::new();
+        for lane in first..=read {
+            let next = of(Some(lane + 1));
+            let [a, b] = here;
+            let same = |one: Option<Border>, other: Option<Border>| one.filter(|_| one == other);
+            // Those along the lines, and those across.
+            let (start, end, low, high) = if rows {
+                (Side::Top, Side::Bottom, Side::Left, Side::Right)
+            } else {
+                (Side::Left, Side::Right, Side::Top, Side::Bottom)
+            };
+            let between = a.get(end).or(b.get(start));
+            let mut shared = Borders::default();
+            if between.is_some() {
+                let above = borders(before.checked_sub(1), Some(lane));
+                let below = borders(Some(after + 1), Some(lane));
+                shared.set(start, same(between, a.get(start).or(above.get(end))));
+                shared.set(end, same(between, b.get(end).or(below.get(start))));
+            }
+            let side = |own: Side, other: Side, beside: &[Borders; 2]| {
+                same(
+                    a.get(own).or(beside[0].get(other)),
+                    b.get(own).or(beside[1].get(other)),
+                )
+            };
+            shared.set(low, side(low, high, &prev));
+            shared.set(high, side(high, low, &next));
+            shared.diagonal = a.diagonal.filter(|_| a.diagonal == b.diagonal);
+            if shared != Borders::default() {
+                let to = if lane == read { last } else { lane };
+                let cells =
+                    CellRange::new(at(axis.of(band.start), lane), at(axis.of(band.end), to));
+                match found.last_mut() {
+                    Some((run, borders))
+                        if *borders == shared && across.of(run.end) + 1 == lane =>
+                    {
+                        run.end = cells.end;
+                    }
+                    _ => found.push((cells, shared)),
+                }
+            }
+            (prev, here) = (here, next);
+        }
+        found
+    }
+}
+
+/// The line of cells before `band` along `axis`, or `after` it.
+pub fn line_beside(band: CellRange, axis: Axis, after: bool) -> Option<CellRange> {
+    let (first, last) = (axis.of(band.start), axis.of(band.end));
+    let line = match after {
+        true => Some(last + 1).filter(|line| *line < axis.size())?,
+        false => first.checked_sub(1)?,
+    };
+    let at = |cell: CellRef| match axis {
+        Axis::Rows => CellRef::new(line, cell.col),
+        Axis::Cols => CellRef::new(cell.row, line),
+    };
+    Some(CellRange::new(at(band.start), at(band.end)))
 }
 
 #[cfg(test)]

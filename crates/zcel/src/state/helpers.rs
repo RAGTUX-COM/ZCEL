@@ -6,8 +6,8 @@
 //! undone. Which choices there are, and in what order, was read from Excel
 //! for fills and insertions (`tools/oracle/windows/cell-helpers.ps1`).
 
-use zcel_core::paint::{PaintConditional, PaintOptions};
-use zcel_core::{Axis, CellRange, CellRef, MAX_COLS, MAX_ROWS, NumberFormat, SheetId, StylePatch};
+use zcel_core::paint::line_beside;
+use zcel_core::{Axis, CellRange, NumberFormat, SheetId, StylePatch};
 
 use super::repeat::Repeats;
 use super::styling::FormatLayers;
@@ -332,8 +332,14 @@ impl GridState {
                 return false;
             }
             // As the line before is how they come.
-            if look != InsertLook::Before && !s.over_group(|s| s.dress(band, axis, lines, look)) {
-                s.dress(band, axis, lines, look);
+            let dress = |s: &mut Self| {
+                s.dress(band, axis, look);
+                if lines {
+                    s.size_as_beside(band, axis, look == InsertLook::After);
+                }
+            };
+            if look != InsertLook::Before && !s.over_group(dress) {
+                dress(s);
             }
             true
         });
@@ -350,59 +356,69 @@ impl GridState {
         if line_beside(band, axis, false).is_some_and(|line| !plain(self, line))
             || !plain(self, band)
         {
-            self.dress(band, axis, true, InsertLook::Before);
+            self.dress(band, axis, InsertLook::Before);
         }
+        self.size_as_beside(band, axis, false);
     }
 
-    /// Gives the cells inserted the look of the line after or before them,
-    /// but for its borders, or none. Whole rows take the height of the row
-    /// after them too, and columns the width, as Excel's do.
-    fn dress(&mut self, band: CellRange, axis: Axis, lines: bool, look: InsertLook) {
+    /// Gives the cells inserted the look of the line after or before them
+    /// (see [`zcel_core::Book::dress_inserted`]), or none. It is part of
+    /// inserting them, which protection may allow where it allows no
+    /// formatting.
+    fn dress(&mut self, band: CellRange, axis: Axis, look: InsertLook) {
         let sheet = self.sheet;
         let view = self.view();
         let layers = FormatLayers::capture(&self.book, sheet);
-        let like = match look {
-            InsertLook::Before => line_beside(band, axis, false),
-            InsertLook::After => line_beside(band, axis, true),
-            InsertLook::Plain => None,
-        };
-        match like {
-            Some(line) => {
-                let formats = self.book.copied_formats(sheet, line);
-                let options = PaintOptions {
-                    borders: false,
-                    merges: false,
-                    conditional: PaintConditional::Leave,
-                    ..PaintOptions::ALL
-                };
-                let _ = self.book.paint_copied(&formats, sheet, band, options);
-            }
-            None => {
-                self.book.set_style_on(sheet, &[band], StylePatch::clear());
-                self.book
-                    .set_format_on(sheet, &[band], NumberFormat::general());
-                self.book.clear_conditional_rules(sheet, Some(band));
-            }
+        if look == InsertLook::Plain {
+            self.book.set_style_on(sheet, &[band], StylePatch::clear());
+            self.book
+                .set_format_on(sheet, &[band], NumberFormat::general());
+            self.book.clear_conditional_rules(sheet, Some(band));
+        } else {
+            let after = look == InsertLook::After;
+            self.book.dress_inserted(sheet, band, axis, after);
         }
         self.revision += 1;
         self.push_change(Change {
             formats: Some(FormatStep::Layers(layers)),
+            of_insertion: true,
             ..Change::at(view)
         });
-        let Some(line) = like.filter(|_| lines && look == InsertLook::After) else {
-            return;
-        };
+    }
+
+    /// Makes whole lines inserted as high or wide as the one before or
+    /// `after` them was made by hand; a hidden one says nothing.
+    fn size_as_beside(&mut self, band: CellRange, axis: Axis, after: bool) {
+        let sheet = self.sheet;
+        let line = line_beside(band, axis, after).map(|line| axis.of(line.start));
+        let line = line.filter(|line| !self.book.is_line_hidden(sheet, axis, *line));
         let size = match axis {
             Axis::Rows => {
-                let height = self.book.row_height(sheet, line.start.row);
+                let height = line.and_then(|line| self.book.row_height(sheet, line));
+                let height = height.filter(|height| height.custom);
+                if (band.start.row..=band.end.row)
+                    .all(|row| self.book.row_height(sheet, row) == height)
+                {
+                    return;
+                }
                 SizeStep::Rows(self.put_heights(band, |_| height), None)
             }
             Axis::Cols => {
-                let width = self.book.col_width_setting(sheet, line.start.col);
+                let width = line.and_then(|line| self.book.col_width_setting(sheet, line));
+                if (band.start.col..=band.end.col)
+                    .all(|col| self.book.col_width_setting(sheet, col) == width)
+                {
+                    return;
+                }
                 SizeStep::Cols(self.put_widths(band, |_| width))
             }
         };
-        self.record_size(size);
+        let view = self.view();
+        self.push_change(Change {
+            size: Some(size),
+            of_insertion: true,
+            ..Change::at(view)
+        });
     }
 
     /// Sets the heights of the rows of `band`, counted from its first, and
@@ -536,28 +552,6 @@ fn pasted_mark(repeats: &Repeats) -> Option<u64> {
 /// Whether a fill from `source` to `target` runs along the columns.
 pub fn fills_down(source: CellRange, target: CellRange) -> bool {
     (target.start.col, target.end.col) == (source.start.col, source.end.col)
-}
-
-/// The line of cells before `band` along `axis`, or `after` it.
-fn line_beside(band: CellRange, axis: Axis, after: bool) -> Option<CellRange> {
-    let (first, last, size) = match axis {
-        Axis::Rows => (band.start.row, band.end.row, MAX_ROWS),
-        Axis::Cols => (band.start.col, band.end.col, MAX_COLS),
-    };
-    let line = match after {
-        true => Some(last + 1).filter(|line| *line < size)?,
-        false => first.checked_sub(1)?,
-    };
-    Some(match axis {
-        Axis::Rows => CellRange::new(
-            CellRef::new(line, band.start.col),
-            CellRef::new(line, band.end.col),
-        ),
-        Axis::Cols => CellRange::new(
-            CellRef::new(band.start.row, line),
-            CellRef::new(band.end.row, line),
-        ),
-    })
 }
 
 #[cfg(test)]

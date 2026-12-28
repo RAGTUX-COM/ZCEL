@@ -6,9 +6,7 @@
 //!
 //! [`Book::plan_shift_cells`]: zcel_core::Book::plan_shift_cells
 
-use zcel_core::{
-    Axis, Borders, CellRange, CellRef, CellStyle, Inserted, NumberFormat, ShiftCells, StylePatch,
-};
+use zcel_core::{Axis, CellRange, Inserted, ShiftCells};
 
 use super::data::DataStep;
 use super::drawings::DrawingStep;
@@ -153,53 +151,15 @@ impl GridState {
         let undo_len = self.undo_len();
         self.apply_shift(plan)?;
         if insert {
-            self.format_inserted(band, axis);
+            // Part of the step that inserted them, whose undo puts the
+            // sheet's formats back.
+            self.book.dress_inserted(self.sheet, band, axis, false);
+            self.revision += 1;
         }
         if insert && axis == Axis::Rows {
             self.fill_new_rows(band, undo_len);
         }
         Ok(())
-    }
-
-    /// Gives the cells Insert Cells made the format of the cell above
-    /// them (Shift Down) or to their left (Shift Right), without its
-    /// borders, as Excel does; in the first row or column they are
-    /// plain. Part of the step that inserted them, whose undo puts the
-    /// sheet's formats back.
-    fn format_inserted(&mut self, band: CellRange, axis: Axis) {
-        let sheet = self.sheet;
-        let (first, last) = match axis {
-            Axis::Rows => (band.start.col, band.end.col),
-            Axis::Cols => (band.start.row, band.end.row),
-        };
-        for lane in first..=last {
-            let (from, cells) = match axis {
-                Axis::Rows => {
-                    let cell = |row| CellRef::new(row, lane);
-                    (
-                        band.start.row.checked_sub(1).map(cell),
-                        CellRange::new(cell(band.start.row), cell(band.end.row)),
-                    )
-                }
-                Axis::Cols => {
-                    let cell = |col| CellRef::new(lane, col);
-                    (
-                        band.start.col.checked_sub(1).map(cell),
-                        CellRange::new(cell(band.start.col), cell(band.end.col)),
-                    )
-                }
-            };
-            let style = from.map(|from| CellStyle {
-                borders: Borders::default(),
-                ..self.book.style_at(sheet, from)
-            });
-            let patch = StylePatch::from_style(style.unwrap_or_default());
-            self.book.set_style(sheet, cells, patch);
-            let format = from.and_then(|from| self.book.format_at(sheet, from).cloned());
-            self.book
-                .set_format(sheet, cells, format.unwrap_or_else(NumberFormat::general));
-        }
-        self.revision += 1;
     }
 
     /// Inserts the cells of `band`, moving the cells below it in its

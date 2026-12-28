@@ -8,9 +8,17 @@
 //! Nothing pasted in zcel waits for it, but into the text of an entry or a
 //! field. Quitting waits, so that a copy outlives zcel as it did.
 
+use std::time::Duration;
+
 use gpui::{App, ClipboardItem, Global, Subscription};
 
 use crate::state::Clip;
+
+/// Another program has the clipboard to itself while it reads it, as
+/// programs that keep what is copied do at every change: how often it is
+/// tried again, and after how long.
+const TRIES: u32 = 40;
+const PAUSE: Duration = Duration::from_millis(50);
 
 /// The large copy whose text is being made.
 struct Making {
@@ -26,13 +34,29 @@ pub(super) fn mark(clip: &Clip) -> String {
     format!("cells {} {}", std::process::id(), clip.id)
 }
 
-/// Whether the clipboard's `item` is `clip`, whatever its text.
-pub(super) fn is_marked(item: &ClipboardItem, clip: &Clip) -> bool {
-    item.metadata().is_some_and(|m| *m == mark(clip))
+/// What the mark of a copy ends with while its text is made.
+const UNFINISHED: &str = " unfinished";
+
+/// Whether the clipboard's `item` is a copy of cells whose text its zcel
+/// has not made yet.
+pub(super) fn is_unfinished(item: &ClipboardItem) -> bool {
+    item.metadata().is_some_and(|m| m.ends_with(UNFINISHED))
 }
 
-fn put(text: &str, clip: &Clip, cx: &mut App) {
-    let item = ClipboardItem::new_string_with_metadata(text.to_owned(), mark(clip));
+/// The mark of the clipboard's `item`, the same before its text is made
+/// and after.
+pub(super) fn mark_on(item: &ClipboardItem) -> Option<&str> {
+    let mark = item.metadata()?;
+    Some(mark.strip_suffix(UNFINISHED).unwrap_or(mark))
+}
+
+/// Whether the clipboard's `item` is `clip`, whatever its text.
+pub(super) fn is_marked(item: &ClipboardItem, clip: &Clip) -> bool {
+    mark_on(item).is_some_and(|m| m == mark(clip))
+}
+
+fn put(text: &str, mark: String, cx: &mut App) {
+    let item = ClipboardItem::new_string_with_metadata(text.to_owned(), mark);
     cx.write_to_clipboard(item);
 }
 
@@ -40,16 +64,21 @@ fn put(text: &str, clip: &Clip, cx: &mut App) {
 /// soon as it is made.
 pub(super) fn copy_out(clip: &Clip, cx: &mut App) {
     if let Some(text) = clip.text_made() {
-        put(text, clip, cx);
+        put(text, mark(clip), cx);
         return;
     }
-    put("", clip, cx);
+    put("", mark(clip) + UNFINISHED, cx);
     let (id, making) = (clip.id, clip.clone());
     match cx.has_global::<Making>() {
         true => cx.global_mut::<Making>().clip = Some(clip.clone()),
         false => {
             let quit = cx.on_app_quit(|cx| {
-                finish(cx);
+                for _ in 0..TRIES / 4 {
+                    if finish(cx) {
+                        break;
+                    }
+                    std::thread::sleep(PAUSE);
+                }
                 async {}
             });
             cx.set_global(Making {
@@ -65,14 +94,18 @@ pub(super) fn copy_out(clip: &Clip, cx: &mut App) {
             text.text();
         })
         .await;
-        cx.update(|cx| {
-            let still = cx.global::<Making>().clip.as_ref();
-            if still.is_some_and(|c| c.id == id) {
-                finish(cx);
+        for _ in 0..TRIES {
+            let done = cx.update(|cx| {
+                let still = cx.global::<Making>().clip.as_ref();
+                still.is_none_or(|c| c.id != id) || finish(cx)
+            });
+            if done {
+                break;
             }
-            // The Office Clipboard shows how it starts.
-            cx.refresh_windows();
-        });
+            work.timer(PAUSE).await;
+        }
+        // The Office Clipboard shows how it starts.
+        cx.update(|cx| cx.refresh_windows());
         // The rest of the copy is made too, and lets go of the book.
         work.spawn(async move { making.prepare() }).await;
     })
@@ -80,18 +113,27 @@ pub(super) fn copy_out(clip: &Clip, cx: &mut App) {
 }
 
 /// Has the text of the last copy on the clipboard now, waiting for it, if
-/// the copy is still there.
-pub(super) fn finish(cx: &mut App) {
+/// the copy is still there. `false` when the clipboard could not be read or
+/// written, so that it is to be tried again.
+pub(super) fn finish(cx: &mut App) -> bool {
     if !cx.has_global::<Making>() {
-        return;
+        return true;
     }
-    let Some(clip) = cx.global_mut::<Making>().clip.take() else {
-        return;
+    let Some(clip) = cx.global::<Making>().clip.clone() else {
+        return true;
     };
-    let item = cx.read_from_clipboard();
-    if item.is_some_and(|item| is_marked(&item, &clip)) {
-        put(clip.text(), &clip, cx);
+    let on_it = |cx: &App| cx.read_from_clipboard();
+    let Some(item) = on_it(cx) else {
+        return false;
+    };
+    if is_marked(&item, &clip) {
+        put(clip.text(), mark(&clip), cx);
+        if on_it(cx).is_none_or(|item| is_marked(&item, &clip) && is_unfinished(&item)) {
+            return false;
+        }
     }
+    cx.global_mut::<Making>().clip = None;
+    true
 }
 
 /// The text on the clipboard, for an entry or a field.
@@ -195,6 +237,75 @@ mod tests {
         vcx.write_to_clipboard(ClipboardItem::new_string("theirs".to_owned()));
         vcx.run_until_parked();
         assert_eq!(text(vcx).as_deref(), Some("theirs"));
+    }
+
+    /// Another zcel's copy whose text is not made yet is not taken for the
+    /// one made here before it.
+    #[gpui::test]
+    fn an_unfinished_copy_of_another_zcel_is_not_ours(cx: &mut TestAppContext) {
+        let (wb, vcx) = copied(cx);
+        vcx.run_until_parked();
+        let theirs = "cells 0 1".to_owned();
+        vcx.write_to_clipboard(ClipboardItem::new_string_with_metadata(
+            String::new(),
+            theirs.clone() + UNFINISHED,
+        ));
+        paste(&wb, vcx, "E1");
+        assert_eq!(input(&wb, vcx, "E1"), None);
+        wb.read_with(vcx, |wb, _| {
+            let said = wb.notice.as_ref().unwrap();
+            assert!(said.text.contains("again in a moment"), "{}", said.text);
+        });
+        let item = ClipboardItem::new_string_with_metadata("7\t8".to_owned(), theirs);
+        vcx.write_to_clipboard(item);
+        paste(&wb, vcx, "E1");
+        assert_eq!(input(&wb, vcx, "F1").as_deref(), Some("8"));
+    }
+
+    /// Files copied in another program are not our cells.
+    #[gpui::test]
+    fn files_copied_since_are_not_the_cells_copied_before(cx: &mut TestAppContext) {
+        let (wb, vcx) = copied(cx);
+        vcx.run_until_parked();
+        let files = gpui::ExternalPaths(vec![std::path::PathBuf::from("a.txt")].into());
+        vcx.write_to_clipboard(ClipboardItem {
+            entries: vec![gpui::ClipboardEntry::ExternalPaths(files)],
+        });
+        paste(&wb, vcx, "E1");
+        assert_ne!(input(&wb, vcx, "E1").as_deref(), Some("0"));
+        assert_eq!(input(&wb, vcx, "F1"), None);
+    }
+
+    /// The sheet it was copied from is deleted and the text is all there.
+    #[gpui::test]
+    fn the_text_outlives_its_sheet(cx: &mut TestAppContext) {
+        let (wb, vcx) = copied(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.update(cx, |s| {
+                let sheet = s.sheet();
+                s.add_sheet();
+                assert_ne!(s.sheet(), sheet);
+                s.switch_sheet(sheet);
+                s.remove_sheet().unwrap();
+            });
+        });
+        vcx.run_until_parked();
+        assert!(text(vcx).unwrap().starts_with("0\t1\t2\n"));
+    }
+
+    /// Cut cells pasted before their text is made have moved, once.
+    #[gpui::test]
+    fn a_large_cut_moves_once(cx: &mut TestAppContext) {
+        let (wb, vcx) = copied(cx);
+        wb.update(vcx, |wb, cx| {
+            wb.state.go_to_reference("A1:C100").unwrap();
+            wb.copy(true, cx);
+        });
+        paste(&wb, vcx, "E1");
+        assert_eq!(input(&wb, vcx, "A100"), None);
+        assert_eq!(input(&wb, vcx, "G100").as_deref(), Some("299"));
+        vcx.run_until_parked();
+        assert!(text(vcx).unwrap().starts_with("0\t1\t2\n"));
     }
 
     #[gpui::test]

@@ -239,6 +239,45 @@ impl Search {
             .is_some_and(|text| self.is_match(&text))
     }
 
+    /// The cells of `range` there is something to read in, by rows: looking
+    /// in values also those a formula spills into.
+    fn cells<'a>(
+        &self,
+        book: &'a Book,
+        sheet: SheetId,
+        range: CellRange,
+    ) -> Box<dyn Iterator<Item = CellRef> + 'a> {
+        let mut held = book.occupied_cells(sheet, range).peekable();
+        let spilled = match self.options.look_in {
+            LookIn::Formulas => Vec::new(),
+            LookIn::Values => book.spilled_cells(sheet, range),
+        };
+        if spilled.is_empty() {
+            return Box::new(held);
+        }
+        let mut spilled = spilled.into_iter().peekable();
+        let key = |at: &CellRef| (at.row, at.col);
+        Box::new(std::iter::from_fn(move || {
+            match (held.peek(), spilled.peek()) {
+                (Some(a), Some(b)) if key(b) < key(a) => spilled.next(),
+                (None, _) => spilled.next(),
+                _ => held.next(),
+            }
+        }))
+    }
+
+    /// The last row and column of `sheet` this search reads.
+    fn last_cell(&self, book: &Book, sheet: SheetId) -> Option<CellRef> {
+        let held = book.last_occupied(sheet)?;
+        if self.options.look_in == LookIn::Formulas {
+            return Some(held);
+        }
+        let areas = book.spill_areas(sheet);
+        Some(areas.fold(held, |end, area| {
+            CellRef::new(end.row.max(area.end.row), end.col.max(area.end.col))
+        }))
+    }
+
     /// Every matching cell, in the order a search visits them.
     pub fn find_all(&self, book: &Book, within: Within) -> Vec<Found> {
         self.find_all_while(book, within, || true)
@@ -256,7 +295,7 @@ impl Search {
         let mut found = Vec::new();
         for sheet in Self::sheets(book, within) {
             let first = found.len();
-            for (i, at) in book.occupied_cells(sheet, EVERYTHING).enumerate() {
+            for (i, at) in self.cells(book, sheet, EVERYTHING).enumerate() {
                 if i % CELLS_BETWEEN_ASKS == 0 && !goes_on() {
                     return None;
                 }
@@ -351,7 +390,7 @@ impl Search {
         from: CellRef,
         forward: bool,
     ) -> Option<CellRef> {
-        let end = book.last_occupied(sheet)?;
+        let end = self.last_cell(book, sheet)?;
         let key = |at: CellRef| match self.options.order {
             SearchOrder::ByRows => (at.row, at.col),
             SearchOrder::ByColumns => (at.col, at.row),
@@ -375,7 +414,7 @@ impl Search {
             }
             let columns = lines(CellRef::new(0, left), CellRef::new(end.row, right));
             let mut best: Option<CellRef> = None;
-            for at in book.occupied_cells(sheet, columns) {
+            for at in self.cells(book, sheet, columns) {
                 let sooner = best.is_none_or(|b| (key(at) < key(b)) == forward);
                 if sooner && inside(at) && self.finds(book, sheet, at) {
                     best = Some(at);
@@ -394,12 +433,16 @@ impl Search {
         let rows = |top, bottom| lines(CellRef::new(top, 0), CellRef::new(bottom, end.col));
         let matches = |at: &CellRef| inside(*at) && self.finds(book, sheet, *at);
         if forward {
-            return book.occupied_cells(sheet, rows(top, bottom)).find(matches);
+            return self.cells(book, sheet, rows(top, bottom)).find(matches);
         }
+        // What is spilled is looked for in every formula's reach each time.
+        let spills =
+            self.options.look_in == LookIn::Values && book.spill_areas(sheet).next().is_some();
+        let at_a_time = if spills { MAX_ROWS } else { ROWS_AT_A_TIME };
         let mut last = bottom;
         loop {
-            let first = last.saturating_sub(ROWS_AT_A_TIME - 1).max(top);
-            let cells: Vec<CellRef> = book.occupied_cells(sheet, rows(first, last)).collect();
+            let first = last.saturating_sub(at_a_time - 1).max(top);
+            let cells: Vec<CellRef> = self.cells(book, sheet, rows(first, last)).collect();
             if let Some(at) = cells.into_iter().rev().find(matches) {
                 return Some(at);
             }
@@ -503,6 +546,43 @@ mod tests {
         assert!(!with("app", |o| o.match_case = true).is_match("APPLE"));
         assert!(with("APP", |o| o.match_case = true).is_match("APPLE"));
         assert!(Search::new("", SearchOptions::default()).is_none());
+    }
+
+    /// Excel finds what a formula spills looking in values, and only the
+    /// formula itself looking in formulas.
+    #[test]
+    fn spilled_values_are_found() {
+        let book = book(&[("B2", "=SEQUENCE(3,2,7)"), ("A3", "9"), ("D9", "x 9")]);
+        let sheet = book.first_sheet();
+        let within = Within::Sheet(sheet);
+        let values = with("9", |o| o.look_in = LookIn::Values);
+        let found = values.find_all(&book, within);
+        assert_eq!(names(&found), ["A3", "B3", "D9"]);
+        let columns = with("1", |o| {
+            o.look_in = LookIn::Values;
+            o.order = SearchOrder::ByColumns;
+        });
+        assert_eq!(names(&columns.find_all(&book, within)), ["B4", "C3", "C4"]);
+        for search in [&values, &columns] {
+            let found = search.find_all(&book, within);
+            for (i, from) in found.iter().enumerate() {
+                let next = search.find_next(&book, within, *from, true);
+                assert_eq!(next, Some(found[(i + 1) % found.len()]));
+                let before = search.find_next(&book, within, *from, false);
+                assert_eq!(before, Some(found[(i + found.len() - 1) % found.len()]));
+            }
+        }
+        assert_eq!(names(&search("9").find_all(&book, within)), ["A3", "D9"]);
+        // A spill past every cell typed.
+        let alone = self::book(&[("A1", "=SEQUENCE(4)")]);
+        let four = with("4", |o| o.look_in = LookIn::Values);
+        let from = Found {
+            sheet: alone.first_sheet(),
+            at: at("A1"),
+        };
+        let within = Within::Sheet(from.sheet);
+        let next = four.find_next(&alone, within, from, true);
+        assert_eq!(next.map(|f| f.at), Some(at("A4")));
     }
 
     #[test]

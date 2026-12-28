@@ -1240,13 +1240,23 @@ worksheet functions zcel computes, see [functions.md](functions.md).
   Where cells dragged with Shift leave a gap in other rows or columns than
   they go to, it stays open. In the menu of the fill handle Flash Fill has
   another letter, as Excel's is also that of Fill Formatting Only, and the cells'
-  menu has no Quick Analysis.
+  menu has no Quick Analysis. With a screen reader Ctrl alone, which stops
+  its speech, does not open Paste Options; Alt+Shift+F10 does. While another
+  zcel makes the text of a large copy, pasting it here says to try again in
+  a moment, and other programs find the clipboard empty.
+- **AutoFill** gives Excel's cells for 3,900 fills watched
+  (`tests/oracle/fill-kinds.txt` and `fill-more.txt`). Fill Weekdays from
+  names of days that do not go forward or are of a weekend, or from dates a
+  month but for a day or two apart that end in February, differs.
 - **Insert and Delete Cells.** Where a merged cell lies across the moving
   cells' edge, Excel offers to unmerge it and zcel refuses. The inserted
-  cells take the format of the cell above them or to their left without
-  its borders, as Excel's do (`tests/oracle/insert-formats.txt`), and so
-  do whole rows and columns; conditional formats and data validation are
-  not spread into them.
+  cells take the format of the cell above them or to their left, and of the
+  borders those the cells on both sides have, as Excel's do
+  (`tests/oracle/insert-formats.txt`), and so do whole rows and columns, with
+  the height or width set by hand. A line between two rows that Excel keeps
+  on both of them zcel keeps on one, so where only that line is there the
+  row inserted has it on one side. Conditional formats and data validation
+  are not spread into what is inserted after their last cell.
   Formatting past the last value or note in the moving lanes stays where
   it is. Deleting a table's totals row, or all of its
   data rows, by Delete Cells is refused, and structured references to
@@ -1599,7 +1609,8 @@ worksheet functions zcel computes, see [functions.md](functions.md).
     choice.
   - *Find and Replace.* The tabs have no access keys. Options has no
     Format buttons: a search cannot be narrowed by format. Look in
-    offers Formulas and Values, not Notes or Comments. Find All lists
+    offers Formulas and Values, not Notes or Comments. Looking in values
+    finds cells in hidden rows too, which Excel leaves out. Find All lists
     sheet, cell and value in one column where Excel has six, and the
     list is not sorted by a click on a heading. A search that finds
     nothing is said in the status bar, not in a message box. The count
