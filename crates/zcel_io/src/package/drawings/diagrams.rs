@@ -343,7 +343,7 @@ pub enum Design {
     Style(OwnStyle),
     /// Whether what follows is at the left of what goes before.
     RightToLeft(bool),
-    /// Another layout, whatever the one it has: see [`in_layout`].
+    /// Another layout, whatever the one it has: see `in_layout`.
     Layout(OwnLayout),
     /// As it is made: what was done by hand to its shapes and to the look
     /// of its text goes, and so do its colours, its style and its way.

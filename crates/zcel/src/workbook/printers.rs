@@ -9,7 +9,7 @@
 //! the traits. Below them are `spooler.rs` and `gdi.rs`.
 //!
 //! No test prints. What starts a print job is not compiled for tests nor
-//! for the build that pictures zcel, and [`Printers::of`] gives them the
+//! for the build that pictures zcel, and [`of`] gives them the
 //! printers made for them, or none.
 
 use std::sync::Arc;

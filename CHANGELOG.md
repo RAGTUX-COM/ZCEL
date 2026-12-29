@@ -1356,6 +1356,8 @@ ordinary code changes meet the optimised build before a tag.
 - An SVG picture could name a file on this computer or another, which zcel
   read when the picture was shown; Windows signs you in to the computer such
   a path names. Only what is inside the SVG file is drawn now.
+- On Linux, zbus is updated to 5.19.1 (RUSTSEC-2026-0724): a message with a
+  header field it did not know could cut zcel off from D-Bus.
 
 ### Fixed
 
