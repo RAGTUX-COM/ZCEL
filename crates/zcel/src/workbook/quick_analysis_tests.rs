@@ -56,6 +56,16 @@ fn keys(vcx: &mut VisualTestContext, keys: &str) {
     vcx.run_until_parked();
 }
 
+/// Ctrl+Q, or what it does on macOS, where no key is bound to it.
+fn open_callout(vcx: &mut VisualTestContext) {
+    if cfg!(target_os = "macos") {
+        vcx.dispatch_action(super::QuickAnalysis);
+        vcx.run_until_parked();
+    } else {
+        keys(vcx, "ctrl-q");
+    }
+}
+
 /// Whether the button shows, and if so whether its callout is open.
 fn button() -> Option<bool> {
     seen::last_frame()
@@ -125,7 +135,7 @@ fn the_button_shows_at_cells_with_data(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(button(), None);
     // Ctrl+Q opens it all the same.
-    keys(vcx, "ctrl-q");
+    open_callout(vcx);
     assert_eq!(page(&wb, vcx), Some(Page::Formatting));
 }
 
@@ -157,7 +167,7 @@ fn it_leaves_the_corner_to_paste_options(cx: &mut TestAppContext) {
 fn ctrl_q_takes_the_region_and_its_pages_turn_by_key(cx: &mut TestAppContext) {
     let (wb, vcx) = open(BLOCK, cx);
     select(&wb, vcx, "B2:B2");
-    keys(vcx, "ctrl-q");
+    open_callout(vcx);
     let range = wb.read_with(vcx, |wb, _| wb.state.selection());
     assert_eq!(range.to_string(), "A1:C3");
     assert_eq!(
@@ -196,7 +206,8 @@ fn a_choice_shows_on_the_sheet_before_it_is_picked(cx: &mut TestAppContext) {
     let (wb, vcx) = open(BLOCK, cx);
     select(&wb, vcx, "A1:C3");
     let (before, _) = kept(&wb, vcx);
-    keys(vcx, "ctrl-q o tab");
+    open_callout(vcx);
+    keys(vcx, "o tab");
     assert_eq!(input(&wb, vcx, "B4"), "=SUM(B2:B3)");
     assert_eq!(kept(&wb, vcx), (before, true));
     keys(vcx, "right");
@@ -204,7 +215,8 @@ fn a_choice_shows_on_the_sheet_before_it_is_picked(cx: &mut TestAppContext) {
     keys(vcx, "escape");
     assert_eq!(input(&wb, vcx, "B4"), "");
     assert_eq!(kept(&wb, vcx), (before, false));
-    keys(vcx, "ctrl-q o tab right enter");
+    open_callout(vcx);
+    keys(vcx, "o tab right enter");
     assert_eq!(input(&wb, vcx, "B4"), "=AVERAGE(B2:B3)");
     assert_eq!(page(&wb, vcx), None);
     assert!(!kept(&wb, vcx).1);
@@ -219,7 +231,8 @@ fn a_choice_shows_on_the_sheet_before_it_is_picked(cx: &mut TestAppContext) {
 fn the_row_of_choices_follows_the_keys(cx: &mut TestAppContext) {
     let (wb, vcx) = open(BLOCK, cx);
     select(&wb, vcx, "A1:C3");
-    keys(vcx, "ctrl-q o tab right right right right right");
+    open_callout(vcx);
+    keys(vcx, "o tab right right right right right");
     let first = |vcx: &mut VisualTestContext| {
         wb.read_with(vcx, |wb, _| wb.quick.open.as_ref().unwrap().first)
     };
@@ -235,7 +248,8 @@ fn the_row_of_choices_follows_the_keys(cx: &mut TestAppContext) {
 fn the_pointer_shows_and_picks_a_choice(cx: &mut TestAppContext) {
     let (wb, vcx) = open(BLOCK, cx);
     select(&wb, vcx, "A1:C3");
-    keys(vcx, "ctrl-q o");
+    open_callout(vcx);
+    keys(vcx, "o");
     let (before, _) = kept(&wb, vcx);
     let to = choice(&wb, vcx, 1);
     vcx.simulate_mouse_move(to, None, Modifiers::none());
@@ -250,7 +264,7 @@ fn the_pointer_shows_and_picks_a_choice(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(input(&wb, vcx, "C4"), "=SUM(C2:C3)");
     // A click beside the callout closes it and changes nothing.
-    keys(vcx, "ctrl-q");
+    open_callout(vcx);
     vcx.simulate_click(point(px(2.), px(2.)), Modifiers::none());
     vcx.run_until_parked();
     assert_eq!(page(&wb, vcx), None);
@@ -262,7 +276,8 @@ fn the_pointer_shows_and_picks_a_choice(cx: &mut TestAppContext) {
 fn greater_than_asks_for_a_value(cx: &mut TestAppContext) {
     let (wb, vcx) = open(BLOCK, cx);
     select(&wb, vcx, "A1:C3");
-    keys(vcx, "ctrl-q tab right right right enter");
+    open_callout(vcx);
+    keys(vcx, "tab right right right enter");
     let range = wb.read_with(vcx, |wb, _| wb.state.selection());
     assert_eq!(range.to_string(), "B2:C3");
     assert!(wb.read_with(vcx, |wb, _| wb.rule_bar_asks()));
@@ -272,7 +287,8 @@ fn greater_than_asks_for_a_value(cx: &mut TestAppContext) {
 fn texts_have_no_sparklines_and_charts_of_their_own(cx: &mut TestAppContext) {
     let (wb, vcx) = open(&[("A1", "x"), ("A2", "y")], cx);
     select(&wb, vcx, "A1:A2");
-    keys(vcx, "ctrl-q s");
+    open_callout(vcx);
+    keys(vcx, "s");
     assert_eq!(choices(), ["[Line]", "[Column]", "[Win/Loss]"]);
     keys(vcx, "o");
     assert_eq!(choices(), ["Count below", "Count to the right"]);

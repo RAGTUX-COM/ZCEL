@@ -837,7 +837,7 @@ mod tests {
         assert_eq!(shown(&wb, vcx, "K12"), "20");
         let name = |wb: &Workbook| wb.state.selected_drawing().map(|d| d.name.clone());
         wb.read_with(vcx, |wb, _| assert_eq!(name(wb).as_deref(), Some("Spin")));
-        vcx.simulate_keystrokes("ctrl-1");
+        vcx.simulate_keystrokes(crate::workbook::primary("1"));
         vcx.run_until_parked();
         let fields: Vec<_> = seen::last_frame()
             .into_iter()

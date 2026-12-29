@@ -108,6 +108,7 @@ fn keys(vcx: &mut VisualTestContext, keys: &str) {
     vcx.run_until_parked();
 }
 
+#[cfg(not(target_os = "macos"))]
 #[gpui::test]
 fn ctrl_opens_the_ways_to_paste(cx: &mut TestAppContext) {
     let (wb, vcx) = open(&[("A1", "1"), ("A2", "=A1+1")], cx);
@@ -136,6 +137,7 @@ fn ctrl_opens_the_ways_to_paste(cx: &mut TestAppContext) {
 
 /// Ctrl pressed only once the mouse drags makes the fill a copy, and opens
 /// nothing when it is let go after the button.
+#[cfg(not(target_os = "macos"))]
 #[gpui::test]
 fn ctrl_in_a_drag_opens_nothing(cx: &mut TestAppContext) {
     let (wb, vcx) = open(&[("A1", "1")], cx);
@@ -441,8 +443,10 @@ fn inserted_rows_offer_the_look_of_the_next(cx: &mut TestAppContext) {
     vcx.dispatch_action(super::super::InsertRows);
     vcx.run_until_parked();
     assert_eq!(button(), Some(("Insert Options".into(), false)));
-    // Ctrl is Paste Options' alone.
-    keys(vcx, "control");
+    // Ctrl is Paste Options' alone. On macOS it is bound to nothing.
+    if cfg!(not(target_os = "macos")) {
+        keys(vcx, "control");
+    }
     assert!(!wb.read_with(vcx, |wb, _| wb.menu_open()));
     keys(vcx, "alt-shift-f10");
     assert_eq!(

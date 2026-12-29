@@ -974,7 +974,7 @@ mod tests {
                 ["", "", "=A3*2", ""],
                 ["", "", "", ""],
             ] {
-                keys(vcx, "ctrl-z");
+                keys(vcx, crate::workbook::primary("z"));
                 assert_eq!(column(vcx), expected);
             }
             // The table's name alone, in another cell.

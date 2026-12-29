@@ -213,7 +213,7 @@ mod tests {
         wb.read_with(vcx, |wb, _| {
             assert_eq!(wb.state.selection().to_string(), "A2:A6");
         });
-        keys(vcx, "ctrl-z");
+        keys(vcx, crate::workbook::primary("z"));
         assert_eq!(cells(&wb, vcx), "NSC d1v b2w e3x a4y c5z");
         wb.read_with(vcx, |wb, _| assert!(!wb.state.can_undo()));
         // Escape sorts nothing.
@@ -241,7 +241,7 @@ mod tests {
                 keys(vcx, "alt-s");
             }
             assert_eq!(cells(&wb, vcx), "NSC e1v d2w c3x b4y a5z");
-            keys(vcx, "ctrl-z");
+            keys(vcx, crate::workbook::primary("z"));
             assert_eq!(cells(&wb, vcx), "NSC d1v b2w e3x a4y c5z");
         }
         // Two columns are sorted without a word.
@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(all(Role::Dialog)[0].label, "Sort");
         keys(vcx, "enter");
         assert_eq!(cells(&wb, vcx), "NSC a4y b2w c5z d1v e3x");
-        keys(vcx, "ctrl-z");
+        keys(vcx, crate::workbook::primary("z"));
         // The heading over the cells names the column; without headings
         // only the cells selected are sorted.
         vcx.dispatch_action(SortDialog);
@@ -279,7 +279,7 @@ mod tests {
         assert_eq!(range(&wb, vcx).as_deref(), Some("A2:A6"));
         keys(vcx, "enter");
         assert_eq!(cells(&wb, vcx), "NSC a1v b2w c3x d4y e5z");
-        keys(vcx, "ctrl-z");
+        keys(vcx, crate::workbook::primary("z"));
 
         vcx.dispatch_action(RemoveDuplicatesDialog);
         vcx.run_until_parked();

@@ -1018,6 +1018,7 @@ mod tests {
     use zcel_core::Book;
 
     use super::*;
+    use crate::workbook::PRIMARY;
     use crate::workbook::a11y_shell::{Access, seen};
     use crate::workbook::key_bindings;
 
@@ -1232,7 +1233,7 @@ mod tests {
         assert!(of(Role::TextInput, "Refers to").disabled);
         keys(vcx, "alt-e");
         assert!(of(Role::TextInput, "Refers to").disabled);
-        keys(vcx, "ctrl-a K i n d s enter");
+        keys(vcx, &format!("{PRIMARY}-a K i n d s enter"));
         assert!(rows()[0].starts_with("Kinds,"));
         wb.read_with(vcx, |wb, _| {
             assert_eq!(wb.state.book.tables()[0].name, "Kinds");
@@ -1250,32 +1251,32 @@ mod tests {
             Some("=Sheet1!$B$2")
         );
         // Typed, and taken by Enter; the dialog stays.
-        keys(vcx, "alt-r ctrl-a = 5 enter");
+        keys(vcx, &format!("alt-r {PRIMARY}-a = 5 enter"));
         assert_eq!(definition(&wb, vcx, "Rate"), "5");
         assert!(rows()[1].starts_with("Rate, Value: 5,"));
         // Escape first gives the box back what it had.
-        keys(vcx, "alt-r ctrl-a 7 escape");
+        keys(vcx, &format!("alt-r {PRIMARY}-a 7 escape"));
         assert_eq!(
             of(Role::TextInput, "Refers to").value.as_deref(),
             Some("=5")
         );
         assert_eq!(definition(&wb, vcx, "Rate"), "5");
         // Going on asks.
-        keys(vcx, "alt-r ctrl-a 7 alt-n");
+        keys(vcx, &format!("alt-r {PRIMARY}-a 7 alt-n"));
         assert!(vcx.has_pending_prompt());
         vcx.simulate_prompt_answer("No");
         vcx.run_until_parked();
         assert_eq!(of(Role::TextInput, "Name").value.as_deref(), Some(""));
         // The buttons beside the box come after it.
-        keys(vcx, "escape alt-r ctrl-a 8 tab tab enter");
+        keys(vcx, &format!("escape alt-r {PRIMARY}-a 8 tab tab enter"));
         assert_eq!(definition(&wb, vcx, "Rate"), "8");
         // Cells are picked for it as for any box.
-        keys(vcx, "alt-r ctrl-a");
+        keys(vcx, &format!("alt-r {PRIMARY}-a"));
         crate::workbook::range_pick::pick(&wb, vcx, "B2:B3");
         keys(vcx, "enter");
         assert_eq!(definition(&wb, vcx, "Rate"), "Sheet1!$B$2:$B$3");
         // Close asks as well, and closes with the answer.
-        keys(vcx, "alt-r ctrl-a 9 tab tab tab enter");
+        keys(vcx, &format!("alt-r {PRIMARY}-a 9 tab tab tab enter"));
         assert!(vcx.has_pending_prompt());
         vcx.simulate_prompt_answer("Yes");
         vcx.run_until_parked();
@@ -1326,7 +1327,7 @@ mod tests {
         };
         // Bad, Rate: the second row.
         wb.update(vcx, |wb, _| wb.choose_name(1));
-        keys(vcx, "alt-e ctrl-a t a x alt-o v a t enter");
+        keys(vcx, &format!("alt-e {PRIMARY}-a t a x alt-o v a t enter"));
         assert!(rows()[3].starts_with("tax,"), "{:?}", rows());
         assert_eq!(formula(vcx), "=tax*2");
         assert_eq!(comment(vcx).as_deref(), Some("vat"));
@@ -1372,7 +1373,7 @@ mod tests {
             vcx.run_until_parked();
         };
         select(vcx, "B3");
-        keys(vcx, "down alt-r ctrl-a");
+        keys(vcx, &format!("down alt-r {PRIMARY}-a"));
         vcx.simulate_input("=C4");
         keys(vcx, "enter");
         // From A1, as a file has it.
@@ -1385,7 +1386,7 @@ mod tests {
         assert_eq!(refers(), "=Sheet1!E9");
         assert!(rows()[1].contains("Refers To: =Sheet1!E9,"), "{:?}", rows());
         // The form shows and takes it the same way, round the edges too.
-        keys(vcx, "alt-e tab tab tab ctrl-a");
+        keys(vcx, &format!("alt-e tab tab tab {PRIMARY}-a"));
         assert_eq!(refers(), "=Sheet1!E9");
         vcx.simulate_input("=C$1+SUM(D:D)");
         keys(vcx, "enter");

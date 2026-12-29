@@ -452,7 +452,7 @@ mod tests {
     ) -> (Entity<Workbook>, &'a mut VisualTestContext) {
         cx.update(|cx| {
             cx.bind_keys(key_bindings());
-            super::super::draw_prompts(cx);
+            super::super::prompt::draw_prompts(cx);
         });
         let (wb, vcx) = cx.add_window_view(|_, cx| Workbook::new(Book::new(), None, None, cx));
         let from = path.to_path_buf();

@@ -683,7 +683,7 @@ mod tests {
             wb.read_with(vcx, |wb, _| error(wb)).as_deref(),
             Some("Reference isn't valid.")
         );
-        press(vcx, "ctrl-a");
+        press(vcx, crate::workbook::primary("a"));
         vcx.simulate_input("=$A$1,$D$2");
         press(vcx, "enter");
         wb.read_with(vcx, |wb, _| assert!(!wb.conditional.is_modal()));
@@ -741,7 +741,7 @@ mod tests {
         press(vcx, "alt-s down down");
         assert_eq!(listed().len(), 1);
         applies(&wb, vcx, 0);
-        press(vcx, "ctrl-a");
+        press(vcx, crate::workbook::primary("a"));
         pick(&wb, vcx, "C4");
         let typed = || {
             let mut all = seen::last_frame().into_iter();
@@ -751,7 +751,7 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(typed(), "=Sheet1!$C$4");
-        press(vcx, "ctrl-a");
+        press(vcx, crate::workbook::primary("a"));
         pick_on(&wb, vcx, "Other", "C5");
         assert_eq!(typed(), "=$C$5");
         // The formula of a rule made for it the same.
@@ -782,7 +782,7 @@ mod tests {
             wb.open_rule_bar(compare, window, cx);
         });
         vcx.run_until_parked();
-        press(vcx, "ctrl-a");
+        press(vcx, crate::workbook::primary("a"));
         vcx.simulate_input("7");
         vcx.update(|_, cx| crate::workbook::calculating::all_last_long(cx));
         wb.update(vcx, |wb, cx| {

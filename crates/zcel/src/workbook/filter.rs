@@ -2766,7 +2766,7 @@ mod tests {
                     font: false
                 }
             );
-            keys(vcx, "ctrl-z");
+            keys(vcx, crate::workbook::primary("z"));
             assert_eq!(names(vcx), ["pear", "apple", "fig"]);
             // The last item is the Sort dialog, on the filter's data.
             wb.update_in(vcx, |wb, window, cx| {
@@ -2814,7 +2814,7 @@ mod tests {
                 assert!(has(Role::Dialog, "Sort Warning"));
                 keys(vcx, answer);
                 assert_eq!(cells(vcx), after);
-                keys(vcx, "ctrl-z");
+                keys(vcx, crate::workbook::primary("z"));
                 assert_eq!(cells(vcx), ["pear3", "apple7", "fig1"]);
             }
         }

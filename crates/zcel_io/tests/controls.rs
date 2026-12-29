@@ -367,7 +367,8 @@ fn lists_of_any_length_are_kept_up_to_what_a_list_offers() {
 /// copied sheet are written first, in a block that may not be.
 #[test]
 fn a_copied_sheet_with_notes_numbers_its_shapes_apart() {
-    let objects = fixture().join("../../metafiles/objects.xlsx");
+    let objects =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/metafiles/objects.xlsx");
     for (from, name) in [(fixture(), "controls"), (objects, "objects")] {
         let mut book = zcel_io::load(&from).unwrap().book;
         let sheet = book.first_sheet();
