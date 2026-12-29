@@ -7358,7 +7358,7 @@ dependencies = [
 
 [[package]]
 name = "zcel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ashpd",
  "gpui-pre",
@@ -7380,7 +7380,7 @@ dependencies = [
 
 [[package]]
 name = "zcel_core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -7393,7 +7393,7 @@ dependencies = [
 
 [[package]]
 name = "zcel_io"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aes 0.9.4",
  "base64 0.23.1",
