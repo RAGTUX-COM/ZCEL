@@ -42,7 +42,10 @@ jobs:
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$auth"
           remote=https://github.com/RAGTUX-COM/ZCEL.git
-          git fetch --tags origin
+          # On a tag push, checkout leaves the tag pointing straight at its
+          # commit, and a plain fetch refuses to put the annotated tag in its
+          # place. This forces only the job's own copy, never GitHub's.
+          git fetch --force --tags origin
           push() { git -c "http.https://github.com/.extraheader=Authorization: Basic $auth" push "$remote" "$@"; }
           push refs/remotes/origin/main:refs/heads/main
           push --tags
