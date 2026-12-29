@@ -39,7 +39,7 @@ zeroize = "1.9.1"
 [target."cfg(target_os = \"linux\")".dependencies]
 # Asks the desktop's portal for a screenshot (`workbook/screen.rs`): already
 # in the graph through gpui-pre, with its screenshot portal switched on.
-ashpd = { version = "0.13.13", default-features = false, features = [
+ashpd = { version = "0.14.3", default-features = false, features = [
     "async-io",
     "screenshot",
 ] }
@@ -67,11 +67,11 @@ winsafe = { version = "0.0.29", default-features = false, features = [
 ] }
 # Reads the contrast theme and the animation setting (`workbook/system.rs`):
 # already in the graph through gpui-pre, and safe, where `unsafe` is denied.
-windows-registry = "0.6.1"
+windows-registry = "0.101.0"
 # The handle of a window GPUI made, for the messages `workbook/system_menu.rs`
 # posts to it: already in the graph through gpui-pre.
 raw-window-handle = "0.6.2"
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Printing",
@@ -106,7 +106,7 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 [target."cfg(windows)".dev-dependencies]
 # What only the `shots` feature calls, for the tests of it: which desktop a
 # process is on, and what it may reach (`workbook/shots/desk.rs`).
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
     "Win32_System_DataExchange",
     "Win32_System_JobObjects",
     "Win32_System_StationsAndDesktops",
